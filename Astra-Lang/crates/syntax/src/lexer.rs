@@ -2,7 +2,7 @@ use crate::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Int(i64), Float(f64), Str(String), Name(String),
+    Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
     True, False, None, If, Else, While, Print, Pass, And, Or, Not,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
@@ -66,7 +66,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         }
                         Kind::Float(number)
                     } else {
-                        Kind::Int(text.parse().map_err(|_| Diagnostic::new(span, "integer out of range (i64)"))?)
+                        match text.parse::<u64>() {
+                            Ok(n) if n <= i64::MAX as u64 => Kind::Int(n as i64),
+                            Ok(n) if n == (i64::MAX as u64) + 1 => Kind::IntBoundary,
+                            _ => return Err(Diagnostic::new(span, "integer out of range (i64)")),
+                        }
                     }
                 }
                 'a'..='z' | 'A'..='Z' | '_' => {

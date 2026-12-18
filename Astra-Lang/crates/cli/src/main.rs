@@ -37,8 +37,11 @@ fn launch() -> Result<(), String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
     let program = compile(&ast);
+    if command != "run" {
+        astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
+    }
     match command.as_str() {
-        "check" => println!("{path}: syntax OK"),
+        "check" => println!("{path}: syntax and bytecode OK"),
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
             let mut vm = Vm::new(&program);

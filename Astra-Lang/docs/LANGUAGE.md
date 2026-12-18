@@ -11,7 +11,7 @@
 
 ## Value types
 - None, True, False, signed 64-bit integer, finite IEEE 754 double, UTF-8 string.
-- Decimal integer and decimal fraction syntax (digits before/after decimal point). No exponent syntax or leading dot yet. Negative numbers use unary minus.
+- Decimal integer and decimal fraction syntax (digits before/after decimal point). No exponent syntax or leading dot yet. Negative numbers use unary minus; the minimum signed 64-bit literal is explicitly supported. For resource protection, expressions and block nesting have bounded depth and per-expression node limits.
 - Quoted strings support single and double quotes, with escapes for newline, tab, carriage return, quote and backslash.
 - Truthy/falsy: None, False, zero and empty strings are false; other supported values are true.
 - Integers are checked for overflow. Mixed arithmetic converts to f64. Numeric comparisons handle int/float ordering without rounding an integer to f64 first.

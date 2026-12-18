@@ -29,7 +29,7 @@ vm = read("vm/src/lib.rs").replace("mod operations;", mod("operations", read("vm
 bundle = "// GENERATED validation bundle; see tools/bundle_for_playground.py.\n"
 for name, content in [
     ("astra_syntax", syntax),
-    ("astra_bytecode", read("bytecode/src/lib.rs")),
+    ("astra_bytecode", read("bytecode/src/lib.rs").replace("mod verifier;", mod("verifier", read("bytecode/src/verifier.rs").replace("use crate::", "use astra_bytecode::")))),
     ("astra_compiler", read("compiler/src/lib.rs")),
     ("astra_vm", vm),
 ]:
@@ -41,7 +41,15 @@ import tomllib
 version = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 cli = read("cli/src/main.rs").replace('env!("CARGO_PKG_VERSION")', f'"{version}"')
 bundle += qualify(cli)
-bundle += "#[cfg(test)]\n" + mod("integration_tests", qualify(read("cli/tests/pipeline.rs")))
+tests = read("cli/tests/pipeline.rs")
+def embed_example(match):
+    content = (root / "examples" / match.group(1)).read_text(encoding="utf-8")
+    hashes = "#" * 1
+    while '"' + hashes in content:
+        hashes += "#"
+    return f'r{hashes}"{content}"{hashes}'
+tests = re.sub(r'include_str!\("\.\./\.\./\.\./examples/([^"]+)"\)', embed_example, tests)
+bundle += "#[cfg(test)]\n" + mod("integration_tests", qualify(tests))
 
 if len(sys.argv) > 2:
     print("usage: bundle_for_playground.py [output.rs]", file=sys.stderr)

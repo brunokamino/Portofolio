@@ -5,7 +5,7 @@ use super::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Int(i64), Float(f64), Str(String), Name(String),
+    Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
     True, False, None, If, Else, While, Print, Pass, And, Or, Not,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
@@ -69,7 +69,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         }
                         Kind::Float(number)
                     } else {
-                        Kind::Int(text.parse().map_err(|_| Diagnostic::new(span, "integer out of range (i64)"))?)
+                        match text.parse::<u64>() {
+                            Ok(n) if n <= i64::MAX as u64 => Kind::Int(n as i64),
+                            Ok(n) if n == (i64::MAX as u64) + 1 => Kind::IntBoundary,
+                            _ => return Err(Diagnostic::new(span, "integer out of range (i64)")),
+                        }
                     }
                 }
                 'a'..='z' | 'A'..='Z' | '_' => {
@@ -151,10 +155,20 @@ use super::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKi
 use std::mem::discriminant;
 
 pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
-    Parser { tokens: lex(source)?, pos: 0 }.program()
+    Parser { tokens: lex(source)?, pos: 0, expr_depth: 0, expr_nodes: 0, block_depth: 0 }.program()
 }
 
-struct Parser { tokens: Vec<Token>, pos: usize }
+const MAX_EXPRESSION_DEPTH: usize = 64;
+const MAX_EXPRESSION_NODES: usize = 256;
+const MAX_BLOCK_DEPTH: usize = 64;
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    expr_depth: usize,
+    expr_nodes: usize,
+    block_depth: usize,
+}
 impl Parser {
     fn current(&self) -> &Token { &self.tokens[self.pos] }
     fn at(&self, kind: &Kind) -> bool { discriminant(&self.current().kind) == discriminant(kind) }
@@ -177,6 +191,15 @@ impl Parser {
         Ok(body)
     }
     fn suite(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        if self.block_depth >= MAX_BLOCK_DEPTH {
+            return Err(Diagnostic::new(self.current().span, "block nesting limit exceeded"));
+        }
+        self.block_depth += 1;
+        let result = self.suite_inner();
+        self.block_depth -= 1;
+        result
+    }
+    fn suite_inner(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         self.expect(&Kind::Colon, "':'")?;
         self.expect(&Kind::Newline, "a new line")?;
         self.expect(&Kind::Indent, "an indented block")?;
@@ -223,11 +246,35 @@ impl Parser {
         self.expect(&Kind::Newline, "end of line")?;
         Ok(Stmt { span, kind })
     }
+    fn count_expr_node(&mut self) -> Result<(), Diagnostic> {
+        self.expr_nodes += 1;
+        if self.expr_nodes > MAX_EXPRESSION_NODES {
+            return Err(Diagnostic::new(self.current().span, "expression size limit exceeded"));
+        }
+        Ok(())
+    }
     fn expression(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
+        if self.expr_depth == 0 { self.expr_nodes = 0; }
+        if self.expr_depth >= MAX_EXPRESSION_DEPTH {
+            return Err(Diagnostic::new(self.current().span, "expression nesting limit exceeded"));
+        }
+        self.count_expr_node()?;
+        self.expr_depth += 1;
+        let result = self.expression_inner(min_prec);
+        self.expr_depth -= 1;
+        result
+    }
+    fn expression_inner(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
         let t = self.advance();
         let span = t.span;
         let mut lhs = match t.kind {
             Kind::Int(v) => Expr { span, kind: ExprKind::Literal(Literal::Int(v)) },
+            Kind::IntBoundary => return Err(Diagnostic::new(span, "integer out of range (i64); only its negative form is allowed")),
+            Kind::Minus if self.at(&Kind::IntBoundary) => {
+                self.advance();
+                Expr { span, kind: ExprKind::Literal(Literal::Int(i64::MIN)) }
+            }
+            Kind::Not if min_prec > 3 => return Err(Diagnostic::new(span, "'not' must be parenthesized here")),
             Kind::Float(v) => Expr { span, kind: ExprKind::Literal(Literal::Float(v)) },
             Kind::Str(v) => Expr { span, kind: ExprKind::Literal(Literal::Str(v)) },
             Kind::True => Expr { span, kind: ExprKind::Literal(Literal::Bool(true)) },
@@ -266,6 +313,7 @@ impl Parser {
                 return Err(Diagnostic::new(self.current().span, "chained comparisons are not supported yet"));
             }
             if prec == 4 { compared = true; }
+            self.count_expr_node()?;
             let operator = self.advance().span;
             let rhs = self.expression(prec + 1)?;
             lhs = Expr { span: operator, kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)) };
@@ -364,6 +412,144 @@ pub enum StmtKind {
 
 }
 mod astra_bytecode {
+mod verifier {
+//! Verify structural operands and stack heights before interpreting bytecode.
+use crate::astra_bytecode::{Location, Op, Program};
+use std::{collections::VecDeque, fmt};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerificationError {
+    pub location: Location,
+    pub message: String,
+}
+impl fmt::Display for VerificationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: invalid bytecode: {}", self.location.line, self.location.column, self.message)
+    }
+}
+impl std::error::Error for VerificationError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verified {
+    pub max_stack: usize,
+}
+
+pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
+    let code = &program.code;
+    if code.is_empty() {
+        return Err(VerificationError {
+            location: Location { line: 1, column: 1 },
+            message: "empty program".to_owned(),
+        });
+    }
+    // Check operand ranges even for unreachable instructions.
+    for instruction in code {
+        let op = instruction.op;
+        let message = match op {
+            Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
+            Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => Some("invalid global index"),
+            Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
+            _ => None,
+        };
+        if let Some(message) = message {
+            return Err(VerificationError { location: instruction.location, message: message.to_owned() });
+        }
+    }
+
+    // Visit every reachable control-flow point once, checking all incoming heights.
+    let mut heights = vec![None; code.len()];
+    heights[0] = Some(0usize);
+    let mut work = VecDeque::from([0usize]);
+    let mut max_stack = 0;
+    while let Some(ip) = work.pop_front() {
+        let instruction = code[ip];
+        let height = heights[ip].expect("queued instructions have a stack height");
+        let fail = |message: &str| VerificationError { location: instruction.location, message: message.to_owned() };
+        // (number required, number removed, number added)
+        let (required, pop, push) = match instruction.op {
+            Op::Constant(_) | Op::LoadGlobal(_) => (0, 0, 1),
+            Op::StoreGlobal(_) | Op::Pop => (1, 1, 0),
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorDiv | Op::Mod
+                | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => (2, 2, 1),
+            Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
+            Op::Print(n) => (n, n, 0),
+            Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
+            Op::Jump(_) | Op::Halt => (0, 0, 0),
+        };
+        if height < required { return Err(fail("stack underflow")); }
+        let next_height = (height - pop).checked_add(push).ok_or_else(|| fail("stack height overflow"))?;
+        max_stack = max_stack.max(height).max(next_height);
+        let mut visit = |target: usize| -> Result<(), VerificationError> {
+            if target >= code.len() { return Err(fail("control flow falls past end of program")); }
+            match heights[target] {
+                Some(existing) if existing != next_height => {
+                    return Err(fail("inconsistent stack height at control-flow join"));
+                }
+                Some(_) => {}
+                None => { heights[target] = Some(next_height); work.push_back(target); }
+            }
+            Ok(())
+        };
+        match instruction.op {
+            Op::Halt => {
+                if height != 0 { return Err(fail("Halt requires an empty operand stack")); }
+            }
+            Op::Jump(target) => visit(target)?,
+            Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
+                visit(target)?;
+                visit(ip + 1)?;
+            }
+            _ => visit(ip + 1)?,
+        }
+    }
+    Ok(Verified { max_stack })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::astra_bytecode::{Instruction, Value};
+
+    fn program(ops: &[Op]) -> Program {
+        Program {
+            constants: vec![Value::Int(1)],
+            globals: vec!["x".into()],
+            code: ops.iter().copied().map(|op| Instruction { op, location: Location { line: 1, column: 1 } }).collect(),
+        }
+    }
+    #[test]
+    fn validates_stack_and_reports_maximum() {
+        let p = program(&[Op::Constant(0), Op::Constant(0), Op::Add, Op::Print(1), Op::Halt]);
+        assert_eq!(verify(&p).unwrap().max_stack, 2);
+    }
+    #[test]
+    fn rejects_bad_operands_and_stack() {
+        for ops in [
+            vec![], vec![Op::Constant(1), Op::Halt], vec![Op::LoadGlobal(1), Op::Halt],
+            vec![Op::Jump(3)], vec![Op::Pop, Op::Halt], vec![Op::Print(usize::MAX), Op::Halt],
+            vec![Op::Constant(0), Op::Halt], vec![Op::Constant(0), Op::Pop],
+            vec![Op::Halt, Op::Constant(1)],
+        ] {
+            assert!(verify(&program(&ops)).is_err(), "{ops:?}");
+        }
+    }
+    #[test]
+    fn rejects_inconsistent_join_and_growing_loop() {
+        let join = [Op::Constant(0), Op::JumpIfFalse(3), Op::Pop, Op::Halt];
+        assert!(verify(&program(&join)).is_err());
+        let loop_ops = [Op::Constant(0), Op::Jump(0)];
+        assert!(verify(&program(&loop_ops)).unwrap_err().message.contains("inconsistent stack"));
+    }
+    #[test]
+    fn accepts_infinite_balanced_loop() {
+        assert!(verify(&program(&[Op::Jump(0)])).is_ok());
+    }
+}
+
+}
+
+pub use verifier::{verify, VerificationError, Verified};
+
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -662,7 +848,7 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
 }
 
 
-use crate::astra_bytecode::{Location, Op, Program, Value};
+use crate::astra_bytecode::{verify, Location, Op, Program, Value};
 use std::{fmt, io::Write};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -690,10 +876,11 @@ impl<'a> Vm<'a> {
         self
     }
     pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
+        let verified = verify(self.program).map_err(|e| RuntimeError { location: e.location, message: format!("invalid bytecode: {}", e.message) })?;
+        self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
         loop {
-            let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
-            let instruction = *self.program.code.get(self.ip).ok_or_else(|| fail("instruction pointer out of bounds"))?;
+            let instruction = *self.program.code.get(self.ip).ok_or_else(|| RuntimeError { location, message: "instruction pointer out of bounds".to_owned() })?;
             location = instruction.location;
             let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
             if let Some(remaining) = &mut self.remaining {
@@ -792,8 +979,11 @@ fn launch() -> Result<(), String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
     let program = compile(&ast);
+    if command != "run" {
+        crate::astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
+    }
     match command.as_str() {
-        "check" => println!("{path}: syntax OK"),
+        "check" => println!("{path}: syntax and bytecode OK"),
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
             let mut vm = Vm::new(&program);
@@ -860,6 +1050,70 @@ fn invalid_bytecode_is_reported() {
     let error = Vm::new(&program).run(&mut Vec::new()).unwrap_err();
     assert_eq!(error.location.line, 4);
     assert!(error.message.contains("jump target"));
+}
+
+#[test]
+fn signed_integer_boundary_and_invalid_not() {
+    assert_eq!(run("print(-9223372036854775808)").unwrap(), "-9223372036854775808\n");
+    assert!(run("print(9223372036854775808)").unwrap_err().contains("integer out of range"));
+    assert!(run("print(--9223372036854775808)").unwrap_err().contains("overflow"));
+    assert!(parse("print(1 + not True)").is_err());
+    assert_eq!(run("print(not 1 == 1, not not 1)").unwrap(), "False True\n");
+}
+
+#[test]
+fn compiler_bytecode_passes_verifier() {
+    let source = "x = 3\nwhile x:\n    if x == 2 or x == 1:\n        print(x)\n    else:\n        pass\n    x = x - 1\n";
+    let ast = parse(source).unwrap();
+    let program = compile(&ast);
+    assert!(crate::astra_bytecode::verify(&program).is_ok());
+    assert_eq!(run(source).unwrap(), "2\n1\n");
+}
+
+#[test]
+fn parser_limits_large_expressions_and_blocks() {
+    let nested = format!("print({}1{})", "(".repeat(100), ")".repeat(100));
+    assert!(parse(&nested).unwrap_err().message.contains("nesting limit"));
+    let long = (0..200).map(|_| "1").collect::<Vec<_>>().join("+");
+    assert!(parse(&format!("print({long})")).unwrap_err().message.contains("size limit"));
+    let mut source = String::new();
+    for depth in 0..80 {
+        source.push_str(&format!("{}if True:\n", " ".repeat(depth * 4)));
+    }
+    source.push_str(&format!("{}pass\n", " ".repeat(80 * 4)));
+    assert!(parse(&source).unwrap_err().message.contains("block nesting limit"));
+}
+
+#[test]
+fn examples_match_expected_output() {
+    assert_eq!(run(r#"# Welcome to Astra.
+name = "Astra"
+version = 0.1
+print("Olá,", name)
+print("Versão:", version)
+"#).unwrap(), "Olá, Astra\nVersão: 0.1\n");
+    assert_eq!(run(r#"# Iterative Fibonacci; functions and for-loops are planned.
+a = 0
+b = 1
+i = 0
+
+while i < 10:
+    print(a)
+    next_value = a + b
+    a = b
+    b = next_value
+    i = i + 1
+"#).unwrap(), "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n");
+    assert_eq!(run(r#"score = 82
+
+if score >= 70 and score <= 100:
+    print("Aprovado")
+else:
+    print("Revisar resultado")
+
+print(False and (1 / 0))
+print(7 // 3, -7 % 3)
+"#).unwrap(), "Aprovado\nFalse\n2 2\n");
 }
 
 }

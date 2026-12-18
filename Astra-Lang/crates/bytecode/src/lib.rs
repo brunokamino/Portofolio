@@ -1,3 +1,6 @@
+mod verifier;
+pub use verifier::{verify, VerificationError, Verified};
+
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq)]

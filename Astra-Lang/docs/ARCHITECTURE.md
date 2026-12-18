@@ -35,7 +35,7 @@ flowchart TD
 
 Each expression leaves one value on the stack. StoreGlobal, Print and Pop consume their values. Statements leave the stack balanced. Conditional jumps only inspect the top value; both paths explicitly remove it where required. Short-circuit logical operators retain the original operand when they skip the right expression.
 
-The VM checks jumps and operand availability at runtime. A complete control-flow/dataflow bytecode verifier is a future component.
+The VM checks jumps and operand availability at runtime. F1 adds a control-flow stack-height verifier and operand validation before execution, including unreachable instruction operands and invalid fallthrough. Binary encoding and semantic verification of a future object heap remain planned.
 
 ## Planned boundaries
 

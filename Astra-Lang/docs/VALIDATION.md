@@ -6,6 +6,6 @@
 | Local source integrity | Pass | All 22 existing project files matched GitHub blob SHA |
 | Native Rust toolchain | Blocked | No rustc or cargo in the execution environment |
 | GitHub Actions | Blocked | Job was not started because GitHub account is locked due to a billing issue (run 50402196175) |
-| Baseline compound Rust build | Pending | Standalone validation bundle intended for Rust Playground |
+| Baseline compound Rust build (debug, edition 2021) | Pass | Rust Playground: compilation succeeded; 9 tests passed, 0 failed (user-authorized remote test) |
 
 No native workspace build or benchmark has been reported as passing.

@@ -2,10 +2,20 @@ use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKi
 use std::mem::discriminant;
 
 pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
-    Parser { tokens: lex(source)?, pos: 0 }.program()
+    Parser { tokens: lex(source)?, pos: 0, expr_depth: 0, expr_nodes: 0, block_depth: 0 }.program()
 }
 
-struct Parser { tokens: Vec<Token>, pos: usize }
+const MAX_EXPRESSION_DEPTH: usize = 64;
+const MAX_EXPRESSION_NODES: usize = 256;
+const MAX_BLOCK_DEPTH: usize = 64;
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    expr_depth: usize,
+    expr_nodes: usize,
+    block_depth: usize,
+}
 impl Parser {
     fn current(&self) -> &Token { &self.tokens[self.pos] }
     fn at(&self, kind: &Kind) -> bool { discriminant(&self.current().kind) == discriminant(kind) }
@@ -28,6 +38,15 @@ impl Parser {
         Ok(body)
     }
     fn suite(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        if self.block_depth >= MAX_BLOCK_DEPTH {
+            return Err(Diagnostic::new(self.current().span, "block nesting limit exceeded"));
+        }
+        self.block_depth += 1;
+        let result = self.suite_inner();
+        self.block_depth -= 1;
+        result
+    }
+    fn suite_inner(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         self.expect(&Kind::Colon, "':'")?;
         self.expect(&Kind::Newline, "a new line")?;
         self.expect(&Kind::Indent, "an indented block")?;
@@ -74,11 +93,35 @@ impl Parser {
         self.expect(&Kind::Newline, "end of line")?;
         Ok(Stmt { span, kind })
     }
+    fn count_expr_node(&mut self) -> Result<(), Diagnostic> {
+        self.expr_nodes += 1;
+        if self.expr_nodes > MAX_EXPRESSION_NODES {
+            return Err(Diagnostic::new(self.current().span, "expression size limit exceeded"));
+        }
+        Ok(())
+    }
     fn expression(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
+        if self.expr_depth == 0 { self.expr_nodes = 0; }
+        if self.expr_depth >= MAX_EXPRESSION_DEPTH {
+            return Err(Diagnostic::new(self.current().span, "expression nesting limit exceeded"));
+        }
+        self.count_expr_node()?;
+        self.expr_depth += 1;
+        let result = self.expression_inner(min_prec);
+        self.expr_depth -= 1;
+        result
+    }
+    fn expression_inner(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
         let t = self.advance();
         let span = t.span;
         let mut lhs = match t.kind {
             Kind::Int(v) => Expr { span, kind: ExprKind::Literal(Literal::Int(v)) },
+            Kind::IntBoundary => return Err(Diagnostic::new(span, "integer out of range (i64); only its negative form is allowed")),
+            Kind::Minus if self.at(&Kind::IntBoundary) => {
+                self.advance();
+                Expr { span, kind: ExprKind::Literal(Literal::Int(i64::MIN)) }
+            }
+            Kind::Not if min_prec > 3 => return Err(Diagnostic::new(span, "'not' must be parenthesized here")),
             Kind::Float(v) => Expr { span, kind: ExprKind::Literal(Literal::Float(v)) },
             Kind::Str(v) => Expr { span, kind: ExprKind::Literal(Literal::Str(v)) },
             Kind::True => Expr { span, kind: ExprKind::Literal(Literal::Bool(true)) },
@@ -117,6 +160,7 @@ impl Parser {
                 return Err(Diagnostic::new(self.current().span, "chained comparisons are not supported yet"));
             }
             if prec == 4 { compared = true; }
+            self.count_expr_node()?;
             let operator = self.advance().span;
             let rhs = self.expression(prec + 1)?;
             lhs = Expr { span: operator, kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)) };

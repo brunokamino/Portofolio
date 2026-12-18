@@ -1,6 +1,6 @@
 mod operations;
 
-use astra_bytecode::{Location, Op, Program, Value};
+use astra_bytecode::{verify, Location, Op, Program, Value};
 use std::{fmt, io::Write};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,10 +28,11 @@ impl<'a> Vm<'a> {
         self
     }
     pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
+        let verified = verify(self.program).map_err(|e| RuntimeError { location: e.location, message: format!("invalid bytecode: {}", e.message) })?;
+        self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
         loop {
-            let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
-            let instruction = *self.program.code.get(self.ip).ok_or_else(|| fail("instruction pointer out of bounds"))?;
+            let instruction = *self.program.code.get(self.ip).ok_or_else(|| RuntimeError { location, message: "instruction pointer out of bounds".to_owned() })?;
             location = instruction.location;
             let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
             if let Some(remaining) = &mut self.remaining {

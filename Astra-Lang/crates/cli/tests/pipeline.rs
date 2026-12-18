@@ -53,3 +53,42 @@ fn invalid_bytecode_is_reported() {
     assert_eq!(error.location.line, 4);
     assert!(error.message.contains("jump target"));
 }
+
+#[test]
+fn signed_integer_boundary_and_invalid_not() {
+    assert_eq!(run("print(-9223372036854775808)").unwrap(), "-9223372036854775808\n");
+    assert!(run("print(9223372036854775808)").unwrap_err().contains("integer out of range"));
+    assert!(run("print(--9223372036854775808)").unwrap_err().contains("overflow"));
+    assert!(parse("print(1 + not True)").is_err());
+    assert_eq!(run("print(not 1 == 1, not not 1)").unwrap(), "False True\n");
+}
+
+#[test]
+fn compiler_bytecode_passes_verifier() {
+    let source = "x = 3\nwhile x:\n    if x == 2 or x == 1:\n        print(x)\n    else:\n        pass\n    x = x - 1\n";
+    let ast = parse(source).unwrap();
+    let program = compile(&ast);
+    assert!(astra_bytecode::verify(&program).is_ok());
+    assert_eq!(run(source).unwrap(), "2\n1\n");
+}
+
+#[test]
+fn parser_limits_large_expressions_and_blocks() {
+    let nested = format!("print({}1{})", "(".repeat(100), ")".repeat(100));
+    assert!(parse(&nested).unwrap_err().message.contains("nesting limit"));
+    let long = (0..200).map(|_| "1").collect::<Vec<_>>().join("+");
+    assert!(parse(&format!("print({long})")).unwrap_err().message.contains("size limit"));
+    let mut source = String::new();
+    for depth in 0..80 {
+        source.push_str(&format!("{}if True:\n", " ".repeat(depth * 4)));
+    }
+    source.push_str(&format!("{}pass\n", " ".repeat(80 * 4)));
+    assert!(parse(&source).unwrap_err().message.contains("block nesting limit"));
+}
+
+#[test]
+fn examples_match_expected_output() {
+    assert_eq!(run(include_str!("../../../examples/hello.astra")).unwrap(), "Olá, Astra\nVersão: 0.1\n");
+    assert_eq!(run(include_str!("../../../examples/fibonacci.astra")).unwrap(), "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n");
+    assert_eq!(run(include_str!("../../../examples/control_flow.astra")).unwrap(), "Aprovado\nFalse\n2 2\n");
+}
