@@ -1,0 +1,54 @@
+# Astra engineering roadmap and quality gates
+
+## Principles
+
+1. Establish a reproducible baseline before changes.
+2. Preserve semantics through tests; design intended divergences from Python explicitly.
+3. Each milestone gets implementation, positive and negative tests, an independent review, and a regression recheck. Record actual evidence, not assumed results.
+4. A milestone that cannot be compiled/tested remains **unverified**. Never call it stable or merge it on that basis.
+5. Avoid unnecessary external dependencies; profile before each performance optimization.
+
+## Execution workflow
+
+- Start from the last published commit; make a development branch.
+- Audit syntax, compiler stack balance, VM bounds, error paths, docs and examples.
+- Implement a minimal coherent feature slice. Add failing cases first where possible.
+- Run the focused tests, then the entire workspace test suite in debug and release.
+- Run formatter and Clippy; execute CLI examples and compare expected output.
+- Recheck the diff for regressions and update specification plus changelog.
+- Publish a reviewable commit and record gate results. Open PR; merge only when required gates are green (or leave explicitly unverified).
+
+## Milestones
+
+| Stage | Deliverable | Acceptance criteria |
+| --- | --- | --- |
+| F0 Baseline | Current source, reproducible commands, audited docs | UTF-8/TOML valid; baseline hashes match GitHub; tests compile and pass; examples match |
+| F1 Correctness | Harden lexer/parser and runtime; bytecode verifier | Bad input gives diagnostic not panic; no invalid jump/stack/constant/global index; branch joins balance; loops verified |
+| F2 Functions | def, parameters, return, local scope, calls and recursion | Correct nested calls, arity, local shadowing, recursion, early return; bad return and undefined names diagnosed |
+| F3 Iteration | for/range, break/continue, collection iteration | Empty, positive and negative ranges; nested loops and correct stack cleanup; break/continue scope checks |
+| F4 Collections | Lists, dictionaries, indexing, basic builtins | Mutable object semantics documented; bounds/type diagnostics; aliasing tested; memory model selected |
+| F5 Modules and objects | imports, classes, exceptions, stdlib | Explicit resolution/caching; object lifecycle and scope; exceptions unwind correctly |
+| F6 Runtime | Heap/GC, serialized bytecode, verifier, safe resource limits | Cycle reclamation, malformed bytecode rejection, compatible version headers, observable failure modes |
+| F7 Tooling | REPL, formatter, debugger, LSP/VS Code, package management | End-to-end CLI, tooling integration tests and reproducible installs |
+| F8 Performance | Benchmarks; profile, optimize, repeat | Comparable inputs; release builds; semantic-equivalence tests; time/memory reported; no unsupported speed claims |
+| F9 Release | Versioned documentation, distribution, compatibility | All gates green on Linux/Windows/macOS; documented unsupported cases; release artifacts reproducible |
+
+## Required validation commands
+
+From Astra-Lang, with the Rust toolchain installed:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test --workspace --release
+cargo build --release --workspace
+cargo run -p astra -- run examples/hello.astra
+cargo run -p astra -- run examples/fibonacci.astra
+```
+
+The offline structural checker and single-file Playground bundle are supplemental, not substitutes for a native workspace build. GitHub Actions is documented as blocked by the account billing status; do not interpret that as a compiler failure.
+
+## Validation evidence
+
+The report at [VALIDATION.md](VALIDATION.md) records each executed check and any blockers. Every new stage extends the tests and report.

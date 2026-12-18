@@ -1,0 +1,11 @@
+# Validation report
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| Baseline commit | Verified | GitHub main: 37a9c04e43beb5030c5629d54d0fc03553c75349 |
+| Local source integrity | Pass | All 22 existing project files matched GitHub blob SHA |
+| Native Rust toolchain | Blocked | No rustc or cargo in the execution environment |
+| GitHub Actions | Blocked | Job was not started because GitHub account is locked due to a billing issue (run 50402196175) |
+| Baseline compound Rust build | Pending | Standalone validation bundle intended for Rust Playground |
+
+No native workspace build or benchmark has been reported as passing.
