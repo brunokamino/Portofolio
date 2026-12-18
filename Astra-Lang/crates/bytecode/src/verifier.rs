@@ -1,5 +1,5 @@
 //! Verify structural operands and stack heights before interpreting bytecode.
-use crate::{Location, Op, Program};
+use crate::{Instruction, Location, Op, Program, Value};
 use std::{collections::VecDeque, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +20,28 @@ pub struct Verified {
 }
 
 pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
-    let code = &program.code;
+    let default_location = Location { line: 1, column: 1 };
+    for value in &program.constants {
+        if let Value::Function(id) = value {
+            if *id >= program.functions.len() {
+                return Err(VerificationError { location: default_location, message: "invalid function constant".into() });
+            }
+        }
+    }
+    let mut max_stack = verify_chunk(program, &program.code, None)?;
+    for function in &program.functions {
+        if function.arity > function.locals.len() {
+            return Err(VerificationError {
+                location: function.code.first().map(|i| i.location).unwrap_or(default_location),
+                message: "function arity exceeds local slot count".into(),
+            });
+        }
+        max_stack = max_stack.max(verify_chunk(program, &function.code, Some(function.locals.len()))?);
+    }
+    Ok(Verified { max_stack })
+}
+
+fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usize>) -> Result<usize, VerificationError> {
     if code.is_empty() {
         return Err(VerificationError {
             location: Location { line: 1, column: 1 },
@@ -34,6 +55,10 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
             Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => Some("invalid global index"),
             Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
+            Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
+            Op::Return if local_count.is_none() => Some("return outside function chunk"),
+            Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
+            Op::Call(n) if n == usize::MAX => Some("call arity overflow"),
             _ => None,
         };
         if let Some(message) = message {
@@ -52,13 +77,15 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
         let fail = |message: &str| VerificationError { location: instruction.location, message: message.to_owned() };
         // (number required, number removed, number added)
         let (required, pop, push) = match instruction.op {
-            Op::Constant(_) | Op::LoadGlobal(_) => (0, 0, 1),
-            Op::StoreGlobal(_) | Op::Pop => (1, 1, 0),
+            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) => (0, 0, 1),
+            Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorDiv | Op::Mod
                 | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => (2, 2, 1),
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
+            Op::Call(n) => (n + 1, n + 1, 1),
+            Op::Return => (1, 1, 0),
             Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
         if height < required { return Err(fail("stack underflow")); }
@@ -79,6 +106,9 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             Op::Halt => {
                 if height != 0 { return Err(fail("Halt requires an empty operand stack")); }
             }
+            Op::Return => {
+                if height != 1 { return Err(fail("Return requires exactly one operand")); }
+            }
             Op::Jump(target) => visit(target)?,
             Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
                 visit(target)?;
@@ -87,18 +117,19 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             _ => visit(ip + 1)?,
         }
     }
-    Ok(Verified { max_stack })
+    Ok(max_stack)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Instruction, Value};
+    use crate::Function;
 
     fn program(ops: &[Op]) -> Program {
         Program {
             constants: vec![Value::Int(1)],
             globals: vec!["x".into()],
+            functions: Vec::new(),
             code: ops.iter().copied().map(|op| Instruction { op, location: Location { line: 1, column: 1 } }).collect(),
         }
     }
@@ -124,6 +155,29 @@ mod tests {
         assert!(verify(&program(&join)).is_err());
         let loop_ops = [Op::Constant(0), Op::Jump(0)];
         assert!(verify(&program(&loop_ops)).unwrap_err().message.contains("inconsistent stack"));
+    }
+    #[test]
+    fn checks_function_metadata_and_chunk_context() {
+        let mut p = program(&[Op::Halt]);
+        p.functions.push(Function {
+            name: "f".into(), arity: 0, locals: Vec::new(),
+            code: program(&[Op::Constant(0), Op::Return]).code,
+        });
+        p.constants.push(Value::Function(0));
+        assert!(verify(&p).is_ok());
+        p.functions[0].arity = 1;
+        assert!(verify(&p).is_err());
+        p.functions[0].arity = 0;
+        p.functions[0].code = program(&[Op::LoadLocal(0), Op::Return]).code;
+        assert!(verify(&p).is_err());
+        p.functions[0].code = program(&[Op::Halt]).code;
+        assert!(verify(&p).is_err());
+        p.functions[0].code = program(&[Op::Constant(0), Op::Constant(0), Op::Return]).code;
+        assert!(verify(&p).is_err());
+        assert!(verify(&program(&[Op::Constant(0), Op::Return])).is_err());
+        p.functions[0].code = program(&[Op::Constant(0), Op::Return]).code;
+        p.constants.push(Value::Function(99));
+        assert!(verify(&p).is_err());
     }
     #[test]
     fn accepts_infinite_balanced_loop() {

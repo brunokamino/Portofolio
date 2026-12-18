@@ -59,6 +59,7 @@ pub enum ExprKind {
     Name(String),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
+    Call(Box<Expr>, Vec<Expr>),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stmt {
@@ -72,5 +73,7 @@ pub enum StmtKind {
     Expr(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
     While { condition: Expr, body: Vec<Stmt> },
+    Def { name: String, params: Vec<String>, body: Vec<Stmt> },
+    Return(Option<Expr>),
     Pass,
 }

@@ -1,4 +1,4 @@
-# Architecture — Astra v0.1 Foundation
+# Architecture — Astra v0.2 Development
 
 ## Design goals
 
@@ -27,7 +27,7 @@ flowchart TD
 - Parser uses precedence climbing (Pratt-style) and recursive statement suites.
 - Compiler turns identifiers into numeric global slots and patches forward branch targets. Each instruction carries its source position.
 - Bytecode is a Rust enum, not yet a stable compact binary layout or portable file format.
-- VM executes a program via a program counter, operand stack and vector of optional global values. Branches peek rather than consume; the compiler emits matching Pop operations. Undefined variables, overflow, division by zero and malformed indices are runtime errors.
+- VM executes a program via a program counter in each call frame, shared operand stack, vector of optional global values and per-frame local slots. Branches peek rather than consume; the compiler emits matching Pop operations. Undefined variables, overflow, division by zero and malformed indices are runtime errors.
 - Strings currently use owned Rust String; value cloning is simple but may allocate. No shared object heap yet.
 - Tests cover syntax checks, complete source-to-VM pipelines and basic malformed bytecode.
 
@@ -66,3 +66,8 @@ The VM checks jumps and operand availability at runtime. F1 adds a control-flow 
 6. Ecosystem: package management, FFI, LSP, standard library, and exploration of concurrency/JIT.
 
 Performance gates: compare semantically equivalent programs with a pinned CPython version, the same inputs, release builds and reported hardware. Measure wall time, allocations and memory for arithmetic loops, function calls, collections and startup independently. Publish results including regressions and limitations.
+
+## Function runtime (F2)
+
+Each function has a separate instruction chunk, arity and ordered local slots. The module creates function references from the global constants table. The compiler reserves the function name globally before compiling and resolves assigned names/parameters to local slots.
+A call consumes callee + arguments from the caller operand stack, then pushes a frame with its own instruction pointer, local slots and stack base. Return consumes exactly one operand and restores the caller with the returned value. The bytecode verifier analyzes each chunk in isolation; calls have a known stack effect and function-only opcodes are rejected in the module. Call depth is bounded.

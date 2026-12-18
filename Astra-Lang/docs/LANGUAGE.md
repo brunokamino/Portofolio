@@ -5,12 +5,12 @@
 - One statement per physical line. Blank and comment-only lines are ignored.
 - Blocks start after a colon and newline and use consistent spaces; tabs and multiline expressions are not implemented.
 - `#` begins a comment outside strings.
-- `name = expression`, `print(expression, ...)`, `if expression:`, optional `else:`, `while expression:` and `pass`.
+- `name = expression`, `print(expression, ...)`, `if expression:`, optional `else:`, `while expression:` `pass`, module-level `def name(params):` and `return [expression]`.
 - Bare expressions are evaluated, then discarded. No interactive expression echo.
-- Global names start undefined until actual assignment at runtime.
+- Global names start undefined until actual assignment at runtime; function definitions also bind a global when executed.
 
 ## Value types
-- None, True, False, signed 64-bit integer, finite IEEE 754 double, UTF-8 string.
+- None, True, False, signed 64-bit integer, finite IEEE 754 double, UTF-8 string, function reference.
 - Decimal integer and decimal fraction syntax (digits before/after decimal point). No exponent syntax or leading dot yet. Negative numbers use unary minus; the minimum signed 64-bit literal is explicitly supported. For resource protection, expressions and block nesting have bounded depth and per-expression node limits.
 - Quoted strings support single and double quotes, with escapes for newline, tab, carriage return, quote and backslash.
 - Truthy/falsy: None, False, zero and empty strings are false; other supported values are true.
@@ -18,7 +18,7 @@
 - Booleans are not implicit numbers. Equality between unrelated types is false. Ordering is only defined for numeric pairs and string pairs.
 
 ## Operator precedence (strongest first)
-1. Parentheses and literals
+1. Calls, parentheses and literals
 2. Unary + and -
 3. Multiplication, division, floor division, remainder
 4. Addition and subtraction
@@ -32,3 +32,12 @@ Binary arithmetic is left-associative. and/or evaluate left-to-right and return 
 ## Errors
 
 Syntax errors and runtime errors report line and column. Syntax checking does not validate whether a global name will be defined on the executed path. VM step limits are optional and count instructions, not elapsed time. Source/bytecode is not sandboxed.
+
+## Functions (0.2 draft)
+
+- Define functions at module level only. Functions can have zero or more positional parameters, with distinct names. No keyword/default arguments, nested defs or closures yet.
+- Parameters and all names assigned anywhere inside a function are local to that function; reading an uninitialized local is an error, even if a global has the same name. Otherwise, reads resolve against module globals.
+- A function's definition is executed in source order. Global recursion and mutually recursive functions work once the respective names have been bound.
+- Calls evaluate the callee and arguments left-to-right, require a function value and exact argument count, and produce one result. Functions are values and can be passed or aliased.
+- A bare return or falling off the end returns None. Return outside a function is a compile-time error. Recursion uses VM call frames and is limited to 256 active function frames by default. Rust host stack recursion is not used for calls.
+- The parser accepts calls in expressions. print is still a statement, not a first-class builtin.

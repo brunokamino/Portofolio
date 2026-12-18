@@ -6,7 +6,7 @@ use super::{Diagnostic, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
-    True, False, None, If, Else, While, Print, Pass, And, Or, Not,
+    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
     LParen, RParen, Comma, Colon,
@@ -84,6 +84,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         "if" => Kind::If, "else" => Kind::Else, "while" => Kind::While,
                         "print" => Kind::Print, "pass" => Kind::Pass, "and" => Kind::And,
                         "or" => Kind::Or, "not" => Kind::Not,
+                        "def" => Kind::Def, "return" => Kind::Return,
                         _ => Kind::Name(text),
                     }
                 }
@@ -211,9 +212,32 @@ impl Parser {
         if body.is_empty() { return Err(Diagnostic::new(self.current().span, "empty block; use pass")); }
         Ok(body)
     }
+    fn identifier(&mut self, label: &str) -> Result<String, Diagnostic> {
+        let token = self.expect(&Kind::Name(String::new()), label)?;
+        match token.kind {
+            Kind::Name(name) => Ok(name),
+            _ => unreachable!("expect checked the identifier token"),
+        }
+    }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         let span = self.current().span;
-        let kind = if self.accept(&Kind::If) {
+        let kind = if self.accept(&Kind::Def) {
+            let name = self.identifier("function name")?;
+            self.expect(&Kind::LParen, "'('")?;
+            let mut params = Vec::new();
+            if !self.at(&Kind::RParen) {
+                loop {
+                    params.push(self.identifier("parameter name")?);
+                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                }
+            }
+            self.expect(&Kind::RParen, "')'")?;
+            let body = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::Def { name, params, body } });
+        } else if self.accept(&Kind::Return) {
+            let value = if self.at(&Kind::Newline) { None } else { Some(self.expression(0)?) };
+            StmtKind::Return(value)
+        } else if self.accept(&Kind::If) {
             let condition = self.expression(0)?;
             let then_body = self.suite()?;
             let else_body = if self.accept(&Kind::Else) { self.suite()? } else { Vec::new() };
@@ -298,6 +322,21 @@ impl Parser {
         };
         let mut compared = false;
         loop {
+            // Call binds more tightly than unary operators.
+            if min_prec <= 8 && self.at(&Kind::LParen) {
+                self.count_expr_node()?;
+                let call_span = self.advance().span;
+                let mut args = Vec::new();
+                if !self.at(&Kind::RParen) {
+                    loop {
+                        args.push(self.expression(0)?);
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                    }
+                }
+                self.expect(&Kind::RParen, "')'")?;
+                lhs = Expr { span: call_span, kind: ExprKind::Call(Box::new(lhs), args) };
+                continue;
+            }
             let (op, prec) = match self.current().kind {
                 Kind::Or => (Binary::Or, 1), Kind::And => (Binary::And, 2),
                 Kind::EqEq => (Binary::Eq, 4), Kind::Ne => (Binary::Ne, 4),
@@ -394,6 +433,7 @@ pub enum ExprKind {
     Name(String),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
+    Call(Box<Expr>, Vec<Expr>),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stmt {
@@ -407,6 +447,8 @@ pub enum StmtKind {
     Expr(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
     While { condition: Expr, body: Vec<Stmt> },
+    Def { name: String, params: Vec<String>, body: Vec<Stmt> },
+    Return(Option<Expr>),
     Pass,
 }
 
@@ -414,7 +456,7 @@ pub enum StmtKind {
 mod astra_bytecode {
 mod verifier {
 //! Verify structural operands and stack heights before interpreting bytecode.
-use crate::astra_bytecode::{Location, Op, Program};
+use crate::astra_bytecode::{Instruction, Location, Op, Program, Value};
 use std::{collections::VecDeque, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -435,7 +477,28 @@ pub struct Verified {
 }
 
 pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
-    let code = &program.code;
+    let default_location = Location { line: 1, column: 1 };
+    for value in &program.constants {
+        if let Value::Function(id) = value {
+            if *id >= program.functions.len() {
+                return Err(VerificationError { location: default_location, message: "invalid function constant".into() });
+            }
+        }
+    }
+    let mut max_stack = verify_chunk(program, &program.code, None)?;
+    for function in &program.functions {
+        if function.arity > function.locals.len() {
+            return Err(VerificationError {
+                location: function.code.first().map(|i| i.location).unwrap_or(default_location),
+                message: "function arity exceeds local slot count".into(),
+            });
+        }
+        max_stack = max_stack.max(verify_chunk(program, &function.code, Some(function.locals.len()))?);
+    }
+    Ok(Verified { max_stack })
+}
+
+fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usize>) -> Result<usize, VerificationError> {
     if code.is_empty() {
         return Err(VerificationError {
             location: Location { line: 1, column: 1 },
@@ -449,6 +512,10 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
             Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => Some("invalid global index"),
             Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
+            Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
+            Op::Return if local_count.is_none() => Some("return outside function chunk"),
+            Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
+            Op::Call(n) if n == usize::MAX => Some("call arity overflow"),
             _ => None,
         };
         if let Some(message) = message {
@@ -467,13 +534,15 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
         let fail = |message: &str| VerificationError { location: instruction.location, message: message.to_owned() };
         // (number required, number removed, number added)
         let (required, pop, push) = match instruction.op {
-            Op::Constant(_) | Op::LoadGlobal(_) => (0, 0, 1),
-            Op::StoreGlobal(_) | Op::Pop => (1, 1, 0),
+            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) => (0, 0, 1),
+            Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorDiv | Op::Mod
                 | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => (2, 2, 1),
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
+            Op::Call(n) => (n + 1, n + 1, 1),
+            Op::Return => (1, 1, 0),
             Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
         if height < required { return Err(fail("stack underflow")); }
@@ -494,6 +563,9 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             Op::Halt => {
                 if height != 0 { return Err(fail("Halt requires an empty operand stack")); }
             }
+            Op::Return => {
+                if height != 1 { return Err(fail("Return requires exactly one operand")); }
+            }
             Op::Jump(target) => visit(target)?,
             Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
                 visit(target)?;
@@ -502,18 +574,19 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             _ => visit(ip + 1)?,
         }
     }
-    Ok(Verified { max_stack })
+    Ok(max_stack)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::astra_bytecode::{Instruction, Value};
+    use crate::astra_bytecode::Function;
 
     fn program(ops: &[Op]) -> Program {
         Program {
             constants: vec![Value::Int(1)],
             globals: vec!["x".into()],
+            functions: Vec::new(),
             code: ops.iter().copied().map(|op| Instruction { op, location: Location { line: 1, column: 1 } }).collect(),
         }
     }
@@ -541,6 +614,29 @@ mod tests {
         assert!(verify(&program(&loop_ops)).unwrap_err().message.contains("inconsistent stack"));
     }
     #[test]
+    fn checks_function_metadata_and_chunk_context() {
+        let mut p = program(&[Op::Halt]);
+        p.functions.push(Function {
+            name: "f".into(), arity: 0, locals: Vec::new(),
+            code: program(&[Op::Constant(0), Op::Return]).code,
+        });
+        p.constants.push(Value::Function(0));
+        assert!(verify(&p).is_ok());
+        p.functions[0].arity = 1;
+        assert!(verify(&p).is_err());
+        p.functions[0].arity = 0;
+        p.functions[0].code = program(&[Op::LoadLocal(0), Op::Return]).code;
+        assert!(verify(&p).is_err());
+        p.functions[0].code = program(&[Op::Halt]).code;
+        assert!(verify(&p).is_err());
+        p.functions[0].code = program(&[Op::Constant(0), Op::Constant(0), Op::Return]).code;
+        assert!(verify(&p).is_err());
+        assert!(verify(&program(&[Op::Constant(0), Op::Return])).is_err());
+        p.functions[0].code = program(&[Op::Constant(0), Op::Return]).code;
+        p.constants.push(Value::Function(99));
+        assert!(verify(&p).is_err());
+    }
+    #[test]
     fn accepts_infinite_balanced_loop() {
         assert!(verify(&program(&[Op::Jump(0)])).is_ok());
     }
@@ -554,19 +650,19 @@ use std::fmt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(),
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) => true,
         }
     }
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
-            Self::Float(_) => "float", Self::Str(_) => "str",
+            Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
         }
     }
 }
@@ -583,61 +679,111 @@ impl fmt::Display for Value {
                 } else { write!(f, "{s}") }
             }
             Self::Str(v) => write!(f, "{v}"),
+            Self::Function(id) => write!(f, "<function #{id}>"),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
-    Constant(usize), LoadGlobal(usize), StoreGlobal(usize),
+    Constant(usize), LoadGlobal(usize), StoreGlobal(usize), LoadLocal(usize), StoreLocal(usize),
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Halt,
+    Print(usize), Call(usize), Return, Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location { pub line: usize, pub column: usize }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Instruction { pub op: Op, pub location: Location }
 
+#[derive(Clone, Debug)]
+pub struct Function {
+    pub name: String,
+    pub arity: usize,
+    pub locals: Vec<String>,
+    pub code: Vec<Instruction>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub constants: Vec<Value>,
     pub globals: Vec<String>,
     pub code: Vec<Instruction>,
+    pub functions: Vec<Function>,
 }
 impl Program {
     pub fn disassemble(&self) -> String {
         use std::fmt::Write;
         let mut out = String::new();
-        for (index, instruction) in self.code.iter().enumerate() {
+        let _ = writeln!(out, "== module ==");
+        self.disassemble_chunk(&mut out, &self.code, &[]);
+        for (id, function) in self.functions.iter().enumerate() {
+            let _ = writeln!(out, "== function #{} {} / {} args ==", id, function.name, function.arity);
+            self.disassemble_chunk(&mut out, &function.code, &function.locals);
+        }
+        out
+    }
+    fn disassemble_chunk(&self, out: &mut String, code: &[Instruction], locals: &[String]) {
+        use std::fmt::Write;
+        for (index, instruction) in code.iter().enumerate() {
             let loc = instruction.location;
             let detail = match instruction.op {
                 Op::Constant(i) => format!(" {:?}", self.constants.get(i)),
                 Op::LoadGlobal(i) | Op::StoreGlobal(i) => format!(" {:?}", self.globals.get(i)),
+                Op::LoadLocal(i) | Op::StoreLocal(i) => format!(" {:?}", locals.get(i)),
                 _ => String::new(),
             };
             let _ = writeln!(out, "{index:04} {:>4}:{:<3} {:?}{detail}", loc.line, loc.column, instruction.op);
         }
-        out
     }
 }
 
 }
 mod astra_compiler {
-use crate::astra_bytecode::{Instruction, Location, Op, Program, Value};
-use crate::astra_syntax::{Binary, Expr, ExprKind, Literal, Span, Stmt, StmtKind, Unary};
+use crate::astra_bytecode::{Function, Instruction, Location, Op, Program, Value};
+use crate::astra_syntax::{Binary, Diagnostic, Expr, ExprKind, Literal, Span, Stmt, StmtKind, Unary};
 use std::collections::HashMap;
 
-pub fn compile(statements: &[Stmt]) -> Program {
-    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new() };
-    for stmt in statements { compiler.statement(stmt); }
+pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
+    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None };
+    for stmt in statements { compiler.statement(stmt, true)?; }
     let end = statements.last().map(|s| s.span).unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
-    compiler.program
+    Ok(compiler.program)
 }
 
-struct Compiler { program: Program, slots: HashMap<String, usize> }
+#[derive(Default)]
+struct LocalScope {
+    names: Vec<String>,
+    slots: HashMap<String, usize>,
+}
+impl LocalScope {
+    fn add(&mut self, name: &str) {
+        if !self.slots.contains_key(name) {
+            self.slots.insert(name.to_owned(), self.names.len());
+            self.names.push(name.to_owned());
+        }
+    }
+    fn collect(&mut self, body: &[Stmt]) {
+        for stmt in body {
+            match &stmt.kind {
+                StmtKind::Assign(name, _) => self.add(name),
+                StmtKind::If { then_body, else_body, .. } => {
+                    self.collect(then_body);
+                    self.collect(else_body);
+                }
+                StmtKind::While { body, .. } => self.collect(body),
+                _ => {}
+            }
+        }
+    }
+}
+struct Compiler {
+    program: Program,
+    slots: HashMap<String, usize>,
+    locals: Option<LocalScope>,
+}
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
         let index = self.program.code.len();
@@ -654,20 +800,32 @@ impl Compiler {
             _ => unreachable!("only jumps can be patched"),
         };
     }
-    fn slot(&mut self, name: &str) -> usize {
+    fn global_slot(&mut self, name: &str) -> usize {
         if let Some(&slot) = self.slots.get(name) { return slot; }
         let slot = self.program.globals.len();
         self.program.globals.push(name.to_owned());
         self.slots.insert(name.to_owned(), slot);
         slot
     }
-    fn statement(&mut self, stmt: &Stmt) {
+    fn local_slot(&self, name: &str) -> Option<usize> {
+        self.locals.as_ref().and_then(|scope| scope.slots.get(name).copied())
+    }
+    fn emit_constant(&mut self, value: Value, span: Span) {
+        let index = self.program.constants.len();
+        self.program.constants.push(value);
+        self.emit(Op::Constant(index), span);
+    }
+    fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
         match &stmt.kind {
             StmtKind::Assign(name, value) => {
                 self.expression(value);
-                let slot = self.slot(name);
-                self.emit(Op::StoreGlobal(slot), span);
+                if let Some(slot) = self.local_slot(name) {
+                    self.emit(Op::StoreLocal(slot), span);
+                } else {
+                    let slot = self.global_slot(name);
+                    self.emit(Op::StoreGlobal(slot), span);
+                }
             }
             StmtKind::Print(args) => {
                 for arg in args { self.expression(arg); }
@@ -679,11 +837,11 @@ impl Compiler {
                 self.expression(condition);
                 let otherwise = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
-                for child in then_body { self.statement(child); }
+                for child in then_body { self.statement(child, false)?; }
                 let finish = self.emit(Op::Jump(0), span);
                 self.patch(otherwise);
                 self.emit(Op::Pop, span);
-                for child in else_body { self.statement(child); }
+                for child in else_body { self.statement(child, false)?; }
                 self.patch(finish);
             }
             StmtKind::While { condition, body } => {
@@ -691,12 +849,52 @@ impl Compiler {
                 self.expression(condition);
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
-                for child in body { self.statement(child); }
+                for child in body { self.statement(child, false)?; }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
                 self.emit(Op::Pop, span);
             }
+            StmtKind::Def { name, params, body } => {
+                if !module_level || self.locals.is_some() {
+                    return Err(Diagnostic::new(span, "function definitions must be at module level"));
+                }
+                self.function(name, params, body, span)?;
+            }
+            StmtKind::Return(value) => {
+                if self.locals.is_none() {
+                    return Err(Diagnostic::new(span, "return outside function"));
+                }
+                if let Some(expr) = value { self.expression(expr); }
+                else { self.emit_constant(Value::None, span); }
+                self.emit(Op::Return, span);
+            }
         }
+        Ok(())
+    }
+    fn function(&mut self, name: &str, params: &[String], body: &[Stmt], span: Span) -> Result<(), Diagnostic> {
+        let mut locals = LocalScope::default();
+        for param in params {
+            if locals.slots.contains_key(param) {
+                return Err(Diagnostic::new(span, format!("duplicate parameter '{param}'")));
+            }
+            locals.add(param);
+        }
+        locals.collect(body);
+        // Reserve the global before compiling to support recursion and mutual references.
+        let global = self.global_slot(name);
+        let module_code = std::mem::take(&mut self.program.code);
+        self.locals = Some(locals);
+        for stmt in body { self.statement(stmt, false)?; }
+        // Falling off the end of any function returns None.
+        self.emit_constant(Value::None, span);
+        self.emit(Op::Return, span);
+        let code = std::mem::replace(&mut self.program.code, module_code);
+        let local_names = self.locals.take().expect("function has a local scope").names;
+        let id = self.program.functions.len();
+        self.program.functions.push(Function { name: name.to_owned(), arity: params.len(), locals: local_names, code });
+        self.emit_constant(Value::Function(id), span);
+        self.emit(Op::StoreGlobal(global), span);
+        Ok(())
     }
     fn expression(&mut self, expr: &Expr) {
         let span = expr.span;
@@ -707,13 +905,20 @@ impl Compiler {
                     Literal::Int(v) => Value::Int(*v), Literal::Float(v) => Value::Float(*v),
                     Literal::Str(v) => Value::Str(v.clone()),
                 };
-                let index = self.program.constants.len();
-                self.program.constants.push(value);
-                self.emit(Op::Constant(index), span);
+                self.emit_constant(value, span);
             }
             ExprKind::Name(name) => {
-                let slot = self.slot(name);
-                self.emit(Op::LoadGlobal(slot), span);
+                if let Some(slot) = self.local_slot(name) {
+                    self.emit(Op::LoadLocal(slot), span);
+                } else {
+                    let slot = self.global_slot(name);
+                    self.emit(Op::LoadGlobal(slot), span);
+                }
+            }
+            ExprKind::Call(callee, args) => {
+                self.expression(callee);
+                for arg in args { self.expression(arg); }
+                self.emit(Op::Call(args.len()), span);
             }
             ExprKind::Unary(operator, value) => {
                 self.expression(value);
@@ -851,6 +1056,8 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
 use crate::astra_bytecode::{verify, Location, Op, Program, Value};
 use std::{fmt, io::Write};
 
+const DEFAULT_CALL_LIMIT: usize = 256;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeError { pub location: Location, pub message: String }
 impl fmt::Display for RuntimeError {
@@ -860,19 +1067,34 @@ impl fmt::Display for RuntimeError {
 }
 impl std::error::Error for RuntimeError {}
 
+struct Frame {
+    function: Option<usize>,
+    ip: usize,
+    stack_base: usize,
+    locals: Vec<Option<Value>>,
+}
 pub struct Vm<'a> {
     program: &'a Program,
     stack: Vec<Value>,
     globals: Vec<Option<Value>>,
-    ip: usize,
+    frames: Vec<Frame>,
+    call_limit: usize,
     remaining: Option<u64>,
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
-        Self { program, stack: Vec::new(), globals: vec![None; program.globals.len()], ip: 0, remaining: None }
+        Self {
+            program, stack: Vec::new(), globals: vec![None; program.globals.len()],
+            frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
+            call_limit: DEFAULT_CALL_LIMIT, remaining: None,
+        }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
         self.remaining = Some(limit);
+        self
+    }
+    pub fn with_call_limit(mut self, limit: usize) -> Self {
+        self.call_limit = limit;
         self
     }
     pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
@@ -880,14 +1102,22 @@ impl<'a> Vm<'a> {
         self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
         loop {
-            let instruction = *self.program.code.get(self.ip).ok_or_else(|| RuntimeError { location, message: "instruction pointer out of bounds".to_owned() })?;
+            let frame_index = self.frames.len() - 1;
+            let frame = &self.frames[frame_index];
+            let code = match frame.function {
+                Some(id) => &self.program.functions[id].code,
+                None => &self.program.code,
+            };
+            let instruction = *code.get(frame.ip).ok_or_else(|| RuntimeError { location, message: "instruction pointer out of bounds".to_owned() })?;
+            let base = frame.stack_base;
+            let code_len = code.len();
             location = instruction.location;
             let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
             if let Some(remaining) = &mut self.remaining {
                 if *remaining == 0 { return Err(fail("VM step limit exceeded")); }
                 *remaining -= 1;
             }
-            self.ip += 1;
+            self.frames[frame_index].ip += 1;
             match instruction.op {
                 Op::Halt => return Ok(()),
                 Op::Constant(i) => {
@@ -900,19 +1130,31 @@ impl<'a> Vm<'a> {
                     self.stack.push(slot.clone().ok_or_else(|| fail(&format!("undefined name '{name}'")))?);
                 }
                 Op::StoreGlobal(i) => {
-                    let value = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
+                    let value = pop(&mut self.stack, base, location)?;
                     *self.globals.get_mut(i).ok_or_else(|| fail("invalid global index"))? = Some(value);
                 }
-                Op::Pop => { self.stack.pop().ok_or_else(|| fail("stack underflow"))?; }
-                Op::Jump(i) => self.ip = check_jump(i, self.program, location)?,
+                Op::LoadLocal(i) => {
+                    let frame = &self.frames[frame_index];
+                    let slot = frame.locals.get(i).ok_or_else(|| fail("invalid local index"))?;
+                    let function = frame.function.ok_or_else(|| fail("local access outside function"))?;
+                    let name = &self.program.functions[function].locals[i];
+                    self.stack.push(slot.clone().ok_or_else(|| fail(&format!("unbound local '{name}'")))?);
+                }
+                Op::StoreLocal(i) => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    *self.frames[frame_index].locals.get_mut(i).ok_or_else(|| fail("invalid local index"))? = Some(value);
+                }
+                Op::Pop => { pop(&mut self.stack, base, location)?; }
+                Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
+                    if self.stack.len() <= base { return Err(fail("stack underflow")); }
                     let truth = self.stack.last().ok_or_else(|| fail("stack underflow"))?.truthy();
                     if truth == matches!(instruction.op, Op::JumpIfTrue(_)) {
-                        self.ip = check_jump(i, self.program, location)?;
+                        self.frames[frame_index].ip = check_jump(i, code_len, location)?;
                     }
                 }
                 Op::Print(count) => {
-                    let first = self.stack.len().checked_sub(count).ok_or_else(|| fail("stack underflow"))?;
+                    let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     for (index, value) in self.stack[first..].iter().enumerate() {
                         if index > 0 { write!(output, " ").map_err(|e| fail(&e.to_string()))?; }
                         write!(output, "{value}").map_err(|e| fail(&e.to_string()))?;
@@ -920,21 +1162,55 @@ impl<'a> Vm<'a> {
                     writeln!(output).map_err(|e| fail(&e.to_string()))?;
                     self.stack.truncate(first);
                 }
+                Op::Call(argc) => {
+                    // Operand layout: caller temporaries | callee | arg0 ... argN.
+                    let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
+                    let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
+                    let id = match &self.stack[first] {
+                        Value::Function(id) => *id,
+                        v => return Err(fail(&format!("{} is not callable", v.type_name()))),
+                    };
+                    let function = self.program.functions.get(id).ok_or_else(|| fail("invalid function index"))?;
+                    if argc != function.arity {
+                        return Err(fail(&format!("{} expects {} arguments, got {argc}", function.name, function.arity)));
+                    }
+                    if self.frames.len() > self.call_limit {
+                        return Err(fail("VM call depth limit exceeded"));
+                    }
+                    let args = self.stack.split_off(first + 1);
+                    self.stack.pop();
+                    let mut locals = vec![None; function.locals.len()];
+                    for (slot, value) in locals.iter_mut().zip(args) { *slot = Some(value); }
+                    self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals });
+                }
+                Op::Return => {
+                    if frame_index == 0 { return Err(fail("return outside function")); }
+                    if self.stack.len() != base + 1 { return Err(fail("unbalanced operand stack on return")); }
+                    let result = pop(&mut self.stack, base, location)?;
+                    self.frames.pop();
+                    self.stack.push(result);
+                }
                 Op::Neg | Op::Pos | Op::Not => {
-                    let value = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
+                    let value = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
                 }
                 _ => {
-                    let right = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
-                    let left = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
+                    let right = pop(&mut self.stack, base, location)?;
+                    let left = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::binary(instruction.op, left, right).map_err(|e| fail(&e))?);
                 }
             }
         }
     }
 }
-fn check_jump(target: usize, program: &Program, location: Location) -> Result<usize, RuntimeError> {
-    if target < program.code.len() { Ok(target) } else {
+fn pop(stack: &mut Vec<Value>, base: usize, location: Location) -> Result<Value, RuntimeError> {
+    if stack.len() <= base {
+        return Err(RuntimeError { location, message: "stack underflow".to_owned() });
+    }
+    stack.pop().ok_or_else(|| RuntimeError { location, message: "stack underflow".to_owned() })
+}
+fn check_jump(target: usize, code_len: usize, location: Location) -> Result<usize, RuntimeError> {
+    if target < code_len { Ok(target) } else {
         Err(RuntimeError { location, message: "invalid jump target".to_owned() })
     }
 }
@@ -945,7 +1221,7 @@ use crate::astra_compiler::compile;
 use crate::astra_syntax::parse;
 use crate::astra_vm::Vm;
 
-const HELP: &str = "Astra 0.1.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.2.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -961,7 +1237,7 @@ fn launch() -> Result<(), String> {
     match args.as_slice() {
         [] => { println!("{HELP}"); return Ok(()); }
         [flag] if flag == "--help" || flag == "-h" => { println!("{HELP}"); return Ok(()); }
-        [flag] if flag == "--version" || flag == "-V" => { println!("astra {}", "0.1.0"); return Ok(()); }
+        [flag] if flag == "--version" || flag == "-V" => { println!("astra {}", "0.2.0"); return Ok(()); }
         _ => {}
     }
     if args.len() < 2 || !matches!(args[0].as_str(), "run" | "check" | "disassemble") {
@@ -978,7 +1254,7 @@ fn launch() -> Result<(), String> {
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
-    let program = compile(&ast);
+    let program = compile(&ast).map_err(|e| format!("{path}:{e}"))?;
     if command != "run" {
         crate::astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
     }
@@ -1002,7 +1278,7 @@ use crate::astra_vm::Vm;
 
 fn run(source: &str) -> Result<String, String> {
     let ast = parse(source).map_err(|e| e.to_string())?;
-    let program = compile(&ast);
+    let program = compile(&ast).map_err(|e| e.to_string())?;
     let mut output = Vec::new();
     Vm::new(&program).with_step_limit(100_000).run(&mut output).map_err(|e| e.to_string())?;
     String::from_utf8(output).map_err(|e| e.to_string())
@@ -1065,7 +1341,7 @@ fn signed_integer_boundary_and_invalid_not() {
 fn compiler_bytecode_passes_verifier() {
     let source = "x = 3\nwhile x:\n    if x == 2 or x == 1:\n        print(x)\n    else:\n        pass\n    x = x - 1\n";
     let ast = parse(source).unwrap();
-    let program = compile(&ast);
+    let program = compile(&ast).unwrap();
     assert!(crate::astra_bytecode::verify(&program).is_ok());
     assert_eq!(run(source).unwrap(), "2\n1\n");
 }
@@ -1114,6 +1390,78 @@ else:
 print(False and (1 / 0))
 print(7 // 3, -7 % 3)
 "#).unwrap(), "Aprovado\nFalse\n2 2\n");
+}
+
+#[test]
+fn functions_parameters_and_recursive_calls() {
+    let source = "def fib(n):\n    if n <= 1:\n        return n\n    return fib(n - 1) + fib(n - 2)\ni = 0\nwhile i < 10:\n    print(fib(i))\n    i = i + 1";
+    assert_eq!(run(source).unwrap(), "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n");
+}
+#[test]
+fn nested_call_operands_and_evaluation_order() {
+    let source = "def mark(x):\n    print(x)\n    return x\ndef add(a, b):\n    return a + b\nprint(1 + add(mark(2), add(mark(3), mark(4))))";
+    assert_eq!(run(source).unwrap(), "2\n3\n4\n10\n");
+}
+#[test]
+fn globals_locals_and_implicit_return() {
+    let source = "x = 10\ndef f(x):\n    x = x + 2\n    return x\ndef g():\n    y = x + 3\n    return y\ndef noop():\n    pass\ndef empty():\n    return\nprint(f(5), x, g(), noop(), empty())";
+    assert_eq!(run(source).unwrap(), "7 10 13 None None\n");
+    assert!(run("x = 9\ndef f():\n    print(x)\n    x = 1\nf()").unwrap_err().contains("unbound local"));
+}
+#[test]
+fn function_value_alias_and_mutual_recursion() {
+    let source = "def even(n):\n    if n == 0:\n        return True\n    return odd(n - 1)\ndef odd(n):\n    if n == 0:\n        return False\n    return even(n - 1)\ncheck = even\nprint(check(4), check(5), check == even, -odd(0) if False else None)";
+    // Conditional expressions are not implemented; reject them instead of silently misparsing.
+    assert!(parse(source).is_err());
+    let valid = source.replace(", -odd(0) if False else None", "");
+    assert_eq!(run(&valid).unwrap(), "True False True\n");
+}
+#[test]
+fn calls_and_short_circuit() {
+    let source = "def one():\n    return 1\ndef get():\n    return one\nprint(-one(), get()(), False and missing(), True or missing())";
+    assert_eq!(run(source).unwrap(), "-1 1 False True\n");
+}
+#[test]
+fn arity_callability_and_semantic_errors() {
+    assert!(run("def f(a):\n    return a\nf()").unwrap_err().contains("expects 1 arguments"));
+    assert!(run("x = 3\nx()").unwrap_err().contains("not callable"));
+    assert!(run("missing()\ndef missing():\n    pass").unwrap_err().contains("undefined name"));
+    assert!(run("return 1").unwrap_err().contains("return outside function"));
+    assert!(run("def f(a, a):\n    pass").unwrap_err().contains("duplicate parameter"));
+    assert!(run("def f():\n    def g():\n        pass").unwrap_err().contains("module level"));
+    assert!(run("if False:\n    def f():\n        pass").unwrap_err().contains("module level"));
+}
+#[test]
+fn recursion_limit_and_early_return() {
+    let source = "def f(n):\n    while n > 0:\n        if n == 2:\n            return n\n        n = n - 1\n    return 0\nprint(f(5), 100 + f(0))";
+    assert_eq!(run(source).unwrap(), "2 100\n");
+    assert!(run("def loop():\n    return loop()\nloop()").unwrap_err().contains("call depth limit"));
+}
+#[test]
+fn function_disassembly_labels() {
+    let program = compile(&parse("def f(a):\n    return a + 1\nprint(f(2))").unwrap()).unwrap();
+    let listing = program.disassemble();
+    assert!(listing.contains("function #0 f / 1 args"));
+    assert!(listing.contains("LoadLocal(0)"));
+    assert!(listing.contains("Call(1)"));
+    assert!(listing.contains("Return"));
+}
+
+#[test]
+fn functions_example_matches_expected_output() {
+    assert_eq!(run(r#"# Functions, recursion, lexical locals, implicit return.
+def factorial(n):
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
+
+def square(x):
+    return x * x
+
+a = 5
+operation = square
+print(factorial(a), operation(a))
+"#).unwrap(), "120 25\n");
 }
 
 }

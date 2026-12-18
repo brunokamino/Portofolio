@@ -3,7 +3,7 @@ use astra_compiler::compile;
 use astra_syntax::parse;
 use astra_vm::Vm;
 
-const HELP: &str = "Astra 0.1.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.2.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -36,7 +36,7 @@ fn launch() -> Result<(), String> {
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
-    let program = compile(&ast);
+    let program = compile(&ast).map_err(|e| format!("{path}:{e}"))?;
     if command != "run" {
         astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
     }

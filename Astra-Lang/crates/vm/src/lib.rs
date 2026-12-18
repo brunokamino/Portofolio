@@ -3,6 +3,8 @@ mod operations;
 use astra_bytecode::{verify, Location, Op, Program, Value};
 use std::{fmt, io::Write};
 
+const DEFAULT_CALL_LIMIT: usize = 256;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeError { pub location: Location, pub message: String }
 impl fmt::Display for RuntimeError {
@@ -12,19 +14,34 @@ impl fmt::Display for RuntimeError {
 }
 impl std::error::Error for RuntimeError {}
 
+struct Frame {
+    function: Option<usize>,
+    ip: usize,
+    stack_base: usize,
+    locals: Vec<Option<Value>>,
+}
 pub struct Vm<'a> {
     program: &'a Program,
     stack: Vec<Value>,
     globals: Vec<Option<Value>>,
-    ip: usize,
+    frames: Vec<Frame>,
+    call_limit: usize,
     remaining: Option<u64>,
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
-        Self { program, stack: Vec::new(), globals: vec![None; program.globals.len()], ip: 0, remaining: None }
+        Self {
+            program, stack: Vec::new(), globals: vec![None; program.globals.len()],
+            frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
+            call_limit: DEFAULT_CALL_LIMIT, remaining: None,
+        }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
         self.remaining = Some(limit);
+        self
+    }
+    pub fn with_call_limit(mut self, limit: usize) -> Self {
+        self.call_limit = limit;
         self
     }
     pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
@@ -32,14 +49,22 @@ impl<'a> Vm<'a> {
         self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
         loop {
-            let instruction = *self.program.code.get(self.ip).ok_or_else(|| RuntimeError { location, message: "instruction pointer out of bounds".to_owned() })?;
+            let frame_index = self.frames.len() - 1;
+            let frame = &self.frames[frame_index];
+            let code = match frame.function {
+                Some(id) => &self.program.functions[id].code,
+                None => &self.program.code,
+            };
+            let instruction = *code.get(frame.ip).ok_or_else(|| RuntimeError { location, message: "instruction pointer out of bounds".to_owned() })?;
+            let base = frame.stack_base;
+            let code_len = code.len();
             location = instruction.location;
             let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
             if let Some(remaining) = &mut self.remaining {
                 if *remaining == 0 { return Err(fail("VM step limit exceeded")); }
                 *remaining -= 1;
             }
-            self.ip += 1;
+            self.frames[frame_index].ip += 1;
             match instruction.op {
                 Op::Halt => return Ok(()),
                 Op::Constant(i) => {
@@ -52,19 +77,31 @@ impl<'a> Vm<'a> {
                     self.stack.push(slot.clone().ok_or_else(|| fail(&format!("undefined name '{name}'")))?);
                 }
                 Op::StoreGlobal(i) => {
-                    let value = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
+                    let value = pop(&mut self.stack, base, location)?;
                     *self.globals.get_mut(i).ok_or_else(|| fail("invalid global index"))? = Some(value);
                 }
-                Op::Pop => { self.stack.pop().ok_or_else(|| fail("stack underflow"))?; }
-                Op::Jump(i) => self.ip = check_jump(i, self.program, location)?,
+                Op::LoadLocal(i) => {
+                    let frame = &self.frames[frame_index];
+                    let slot = frame.locals.get(i).ok_or_else(|| fail("invalid local index"))?;
+                    let function = frame.function.ok_or_else(|| fail("local access outside function"))?;
+                    let name = &self.program.functions[function].locals[i];
+                    self.stack.push(slot.clone().ok_or_else(|| fail(&format!("unbound local '{name}'")))?);
+                }
+                Op::StoreLocal(i) => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    *self.frames[frame_index].locals.get_mut(i).ok_or_else(|| fail("invalid local index"))? = Some(value);
+                }
+                Op::Pop => { pop(&mut self.stack, base, location)?; }
+                Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
+                    if self.stack.len() <= base { return Err(fail("stack underflow")); }
                     let truth = self.stack.last().ok_or_else(|| fail("stack underflow"))?.truthy();
                     if truth == matches!(instruction.op, Op::JumpIfTrue(_)) {
-                        self.ip = check_jump(i, self.program, location)?;
+                        self.frames[frame_index].ip = check_jump(i, code_len, location)?;
                     }
                 }
                 Op::Print(count) => {
-                    let first = self.stack.len().checked_sub(count).ok_or_else(|| fail("stack underflow"))?;
+                    let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     for (index, value) in self.stack[first..].iter().enumerate() {
                         if index > 0 { write!(output, " ").map_err(|e| fail(&e.to_string()))?; }
                         write!(output, "{value}").map_err(|e| fail(&e.to_string()))?;
@@ -72,21 +109,55 @@ impl<'a> Vm<'a> {
                     writeln!(output).map_err(|e| fail(&e.to_string()))?;
                     self.stack.truncate(first);
                 }
+                Op::Call(argc) => {
+                    // Operand layout: caller temporaries | callee | arg0 ... argN.
+                    let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
+                    let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
+                    let id = match &self.stack[first] {
+                        Value::Function(id) => *id,
+                        v => return Err(fail(&format!("{} is not callable", v.type_name()))),
+                    };
+                    let function = self.program.functions.get(id).ok_or_else(|| fail("invalid function index"))?;
+                    if argc != function.arity {
+                        return Err(fail(&format!("{} expects {} arguments, got {argc}", function.name, function.arity)));
+                    }
+                    if self.frames.len() > self.call_limit {
+                        return Err(fail("VM call depth limit exceeded"));
+                    }
+                    let args = self.stack.split_off(first + 1);
+                    self.stack.pop();
+                    let mut locals = vec![None; function.locals.len()];
+                    for (slot, value) in locals.iter_mut().zip(args) { *slot = Some(value); }
+                    self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals });
+                }
+                Op::Return => {
+                    if frame_index == 0 { return Err(fail("return outside function")); }
+                    if self.stack.len() != base + 1 { return Err(fail("unbalanced operand stack on return")); }
+                    let result = pop(&mut self.stack, base, location)?;
+                    self.frames.pop();
+                    self.stack.push(result);
+                }
                 Op::Neg | Op::Pos | Op::Not => {
-                    let value = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
+                    let value = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
                 }
                 _ => {
-                    let right = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
-                    let left = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
+                    let right = pop(&mut self.stack, base, location)?;
+                    let left = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::binary(instruction.op, left, right).map_err(|e| fail(&e))?);
                 }
             }
         }
     }
 }
-fn check_jump(target: usize, program: &Program, location: Location) -> Result<usize, RuntimeError> {
-    if target < program.code.len() { Ok(target) } else {
+fn pop(stack: &mut Vec<Value>, base: usize, location: Location) -> Result<Value, RuntimeError> {
+    if stack.len() <= base {
+        return Err(RuntimeError { location, message: "stack underflow".to_owned() });
+    }
+    stack.pop().ok_or_else(|| RuntimeError { location, message: "stack underflow".to_owned() })
+}
+fn check_jump(target: usize, code_len: usize, location: Location) -> Result<usize, RuntimeError> {
+    if target < code_len { Ok(target) } else {
         Err(RuntimeError { location, message: "invalid jump target".to_owned() })
     }
 }

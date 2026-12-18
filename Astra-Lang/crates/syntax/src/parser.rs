@@ -58,9 +58,32 @@ impl Parser {
         if body.is_empty() { return Err(Diagnostic::new(self.current().span, "empty block; use pass")); }
         Ok(body)
     }
+    fn identifier(&mut self, label: &str) -> Result<String, Diagnostic> {
+        let token = self.expect(&Kind::Name(String::new()), label)?;
+        match token.kind {
+            Kind::Name(name) => Ok(name),
+            _ => unreachable!("expect checked the identifier token"),
+        }
+    }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         let span = self.current().span;
-        let kind = if self.accept(&Kind::If) {
+        let kind = if self.accept(&Kind::Def) {
+            let name = self.identifier("function name")?;
+            self.expect(&Kind::LParen, "'('")?;
+            let mut params = Vec::new();
+            if !self.at(&Kind::RParen) {
+                loop {
+                    params.push(self.identifier("parameter name")?);
+                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                }
+            }
+            self.expect(&Kind::RParen, "')'")?;
+            let body = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::Def { name, params, body } });
+        } else if self.accept(&Kind::Return) {
+            let value = if self.at(&Kind::Newline) { None } else { Some(self.expression(0)?) };
+            StmtKind::Return(value)
+        } else if self.accept(&Kind::If) {
             let condition = self.expression(0)?;
             let then_body = self.suite()?;
             let else_body = if self.accept(&Kind::Else) { self.suite()? } else { Vec::new() };
@@ -145,6 +168,21 @@ impl Parser {
         };
         let mut compared = false;
         loop {
+            // Call binds more tightly than unary operators.
+            if min_prec <= 8 && self.at(&Kind::LParen) {
+                self.count_expr_node()?;
+                let call_span = self.advance().span;
+                let mut args = Vec::new();
+                if !self.at(&Kind::RParen) {
+                    loop {
+                        args.push(self.expression(0)?);
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                    }
+                }
+                self.expect(&Kind::RParen, "')'")?;
+                lhs = Expr { span: call_span, kind: ExprKind::Call(Box::new(lhs), args) };
+                continue;
+            }
             let (op, prec) = match self.current().kind {
                 Kind::Or => (Binary::Or, 1), Kind::And => (Binary::And, 2),
                 Kind::EqEq => (Binary::Eq, 4), Kind::Ne => (Binary::Ne, 4),

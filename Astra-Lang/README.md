@@ -2,7 +2,7 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.1.0 Foundation** (protótipo). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
+Versão: **0.2.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
 
 ## Quick start
 
@@ -14,6 +14,7 @@ cargo build --workspace
 cargo test --workspace
 cargo run -p astra -- run examples/hello.astra
 cargo run -p astra -- run examples/fibonacci.astra
+cargo run -p astra -- run examples/functions.astra
 cargo run -p astra -- check examples/control_flow.astra
 cargo run -p astra -- disassemble examples/fibonacci.astra
 ```
@@ -40,7 +41,7 @@ while a < 100:
     b = next_value
 ```
 
-A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `pass` e `print()`.
+A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `pass` e `print()`.
 
 ### CLI
 
@@ -48,7 +49,7 @@ A versão inicial contém código-fonte com extensão `.astra`, indentação por
 | --- | --- |
 | `astra run arquivo.astra` | Compila em memória e executa na VM |
 | `astra run arquivo.astra --max-steps 100000` | Limita a quantidade de instruções executadas |
-| `astra check arquivo.astra` | Analisa a sintaxe, sem executar |
+| `astra check arquivo.astra` | Analisa a sintaxe, valida semântica das funções e verifica bytecode sem executar |
 | `astra disassemble arquivo.astra` | Exibe instruções, constantes referenciadas e posições |
 | `astra --version` | Mostra a versão |
 
@@ -68,7 +69,20 @@ Fluxo: código → lexer → parser → AST → compilador → bytecode em memó
 
 - [Arquitetura e roadmap](docs/ARCHITECTURE.md)
 - [Especificação inicial](docs/LANGUAGE.md)
+- [Roadmap e critérios de aceite](docs/ROADMAP.md)
+- [Resultados de validação](docs/VALIDATION.md)
 
 ## Limitações
 
-Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Não há funções definidas pelo usuário, coleções, classes, imports, GC dedicado, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
+Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, coleções, classes, imports, GC dedicado, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
+
+## Exemplo de função (v0.2)
+
+```python
+def factorial(n):
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
+
+print(factorial(5))
+```
