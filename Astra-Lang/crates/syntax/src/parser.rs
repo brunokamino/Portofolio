@@ -88,6 +88,16 @@ impl Parser {
             let then_body = self.suite()?;
             let else_body = if self.accept(&Kind::Else) { self.suite()? } else { Vec::new() };
             return Ok(Stmt { span, kind: StmtKind::If { condition, then_body, else_body } });
+        } else if self.accept(&Kind::For) {
+            let name = self.identifier("iteration variable")?;
+            self.expect(&Kind::In, "'in'")?;
+            let iterable = self.expression(0)?;
+            let body = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::For { name, iterable, body } });
+        } else if self.accept(&Kind::Break) {
+            StmtKind::Break
+        } else if self.accept(&Kind::Continue) {
+            StmtKind::Continue
         } else if self.accept(&Kind::While) {
             let condition = self.expression(0)?;
             let body = self.suite()?;

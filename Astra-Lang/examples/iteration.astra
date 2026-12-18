@@ -1,0 +1,17 @@
+# range is lazy; break/continue clean up iterator state.
+total = 0
+for i in range(1, 11):
+    if i % 2 == 0:
+        continue
+    total = total + i
+    if total >= 16:
+        break
+print(total)
+
+def find_multiple(limit, divisor):
+    for number in range(1, limit):
+        if number % divisor == 0:
+            return number
+    return None
+
+print(find_multiple(10, 3))

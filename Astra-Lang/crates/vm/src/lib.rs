@@ -1,6 +1,6 @@
 mod operations;
 
-use astra_bytecode::{verify, Location, Op, Program, Value};
+use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeIterator, RangeValue, Value};
 use std::{fmt, io::Write};
 
 const DEFAULT_CALL_LIMIT: usize = 256;
@@ -30,8 +30,12 @@ pub struct Vm<'a> {
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
+        let globals = program.globals.iter().map(|name| match name.as_str() {
+            "range" => Some(Value::Builtin(Builtin::Range)),
+            _ => None,
+        }).collect();
         Self {
-            program, stack: Vec::new(), globals: vec![None; program.globals.len()],
+            program, stack: Vec::new(), globals,
             frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
             call_limit: DEFAULT_CALL_LIMIT, remaining: None,
         }
@@ -114,6 +118,12 @@ impl<'a> Vm<'a> {
                     let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     let id = match &self.stack[first] {
+                        Value::Builtin(Builtin::Range) => {
+                            let value = build_range(&self.stack[first + 1..]).map_err(|e| fail(&e))?;
+                            self.stack.truncate(first);
+                            self.stack.push(value);
+                            continue;
+                        }
                         Value::Function(id) => *id,
                         v => return Err(fail(&format!("{} is not callable", v.type_name()))),
                     };
@@ -129,6 +139,29 @@ impl<'a> Vm<'a> {
                     let mut locals = vec![None; function.locals.len()];
                     for (slot, value) in locals.iter_mut().zip(args) { *slot = Some(value); }
                     self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals });
+                }
+                Op::GetIter => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    match value {
+                        Value::Range(range) if range.step != 0 => self.stack.push(Value::Iterator(RangeIterator::new(range))),
+                        v => return Err(fail(&format!("{} is not iterable", v.type_name()))),
+                    }
+                }
+                Op::IterNext => {
+                    if self.stack.len() <= base { return Err(fail("stack underflow")); }
+                    let iterator = self.stack.last_mut().ok_or_else(|| fail("stack underflow"))?;
+                    let item = match iterator {
+                        Value::Iterator(iterator) => iterator.next_item(),
+                        _ => return Err(fail("IterNext requires an iterator")),
+                    };
+                    self.stack.push(item.map(Value::Int).unwrap_or(Value::None));
+                    self.stack.push(Value::Bool(item.is_some()));
+                }
+                Op::DropBelowTop(count) => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let next_len = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
+                    self.stack.truncate(next_len);
+                    self.stack.push(value);
                 }
                 Op::Return => {
                     if frame_index == 0 { return Err(fail("return outside function")); }
@@ -160,4 +193,19 @@ fn check_jump(target: usize, code_len: usize, location: Location) -> Result<usiz
     if target < code_len { Ok(target) } else {
         Err(RuntimeError { location, message: "invalid jump target".to_owned() })
     }
+}
+
+fn build_range(args: &[Value]) -> Result<Value, String> {
+    let int = |v: &Value| match v {
+        Value::Int(i) => Ok(*i),
+        _ => Err("range arguments must be integers".to_owned()),
+    };
+    let (start, stop, step) = match args {
+        [stop] => (0, int(stop)?, 1),
+        [start, stop] => (int(start)?, int(stop)?, 1),
+        [start, stop, step] => (int(start)?, int(stop)?, int(step)?),
+        _ => return Err("range expects 1, 2 or 3 arguments".to_owned()),
+    };
+    if step == 0 { return Err("range step must not be zero".to_owned()); }
+    Ok(Value::Range(RangeValue { start, stop, step }))
 }

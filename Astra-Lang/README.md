@@ -2,7 +2,7 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.2.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
+Versão: **0.3.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
 
 ## Quick start
 
@@ -41,7 +41,7 @@ while a < 100:
     b = next_value
 ```
 
-A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `pass` e `print()`.
+A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `for/in`, `range()`, `break`, `continue`, `pass` e `print()`.
 
 ### CLI
 
@@ -85,4 +85,13 @@ def factorial(n):
     return n * factorial(n - 1)
 
 print(factorial(5))
+```
+
+## Exemplo de iteração (v0.3)
+
+```python
+for i in range(10):
+    if i % 2 == 0:
+        continue
+    print(i)
 ```

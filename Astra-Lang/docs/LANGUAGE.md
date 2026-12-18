@@ -41,3 +41,11 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Calls evaluate the callee and arguments left-to-right, require a function value and exact argument count, and produce one result. Functions are values and can be passed or aliased.
 - A bare return or falling off the end returns None. Return outside a function is a compile-time error. Recursion uses VM call frames and is limited to 256 active function frames by default. Rust host stack recursion is not used for calls.
 - The parser accepts calls in expressions. print is still a statement, not a first-class builtin.
+
+## Iteration (0.3 draft)
+
+- `for name in expression:` evaluates the iterable once. The only iterable type in this version is `range`; collection and string iteration is planned.
+- `range(stop)`, `range(start, stop)` and `range(start, stop, step)` accept integers only. Stop is exclusive; step cannot be zero; negative steps and empty ranges are supported. Range iteration is lazy and does not allocate all elements.
+- `range` is a built-in function value; it can be aliased or shadowed by a normal assignment. A range is false if empty. Range equality currently compares its start/stop/step fields rather than sequence equivalence.
+- Iteration variables use the normal local/global rules and retain their last value after the loop. An empty loop assigns nothing.
+- `break` exits the innermost loop; `continue` begins its next iteration. They are compile-time errors outside a loop. Returning from inside nested loops discards internal iterator state and preserves the return value.

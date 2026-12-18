@@ -3,7 +3,7 @@ use astra_syntax::{Binary, Diagnostic, Expr, ExprKind, Literal, Span, Stmt, Stmt
 use std::collections::HashMap;
 
 pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
-    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None };
+    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new() };
     for stmt in statements { compiler.statement(stmt, true)?; }
     let end = statements.last().map(|s| s.span).unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
@@ -31,15 +31,23 @@ impl LocalScope {
                     self.collect(else_body);
                 }
                 StmtKind::While { body, .. } => self.collect(body),
+                StmtKind::For { name, body, .. } => { self.add(name); self.collect(body); }
                 _ => {}
             }
         }
     }
 }
+struct LoopScope {
+    continue_target: usize,
+    breaks: Vec<usize>,
+    owns_iterator: bool,
+}
+
 struct Compiler {
     program: Program,
     slots: HashMap<String, usize>,
     locals: Option<LocalScope>,
+    loops: Vec<LoopScope>,
 }
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
@@ -72,17 +80,24 @@ impl Compiler {
         self.program.constants.push(value);
         self.emit(Op::Constant(index), span);
     }
+    fn store_name(&mut self, name: &str, span: Span) {
+        if let Some(slot) = self.local_slot(name) {
+            self.emit(Op::StoreLocal(slot), span);
+        } else {
+            let slot = self.global_slot(name);
+            self.emit(Op::StoreGlobal(slot), span);
+        }
+    }
+    fn patch_breaks(&mut self) {
+        let scope = self.loops.pop().expect("loop scope active");
+        for jump in scope.breaks { self.patch(jump); }
+    }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
         match &stmt.kind {
             StmtKind::Assign(name, value) => {
                 self.expression(value);
-                if let Some(slot) = self.local_slot(name) {
-                    self.emit(Op::StoreLocal(slot), span);
-                } else {
-                    let slot = self.global_slot(name);
-                    self.emit(Op::StoreGlobal(slot), span);
-                }
+                self.store_name(name, span);
             }
             StmtKind::Print(args) => {
                 for arg in args { self.expression(arg); }
@@ -106,10 +121,39 @@ impl Compiler {
                 self.expression(condition);
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
+                self.loops.push(LoopScope { continue_target: begin, breaks: Vec::new(), owns_iterator: false });
                 for child in body { self.statement(child, false)?; }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
                 self.emit(Op::Pop, span);
+                // Break jumps past the false-condition cleanup.
+                self.patch_breaks();
+            }
+            StmtKind::For { name, iterable, body } => {
+                self.expression(iterable);
+                self.emit(Op::GetIter, span);
+                let begin = self.program.code.len();
+                self.emit(Op::IterNext, span); // iterator, value-or-None, has_item
+                let exit = self.emit(Op::JumpIfFalse(0), span);
+                self.emit(Op::Pop, span); // has_item
+                self.store_name(name, span); // value
+                self.loops.push(LoopScope { continue_target: begin, breaks: Vec::new(), owns_iterator: true });
+                for child in body { self.statement(child, false)?; }
+                self.emit(Op::Jump(begin), span);
+                self.patch(exit);
+                self.emit(Op::Pop, span); // false flag
+                self.emit(Op::Pop, span); // None sentinel
+                self.patch_breaks(); // break owns iterator but no flag/sentinel
+                self.emit(Op::Pop, span); // iterator
+            }
+            StmtKind::Break => {
+                if self.loops.is_empty() { return Err(Diagnostic::new(span, "break outside loop")); }
+                let jump = self.emit(Op::Jump(0), span);
+                self.loops.last_mut().expect("loop scope active").breaks.push(jump);
+            }
+            StmtKind::Continue => {
+                let begin = self.loops.last().ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?.continue_target;
+                self.emit(Op::Jump(begin), span);
             }
             StmtKind::Def { name, params, body } => {
                 if !module_level || self.locals.is_some() {
@@ -123,6 +167,8 @@ impl Compiler {
                 }
                 if let Some(expr) = value { self.expression(expr); }
                 else { self.emit_constant(Value::None, span); }
+                let iterators = self.loops.iter().filter(|scope| scope.owns_iterator).count();
+                if iterators > 0 { self.emit(Op::DropBelowTop(iterators), span); }
                 self.emit(Op::Return, span);
             }
         }

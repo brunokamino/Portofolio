@@ -3,21 +3,47 @@ pub use verifier::{verify, VerificationError, Verified};
 
 use std::fmt;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builtin { Range }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeValue { pub start: i64, pub stop: i64, pub step: i64 }
+impl RangeValue {
+    pub fn contains_first(&self) -> bool {
+        if self.step > 0 { self.start < self.stop } else { self.step < 0 && self.start > self.stop }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeIterator { pub range: RangeValue, pub next: Option<i64> }
+impl RangeIterator {
+    pub fn new(range: RangeValue) -> Self { Self { next: Some(range.start), range } }
+    pub fn next_item(&mut self) -> Option<i64> {
+        let value = self.next?;
+        let in_range = if self.range.step > 0 { value < self.range.stop }
+            else { self.range.step < 0 && value > self.range.stop };
+        if !in_range { self.next = None; return None; }
+        self.next = value.checked_add(self.range.step);
+        Some(value)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), Iterator(RangeIterator),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) => true,
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) => true, Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
             Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
+            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::Iterator(_) => "iterator",
         }
     }
 }
@@ -35,6 +61,9 @@ impl fmt::Display for Value {
             }
             Self::Str(v) => write!(f, "{v}"),
             Self::Function(id) => write!(f, "<function #{id}>"),
+            Self::Builtin(Builtin::Range) => write!(f, "<builtin range>"),
+            Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
+            Self::Iterator(_) => write!(f, "<iterator>"),
         }
     }
 }
@@ -45,7 +74,7 @@ pub enum Op {
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Call(usize), Return, Halt,
+    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), Return, Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location { pub line: usize, pub column: usize }

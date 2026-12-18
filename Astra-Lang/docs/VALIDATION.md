@@ -17,3 +17,12 @@ No native workspace build or benchmark has been reported as passing.
 - Rust Playground (stable, Rust 2021), debug: **17 passed, 0 failed**.
 - Recheck in release: **17 passed, 0 failed**. Includes golden outputs for three published examples.
 - The bundled test is a real compilation and test run but uses one Rust crate instead of the Cargo workspace; native build/fmt/clippy/CLI executable validation remains pending.
+
+## F2 — function runtime
+
+- Code checkpoint: b576af04c7fcb01204ef7b448eac1d4d42da419e.
+- Offline workspace validation: passed.
+- Rust Playground (stable, edition 2021), release: **27 passed, 0 failed**.
+- Debug recheck: **27 passed, 0 failed**.
+- New checks: recursion, mutual recursion, functions as values, evaluation order, local shadowing, unbound locals, implicit returns, return in nested control flow, arity/callability, frame limits, function chunks and golden output.
+- Native Cargo workspace build and Clippy remain pending (remote single-file test does not replace them).

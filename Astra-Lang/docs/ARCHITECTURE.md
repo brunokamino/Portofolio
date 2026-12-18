@@ -1,4 +1,4 @@
-# Architecture — Astra v0.2 Development
+# Architecture — Astra v0.3 Development
 
 ## Design goals
 
@@ -71,3 +71,7 @@ Performance gates: compare semantically equivalent programs with a pinned CPytho
 
 Each function has a separate instruction chunk, arity and ordered local slots. The module creates function references from the global constants table. The compiler reserves the function name globally before compiling and resolves assigned names/parameters to local slots.
 A call consumes callee + arguments from the caller operand stack, then pushes a frame with its own instruction pointer, local slots and stack base. Return consumes exactly one operand and restores the caller with the returned value. The bytecode verifier analyzes each chunk in isolation; calls have a known stack effect and function-only opcodes are rejected in the module. Call depth is bounded.
+
+## Iteration runtime (F3)
+
+Ranges are immutable triples; a range iterator keeps its own next index and advances with checked arithmetic. GetIter consumes a range and produces an internal iterator. IterNext keeps the iterator on the stack and pushes a value-or-None and a boolean, so both outcomes have the same stack effect. The compiler consumes the pair, emits loop cleanup paths and tracks break/continue targets. DropBelowTop preserves a return value while removing active iterators before Return. The verifier validates operand counts while the VM checks dynamic value types.

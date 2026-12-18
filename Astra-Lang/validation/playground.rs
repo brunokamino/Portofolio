@@ -6,7 +6,7 @@ use super::{Diagnostic, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
-    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return,
+    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
     LParen, RParen, Comma, Colon,
@@ -85,6 +85,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         "print" => Kind::Print, "pass" => Kind::Pass, "and" => Kind::And,
                         "or" => Kind::Or, "not" => Kind::Not,
                         "def" => Kind::Def, "return" => Kind::Return,
+                        "for" => Kind::For, "in" => Kind::In, "break" => Kind::Break, "continue" => Kind::Continue,
                         _ => Kind::Name(text),
                     }
                 }
@@ -242,6 +243,16 @@ impl Parser {
             let then_body = self.suite()?;
             let else_body = if self.accept(&Kind::Else) { self.suite()? } else { Vec::new() };
             return Ok(Stmt { span, kind: StmtKind::If { condition, then_body, else_body } });
+        } else if self.accept(&Kind::For) {
+            let name = self.identifier("iteration variable")?;
+            self.expect(&Kind::In, "'in'")?;
+            let iterable = self.expression(0)?;
+            let body = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::For { name, iterable, body } });
+        } else if self.accept(&Kind::Break) {
+            StmtKind::Break
+        } else if self.accept(&Kind::Continue) {
+            StmtKind::Continue
         } else if self.accept(&Kind::While) {
             let condition = self.expression(0)?;
             let body = self.suite()?;
@@ -447,6 +458,9 @@ pub enum StmtKind {
     Expr(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
     While { condition: Expr, body: Vec<Stmt> },
+    For { name: String, iterable: Expr, body: Vec<Stmt> },
+    Break,
+    Continue,
     Def { name: String, params: Vec<String>, body: Vec<Stmt> },
     Return(Option<Expr>),
     Pass,
@@ -479,10 +493,14 @@ pub struct Verified {
 pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     let default_location = Location { line: 1, column: 1 };
     for value in &program.constants {
-        if let Value::Function(id) = value {
-            if *id >= program.functions.len() {
-                return Err(VerificationError { location: default_location, message: "invalid function constant".into() });
-            }
+        let invalid = match value {
+            Value::Function(id) if *id >= program.functions.len() => Some("invalid function constant"),
+            Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
+            Value::Iterator(_) => Some("iterator is not a valid constant"),
+            _ => None,
+        };
+        if let Some(message) = invalid {
+            return Err(VerificationError { location: default_location, message: message.into() });
         }
     }
     let mut max_stack = verify_chunk(program, &program.code, None)?;
@@ -515,7 +533,7 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
-            Op::Call(n) if n == usize::MAX => Some("call arity overflow"),
+            Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => Some("operand count overflow"),
             _ => None,
         };
         if let Some(message) = message {
@@ -541,7 +559,9 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
-            Op::Call(n) => (n + 1, n + 1, 1),
+            Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
+            Op::GetIter => (1, 1, 1),
+            Op::IterNext => (1, 0, 2),
             Op::Return => (1, 1, 0),
             Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
@@ -637,6 +657,18 @@ mod tests {
         assert!(verify(&p).is_err());
     }
     #[test]
+    fn iterator_and_return_cleanup_stack_effects() {
+        let mut p = program(&[Op::Halt]);
+        p.functions.push(Function { name: "bad".into(), arity: 0, locals: vec![],
+            code: program(&[Op::Constant(0), Op::GetIter, Op::IterNext, Op::Pop, Op::DropBelowTop(1), Op::Return]).code });
+        // Stack heights are valid; runtime still checks iterable types.
+        assert!(verify(&p).is_ok());
+        p.functions[0].code = program(&[Op::IterNext, Op::Return]).code;
+        assert!(verify(&p).is_err());
+        p.functions[0].code = program(&[Op::Constant(0), Op::DropBelowTop(usize::MAX), Op::Return]).code;
+        assert!(verify(&p).is_err());
+    }
+    #[test]
     fn accepts_infinite_balanced_loop() {
         assert!(verify(&program(&[Op::Jump(0)])).is_ok());
     }
@@ -648,21 +680,47 @@ pub use verifier::{verify, VerificationError, Verified};
 
 use std::fmt;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builtin { Range }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeValue { pub start: i64, pub stop: i64, pub step: i64 }
+impl RangeValue {
+    pub fn contains_first(&self) -> bool {
+        if self.step > 0 { self.start < self.stop } else { self.step < 0 && self.start > self.stop }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeIterator { pub range: RangeValue, pub next: Option<i64> }
+impl RangeIterator {
+    pub fn new(range: RangeValue) -> Self { Self { next: Some(range.start), range } }
+    pub fn next_item(&mut self) -> Option<i64> {
+        let value = self.next?;
+        let in_range = if self.range.step > 0 { value < self.range.stop }
+            else { self.range.step < 0 && value > self.range.stop };
+        if !in_range { self.next = None; return None; }
+        self.next = value.checked_add(self.range.step);
+        Some(value)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), Iterator(RangeIterator),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) => true,
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) => true, Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
             Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
+            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::Iterator(_) => "iterator",
         }
     }
 }
@@ -680,6 +738,9 @@ impl fmt::Display for Value {
             }
             Self::Str(v) => write!(f, "{v}"),
             Self::Function(id) => write!(f, "<function #{id}>"),
+            Self::Builtin(Builtin::Range) => write!(f, "<builtin range>"),
+            Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
+            Self::Iterator(_) => write!(f, "<iterator>"),
         }
     }
 }
@@ -690,7 +751,7 @@ pub enum Op {
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Call(usize), Return, Halt,
+    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), Return, Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location { pub line: usize, pub column: usize }
@@ -746,7 +807,7 @@ use crate::astra_syntax::{Binary, Diagnostic, Expr, ExprKind, Literal, Span, Stm
 use std::collections::HashMap;
 
 pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
-    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None };
+    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new() };
     for stmt in statements { compiler.statement(stmt, true)?; }
     let end = statements.last().map(|s| s.span).unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
@@ -774,15 +835,23 @@ impl LocalScope {
                     self.collect(else_body);
                 }
                 StmtKind::While { body, .. } => self.collect(body),
+                StmtKind::For { name, body, .. } => { self.add(name); self.collect(body); }
                 _ => {}
             }
         }
     }
 }
+struct LoopScope {
+    continue_target: usize,
+    breaks: Vec<usize>,
+    owns_iterator: bool,
+}
+
 struct Compiler {
     program: Program,
     slots: HashMap<String, usize>,
     locals: Option<LocalScope>,
+    loops: Vec<LoopScope>,
 }
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
@@ -815,17 +884,24 @@ impl Compiler {
         self.program.constants.push(value);
         self.emit(Op::Constant(index), span);
     }
+    fn store_name(&mut self, name: &str, span: Span) {
+        if let Some(slot) = self.local_slot(name) {
+            self.emit(Op::StoreLocal(slot), span);
+        } else {
+            let slot = self.global_slot(name);
+            self.emit(Op::StoreGlobal(slot), span);
+        }
+    }
+    fn patch_breaks(&mut self) {
+        let scope = self.loops.pop().expect("loop scope active");
+        for jump in scope.breaks { self.patch(jump); }
+    }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
         match &stmt.kind {
             StmtKind::Assign(name, value) => {
                 self.expression(value);
-                if let Some(slot) = self.local_slot(name) {
-                    self.emit(Op::StoreLocal(slot), span);
-                } else {
-                    let slot = self.global_slot(name);
-                    self.emit(Op::StoreGlobal(slot), span);
-                }
+                self.store_name(name, span);
             }
             StmtKind::Print(args) => {
                 for arg in args { self.expression(arg); }
@@ -849,10 +925,39 @@ impl Compiler {
                 self.expression(condition);
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
+                self.loops.push(LoopScope { continue_target: begin, breaks: Vec::new(), owns_iterator: false });
                 for child in body { self.statement(child, false)?; }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
                 self.emit(Op::Pop, span);
+                // Break jumps past the false-condition cleanup.
+                self.patch_breaks();
+            }
+            StmtKind::For { name, iterable, body } => {
+                self.expression(iterable);
+                self.emit(Op::GetIter, span);
+                let begin = self.program.code.len();
+                self.emit(Op::IterNext, span); // iterator, value-or-None, has_item
+                let exit = self.emit(Op::JumpIfFalse(0), span);
+                self.emit(Op::Pop, span); // has_item
+                self.store_name(name, span); // value
+                self.loops.push(LoopScope { continue_target: begin, breaks: Vec::new(), owns_iterator: true });
+                for child in body { self.statement(child, false)?; }
+                self.emit(Op::Jump(begin), span);
+                self.patch(exit);
+                self.emit(Op::Pop, span); // false flag
+                self.emit(Op::Pop, span); // None sentinel
+                self.patch_breaks(); // break owns iterator but no flag/sentinel
+                self.emit(Op::Pop, span); // iterator
+            }
+            StmtKind::Break => {
+                if self.loops.is_empty() { return Err(Diagnostic::new(span, "break outside loop")); }
+                let jump = self.emit(Op::Jump(0), span);
+                self.loops.last_mut().expect("loop scope active").breaks.push(jump);
+            }
+            StmtKind::Continue => {
+                let begin = self.loops.last().ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?.continue_target;
+                self.emit(Op::Jump(begin), span);
             }
             StmtKind::Def { name, params, body } => {
                 if !module_level || self.locals.is_some() {
@@ -866,6 +971,8 @@ impl Compiler {
                 }
                 if let Some(expr) = value { self.expression(expr); }
                 else { self.emit_constant(Value::None, span); }
+                let iterators = self.loops.iter().filter(|scope| scope.owns_iterator).count();
+                if iterators > 0 { self.emit(Op::DropBelowTop(iterators), span); }
                 self.emit(Op::Return, span);
             }
         }
@@ -1053,7 +1160,7 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
 }
 
 
-use crate::astra_bytecode::{verify, Location, Op, Program, Value};
+use crate::astra_bytecode::{verify, Builtin, Location, Op, Program, RangeIterator, RangeValue, Value};
 use std::{fmt, io::Write};
 
 const DEFAULT_CALL_LIMIT: usize = 256;
@@ -1083,8 +1190,12 @@ pub struct Vm<'a> {
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
+        let globals = program.globals.iter().map(|name| match name.as_str() {
+            "range" => Some(Value::Builtin(Builtin::Range)),
+            _ => None,
+        }).collect();
         Self {
-            program, stack: Vec::new(), globals: vec![None; program.globals.len()],
+            program, stack: Vec::new(), globals,
             frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
             call_limit: DEFAULT_CALL_LIMIT, remaining: None,
         }
@@ -1167,6 +1278,12 @@ impl<'a> Vm<'a> {
                     let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     let id = match &self.stack[first] {
+                        Value::Builtin(Builtin::Range) => {
+                            let value = build_range(&self.stack[first + 1..]).map_err(|e| fail(&e))?;
+                            self.stack.truncate(first);
+                            self.stack.push(value);
+                            continue;
+                        }
                         Value::Function(id) => *id,
                         v => return Err(fail(&format!("{} is not callable", v.type_name()))),
                     };
@@ -1182,6 +1299,29 @@ impl<'a> Vm<'a> {
                     let mut locals = vec![None; function.locals.len()];
                     for (slot, value) in locals.iter_mut().zip(args) { *slot = Some(value); }
                     self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals });
+                }
+                Op::GetIter => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    match value {
+                        Value::Range(range) if range.step != 0 => self.stack.push(Value::Iterator(RangeIterator::new(range))),
+                        v => return Err(fail(&format!("{} is not iterable", v.type_name()))),
+                    }
+                }
+                Op::IterNext => {
+                    if self.stack.len() <= base { return Err(fail("stack underflow")); }
+                    let iterator = self.stack.last_mut().ok_or_else(|| fail("stack underflow"))?;
+                    let item = match iterator {
+                        Value::Iterator(iterator) => iterator.next_item(),
+                        _ => return Err(fail("IterNext requires an iterator")),
+                    };
+                    self.stack.push(item.map(Value::Int).unwrap_or(Value::None));
+                    self.stack.push(Value::Bool(item.is_some()));
+                }
+                Op::DropBelowTop(count) => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let next_len = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
+                    self.stack.truncate(next_len);
+                    self.stack.push(value);
                 }
                 Op::Return => {
                     if frame_index == 0 { return Err(fail("return outside function")); }
@@ -1215,13 +1355,28 @@ fn check_jump(target: usize, code_len: usize, location: Location) -> Result<usiz
     }
 }
 
+fn build_range(args: &[Value]) -> Result<Value, String> {
+    let int = |v: &Value| match v {
+        Value::Int(i) => Ok(*i),
+        _ => Err("range arguments must be integers".to_owned()),
+    };
+    let (start, stop, step) = match args {
+        [stop] => (0, int(stop)?, 1),
+        [start, stop] => (int(start)?, int(stop)?, 1),
+        [start, stop, step] => (int(start)?, int(stop)?, int(step)?),
+        _ => return Err("range expects 1, 2 or 3 arguments".to_owned()),
+    };
+    if step == 0 { return Err("range step must not be zero".to_owned()); }
+    Ok(Value::Range(RangeValue { start, stop, step }))
+}
+
 }
 use std::{env, fs, io, process::ExitCode};
 use crate::astra_compiler::compile;
 use crate::astra_syntax::parse;
 use crate::astra_vm::Vm;
 
-const HELP: &str = "Astra 0.2.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.3.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -1237,7 +1392,7 @@ fn launch() -> Result<(), String> {
     match args.as_slice() {
         [] => { println!("{HELP}"); return Ok(()); }
         [flag] if flag == "--help" || flag == "-h" => { println!("{HELP}"); return Ok(()); }
-        [flag] if flag == "--version" || flag == "-V" => { println!("astra {}", "0.2.0"); return Ok(()); }
+        [flag] if flag == "--version" || flag == "-V" => { println!("astra {}", "0.3.0"); return Ok(()); }
         _ => {}
     }
     if args.len() < 2 || !matches!(args[0].as_str(), "run" | "check" | "disassemble") {
@@ -1462,6 +1617,68 @@ a = 5
 operation = square
 print(factorial(a), operation(a))
 "#).unwrap(), "120 25\n");
+}
+
+#[test]
+fn range_variants_and_empty_ranges() {
+    let source = "for i in range(4):\n    print(i)\nfor i in range(5, 0, -2):\n    print(i)\nfor i in range(2, 5):\n    print(i)\nfor i in range(0, 3, -1):\n    print('bad')\nprint(i)";
+    assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n5\n3\n1\n2\n3\n4\n4\n");
+}
+#[test]
+fn range_boundary_without_overflow() {
+    let source = "for i in range(9223372036854775806, 9223372036854775807, 3):\n    print(i)\nfor i in range(-9223372036854775807, -9223372036854775808, -3):\n    print(i)";
+    assert_eq!(run(source).unwrap(), "9223372036854775806\n-9223372036854775807\n");
+}
+#[test]
+fn break_continue_nested_loops() {
+    let source = "for i in range(3):\n    if i == 1:\n        continue\n    for j in range(5):\n        if j == 2:\n            break\n        print(i, j)\nprint('end')";
+    assert_eq!(run(source).unwrap(), "0 0\n0 1\n2 0\n2 1\nend\n");
+    let while_source = "i = 0\nwhile True:\n    i = i + 1\n    if i == 1:\n        continue\n    if i == 3:\n        break\n    print(i)\nprint(i)";
+    assert_eq!(run(while_source).unwrap(), "2\n3\n");
+}
+#[test]
+fn iterator_cleanup_when_returning_from_nested_loops() {
+    let source = "def f():\n    for i in range(3):\n        while True:\n            for j in range(3):\n                if j == 1:\n                    return i + j + 10\nprint(100 + f(), f())";
+    assert_eq!(run(source).unwrap(), "111 11\n");
+    let no_item = "def f():\n    for i in range(0):\n        pass\n    return i\nf()";
+    assert!(run(no_item).unwrap_err().contains("unbound local"));
+}
+#[test]
+fn for_iterable_evaluated_once_and_builtin_aliasing() {
+    let source = "def values():\n    print('once')\n    return range(2)\nfor x in values():\n    print(x)\nconstructor = range\nrange = 3\nfor x in constructor(2):\n    print(x)\nprint(not constructor(0))";
+    assert_eq!(run(source).unwrap(), "once\n0\n1\n0\n1\nTrue\n");
+}
+#[test]
+fn iteration_and_range_errors() {
+    assert!(run("break").unwrap_err().contains("break outside loop"));
+    assert!(run("continue").unwrap_err().contains("continue outside loop"));
+    assert!(run("for x in 5:\n    pass").unwrap_err().contains("not iterable"));
+    assert!(run("range(0, 3, 0)").unwrap_err().contains("step must not be zero"));
+    assert!(run("range(True)").unwrap_err().contains("must be integers"));
+    assert!(run("range()").unwrap_err().contains("expects 1, 2 or 3"));
+    assert!(parse("for x range(3):\n    pass").is_err());
+}
+
+#[test]
+fn iteration_example_matches_expected_output() {
+    assert_eq!(run(r#"# range is lazy; break/continue clean up iterator state.
+total = 0
+for i in range(1, 11):
+    if i % 2 == 0:
+        continue
+    total = total + i
+    if total >= 16:
+        break
+print(total)
+
+def find_multiple(limit, divisor):
+    for number in range(1, limit):
+        if number % divisor == 0:
+            return number
+    return None
+
+print(find_multiple(10, 3))
+"#).unwrap(), "16\n3\n");
 }
 
 }

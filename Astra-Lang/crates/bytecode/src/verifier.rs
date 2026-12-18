@@ -22,10 +22,14 @@ pub struct Verified {
 pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     let default_location = Location { line: 1, column: 1 };
     for value in &program.constants {
-        if let Value::Function(id) = value {
-            if *id >= program.functions.len() {
-                return Err(VerificationError { location: default_location, message: "invalid function constant".into() });
-            }
+        let invalid = match value {
+            Value::Function(id) if *id >= program.functions.len() => Some("invalid function constant"),
+            Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
+            Value::Iterator(_) => Some("iterator is not a valid constant"),
+            _ => None,
+        };
+        if let Some(message) = invalid {
+            return Err(VerificationError { location: default_location, message: message.into() });
         }
     }
     let mut max_stack = verify_chunk(program, &program.code, None)?;
@@ -58,7 +62,7 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
-            Op::Call(n) if n == usize::MAX => Some("call arity overflow"),
+            Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => Some("operand count overflow"),
             _ => None,
         };
         if let Some(message) = message {
@@ -84,7 +88,9 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
-            Op::Call(n) => (n + 1, n + 1, 1),
+            Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
+            Op::GetIter => (1, 1, 1),
+            Op::IterNext => (1, 0, 2),
             Op::Return => (1, 1, 0),
             Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
@@ -177,6 +183,18 @@ mod tests {
         assert!(verify(&program(&[Op::Constant(0), Op::Return])).is_err());
         p.functions[0].code = program(&[Op::Constant(0), Op::Return]).code;
         p.constants.push(Value::Function(99));
+        assert!(verify(&p).is_err());
+    }
+    #[test]
+    fn iterator_and_return_cleanup_stack_effects() {
+        let mut p = program(&[Op::Halt]);
+        p.functions.push(Function { name: "bad".into(), arity: 0, locals: vec![],
+            code: program(&[Op::Constant(0), Op::GetIter, Op::IterNext, Op::Pop, Op::DropBelowTop(1), Op::Return]).code });
+        // Stack heights are valid; runtime still checks iterable types.
+        assert!(verify(&p).is_ok());
+        p.functions[0].code = program(&[Op::IterNext, Op::Return]).code;
+        assert!(verify(&p).is_err());
+        p.functions[0].code = program(&[Op::Constant(0), Op::DropBelowTop(usize::MAX), Op::Return]).code;
         assert!(verify(&p).is_err());
     }
     #[test]

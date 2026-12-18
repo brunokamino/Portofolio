@@ -152,3 +152,48 @@ fn function_disassembly_labels() {
 fn functions_example_matches_expected_output() {
     assert_eq!(run(include_str!("../../../examples/functions.astra")).unwrap(), "120 25\n");
 }
+
+#[test]
+fn range_variants_and_empty_ranges() {
+    let source = "for i in range(4):\n    print(i)\nfor i in range(5, 0, -2):\n    print(i)\nfor i in range(2, 5):\n    print(i)\nfor i in range(0, 3, -1):\n    print('bad')\nprint(i)";
+    assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n5\n3\n1\n2\n3\n4\n4\n");
+}
+#[test]
+fn range_boundary_without_overflow() {
+    let source = "for i in range(9223372036854775806, 9223372036854775807, 3):\n    print(i)\nfor i in range(-9223372036854775807, -9223372036854775808, -3):\n    print(i)";
+    assert_eq!(run(source).unwrap(), "9223372036854775806\n-9223372036854775807\n");
+}
+#[test]
+fn break_continue_nested_loops() {
+    let source = "for i in range(3):\n    if i == 1:\n        continue\n    for j in range(5):\n        if j == 2:\n            break\n        print(i, j)\nprint('end')";
+    assert_eq!(run(source).unwrap(), "0 0\n0 1\n2 0\n2 1\nend\n");
+    let while_source = "i = 0\nwhile True:\n    i = i + 1\n    if i == 1:\n        continue\n    if i == 3:\n        break\n    print(i)\nprint(i)";
+    assert_eq!(run(while_source).unwrap(), "2\n3\n");
+}
+#[test]
+fn iterator_cleanup_when_returning_from_nested_loops() {
+    let source = "def f():\n    for i in range(3):\n        while True:\n            for j in range(3):\n                if j == 1:\n                    return i + j + 10\nprint(100 + f(), f())";
+    assert_eq!(run(source).unwrap(), "111 11\n");
+    let no_item = "def f():\n    for i in range(0):\n        pass\n    return i\nf()";
+    assert!(run(no_item).unwrap_err().contains("unbound local"));
+}
+#[test]
+fn for_iterable_evaluated_once_and_builtin_aliasing() {
+    let source = "def values():\n    print('once')\n    return range(2)\nfor x in values():\n    print(x)\nconstructor = range\nrange = 3\nfor x in constructor(2):\n    print(x)\nprint(not constructor(0))";
+    assert_eq!(run(source).unwrap(), "once\n0\n1\n0\n1\nTrue\n");
+}
+#[test]
+fn iteration_and_range_errors() {
+    assert!(run("break").unwrap_err().contains("break outside loop"));
+    assert!(run("continue").unwrap_err().contains("continue outside loop"));
+    assert!(run("for x in 5:\n    pass").unwrap_err().contains("not iterable"));
+    assert!(run("range(0, 3, 0)").unwrap_err().contains("step must not be zero"));
+    assert!(run("range(True)").unwrap_err().contains("must be integers"));
+    assert!(run("range()").unwrap_err().contains("expects 1, 2 or 3"));
+    assert!(parse("for x range(3):\n    pass").is_err());
+}
+
+#[test]
+fn iteration_example_matches_expected_output() {
+    assert_eq!(run(include_str!("../../../examples/iteration.astra")).unwrap(), "16\n3\n");
+}
