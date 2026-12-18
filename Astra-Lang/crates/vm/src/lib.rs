@@ -1,6 +1,7 @@
 mod operations;
 mod heap;
 use heap::Heap;
+pub use heap::HeapStats;
 
 use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
@@ -21,6 +22,11 @@ struct Frame {
     ip: usize,
     stack_base: usize,
     locals: Vec<Option<Value>>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecutionStats {
+    pub instructions: u64,
+    pub heap: HeapStats,
 }
 pub struct Vm<'a> {
     program: &'a Program,
@@ -54,11 +60,25 @@ impl<'a> Vm<'a> {
         self.call_limit = limit;
         self
     }
-    pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
+    pub fn with_gc_threshold(mut self, threshold: usize) -> Self {
+        self.heap.set_threshold(threshold);
+        self
+    }
+    pub fn run(self, output: &mut impl Write) -> Result<(), RuntimeError> {
+        self.run_with_stats(output).map(|_| ())
+    }
+    pub fn run_with_stats(mut self, output: &mut impl Write) -> Result<ExecutionStats, RuntimeError> {
         let verified = verify(self.program).map_err(|e| RuntimeError { location: e.location, message: format!("invalid bytecode: {}", e.message) })?;
         self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
+        let mut instructions = 0u64;
         loop {
+            if self.heap.should_collect() {
+                let roots = self.stack.iter()
+                    .chain(self.globals.iter().flatten())
+                    .chain(self.frames.iter().flat_map(|frame| frame.locals.iter().flatten()));
+                self.heap.collect(roots);
+            }
             let frame_index = self.frames.len() - 1;
             let frame = &self.frames[frame_index];
             let code = match frame.function {
@@ -75,8 +95,9 @@ impl<'a> Vm<'a> {
                 *remaining -= 1;
             }
             self.frames[frame_index].ip += 1;
+            instructions = instructions.saturating_add(1);
             match instruction.op {
-                Op::Halt => return Ok(()),
+                Op::Halt => return Ok(ExecutionStats { instructions, heap: self.heap.stats() }),
                 Op::Constant(i) => {
                     let v = self.program.constants.get(i).ok_or_else(|| fail("invalid constant index"))?;
                     self.stack.push(v.clone());

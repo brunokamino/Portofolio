@@ -3,7 +3,7 @@ use astra_compiler::compile;
 use astra_syntax::parse;
 use astra_vm::Vm;
 
-const HELP: &str = "Astra 0.4.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.4.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -28,11 +28,20 @@ fn launch() -> Result<(), String> {
     let command = &args[0];
     let path = &args[1];
     let mut budget = None;
-    if args.len() != 2 {
-        if command != "run" || args.len() != 4 || args[2] != "--max-steps" {
-            return Err(format!("invalid arguments\n{HELP}"));
+    let mut stats = false;
+    let mut i = 2;
+    while i < args.len() {
+        if command != "run" { return Err(format!("invalid arguments\n{HELP}")); }
+        match args[i].as_str() {
+            "--max-steps" if budget.is_none() => {
+                i += 1;
+                budget = Some(args.get(i).ok_or_else(|| "missing step limit".to_string())?
+                    .parse::<u64>().map_err(|_| "invalid step limit".to_string())?);
+            }
+            "--stats" if !stats => stats = true,
+            _ => return Err(format!("invalid arguments\n{HELP}")),
         }
-        budget = Some(args[3].parse::<u64>().map_err(|_| "invalid step limit".to_string())?);
+        i += 1;
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
@@ -46,7 +55,12 @@ fn launch() -> Result<(), String> {
         "run" => {
             let mut vm = Vm::new(&program);
             if let Some(limit) = budget { vm = vm.with_step_limit(limit); }
-            vm.run(&mut io::stdout().lock()).map_err(|e| format!("{path}:{e}"))?;
+            let result = vm.run_with_stats(&mut io::stdout().lock()).map_err(|e| format!("{path}:{e}"))?;
+            if stats {
+                eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={}",
+                    result.instructions, result.heap.allocations, result.heap.collections,
+                    result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots);
+            }
         }
         _ => unreachable!(),
     }

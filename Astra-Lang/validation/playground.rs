@@ -1259,7 +1259,7 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
 }
 
 mod heap {
-//! VM-owned collection heap with stable handles. No tracing GC yet.
+//! VM-owned collection heap with stable handles and iterative mark/sweep.
 use crate::astra_bytecode::{IteratorValue, RangeIterator, Value};
 use std::collections::{HashMap, HashSet};
 use super::operations;
@@ -1301,8 +1301,38 @@ impl Dictionary {
 }
 enum Object { List(Vec<Value>), Dict(Dictionary) }
 
-#[derive(Default)]
-pub struct Heap { objects: Vec<Object> }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeapStats {
+    pub allocations: usize,
+    pub collections: usize,
+    pub reclaimed: usize,
+    pub live_objects: usize,
+    pub peak_live_objects: usize,
+    pub arena_slots: usize,
+}
+pub struct Heap {
+    objects: Vec<Option<Object>>,
+    free: Vec<usize>,
+    stats: HeapStats,
+    since_collection: usize,
+    min_threshold: usize,
+    next_threshold: usize,
+}
+impl Default for Heap {
+    fn default() -> Self {
+        Self {
+            objects: Vec::new(), free: Vec::new(), stats: HeapStats::default(),
+            since_collection: 0, min_threshold: 256, next_threshold: 256,
+        }
+    }
+}
+fn handle(value: &Value) -> Option<usize> {
+    match value {
+        Value::List(id) | Value::Dict(id) => Some(*id),
+        Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => Some(*id),
+        _ => None,
+    }
+}
 
 fn index(value: &Value, len: usize) -> Result<usize, String> {
     let i = match value {
@@ -1317,32 +1347,77 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
 impl Heap {
     fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
         match self.objects.get(id) {
-            Some(Object::List(items)) => Ok(items),
+            Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
         }
     }
     fn list_mut(&mut self, id: usize) -> Result<&mut Vec<Value>, String> {
         match self.objects.get_mut(id) {
-            Some(Object::List(items)) => Ok(items),
+            Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
         }
     }
     fn dict(&self, id: usize) -> Result<&Dictionary, String> {
         match self.objects.get(id) {
-            Some(Object::Dict(dict)) => Ok(dict),
+            Some(Some(Object::Dict(dict))) => Ok(dict),
             _ => Err("invalid dictionary handle".into()),
         }
     }
     fn dict_mut(&mut self, id: usize) -> Result<&mut Dictionary, String> {
         match self.objects.get_mut(id) {
-            Some(Object::Dict(dict)) => Ok(dict),
+            Some(Some(Object::Dict(dict))) => Ok(dict),
             _ => Err("invalid dictionary handle".into()),
         }
     }
+    pub fn set_threshold(&mut self, threshold: usize) {
+        self.min_threshold = threshold.max(1);
+        self.next_threshold = self.min_threshold;
+    }
+    pub fn should_collect(&self) -> bool { self.since_collection >= self.next_threshold }
+    pub fn stats(&self) -> HeapStats { self.stats }
+    fn allocate(&mut self, object: Object) -> usize {
+        let id = if let Some(id) = self.free.pop() {
+            self.objects[id] = Some(object);
+            id
+        } else {
+            let id = self.objects.len();
+            self.objects.push(Some(object));
+            id
+        };
+        self.stats.allocations = self.stats.allocations.saturating_add(1);
+        self.stats.live_objects += 1;
+        self.stats.peak_live_objects = self.stats.peak_live_objects.max(self.stats.live_objects);
+        self.stats.arena_slots = self.objects.len();
+        self.since_collection = self.since_collection.saturating_add(1);
+        id
+    }
+    // Called only at instruction boundaries, with all VM roots present.
+    pub fn collect<'a>(&mut self, roots: impl IntoIterator<Item = &'a Value>) {
+        let mut marked = vec![false; self.objects.len()];
+        let mut pending: Vec<usize> = roots.into_iter().filter_map(handle).collect();
+        while let Some(id) = pending.pop() {
+            if id >= marked.len() || marked[id] { continue; }
+            if let Some(object) = &self.objects[id] {
+                marked[id] = true;
+                match object {
+                    Object::List(items) => pending.extend(items.iter().filter_map(handle)),
+                    Object::Dict(dict) => pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v))),
+                }
+            }
+        }
+        for (id, slot) in self.objects.iter_mut().enumerate() {
+            if !marked[id] && slot.take().is_some() {
+                self.free.push(id);
+                self.stats.live_objects -= 1;
+                self.stats.reclaimed = self.stats.reclaimed.saturating_add(1);
+            }
+        }
+        self.stats.collections = self.stats.collections.saturating_add(1);
+        self.since_collection = 0;
+        self.next_threshold = self.min_threshold.max(self.stats.live_objects);
+    }
     pub fn new_list(&mut self, items: Vec<Value>) -> Value {
-        let id = self.objects.len();
-        self.objects.push(Object::List(items));
-        Value::List(id)
+        Value::List(self.allocate(Object::List(items)))
     }
     pub fn new_dict(&mut self, items: Vec<Value>) -> Result<Value, String> {
         if items.len() % 2 != 0 { return Err("dictionary expects key/value pairs".into()); }
@@ -1352,9 +1427,7 @@ impl Heap {
             let value = values.next().ok_or_else(|| "missing dictionary value".to_owned())?;
             dict.set(Key::new(key)?, value);
         }
-        let id = self.objects.len();
-        self.objects.push(Object::Dict(dict));
-        Ok(Value::Dict(id))
+        Ok(Value::Dict(self.allocate(Object::Dict(dict))))
     }
     pub fn truthy(&self, value: &Value) -> Result<bool, String> {
         match value {
@@ -1517,9 +1590,42 @@ impl Heap {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mark_sweep_reclaims_cycles_and_reuses_slots() {
+        let mut heap = Heap::default();
+        let a = heap.new_list(vec![]);
+        let b = heap.new_list(vec![a.clone()]);
+        heap.append(&[a.clone(), b]).unwrap();
+        heap.collect([&a]);
+        assert_eq!(heap.stats().live_objects, 2);
+        heap.collect(std::iter::empty());
+        assert_eq!(heap.stats().live_objects, 0);
+        assert_eq!(heap.stats().reclaimed, 2);
+        let _new = heap.new_list(vec![]);
+        assert_eq!(heap.stats().arena_slots, 2);
+    }
+    #[test]
+    fn iterative_mark_walk_preserves_deep_graph_and_iterator_root() {
+        let mut heap = Heap::default();
+        let mut root = heap.new_list(vec![]);
+        for _ in 0..300 {
+            root = heap.new_list(vec![root]);
+        }
+        let iterator = heap.iterator(root).unwrap();
+        heap.collect([&iterator]);
+        assert_eq!(heap.stats().live_objects, 301);
+        heap.collect(std::iter::empty());
+        assert_eq!(heap.stats().live_objects, 0);
+    }
+}
+
 }
 
 use heap::Heap;
+pub use heap::HeapStats;
 
 use crate::astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
@@ -1540,6 +1646,11 @@ struct Frame {
     ip: usize,
     stack_base: usize,
     locals: Vec<Option<Value>>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecutionStats {
+    pub instructions: u64,
+    pub heap: HeapStats,
 }
 pub struct Vm<'a> {
     program: &'a Program,
@@ -1573,11 +1684,25 @@ impl<'a> Vm<'a> {
         self.call_limit = limit;
         self
     }
-    pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
+    pub fn with_gc_threshold(mut self, threshold: usize) -> Self {
+        self.heap.set_threshold(threshold);
+        self
+    }
+    pub fn run(self, output: &mut impl Write) -> Result<(), RuntimeError> {
+        self.run_with_stats(output).map(|_| ())
+    }
+    pub fn run_with_stats(mut self, output: &mut impl Write) -> Result<ExecutionStats, RuntimeError> {
         let verified = verify(self.program).map_err(|e| RuntimeError { location: e.location, message: format!("invalid bytecode: {}", e.message) })?;
         self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
+        let mut instructions = 0u64;
         loop {
+            if self.heap.should_collect() {
+                let roots = self.stack.iter()
+                    .chain(self.globals.iter().flatten())
+                    .chain(self.frames.iter().flat_map(|frame| frame.locals.iter().flatten()));
+                self.heap.collect(roots);
+            }
             let frame_index = self.frames.len() - 1;
             let frame = &self.frames[frame_index];
             let code = match frame.function {
@@ -1594,8 +1719,9 @@ impl<'a> Vm<'a> {
                 *remaining -= 1;
             }
             self.frames[frame_index].ip += 1;
+            instructions = instructions.saturating_add(1);
             match instruction.op {
-                Op::Halt => return Ok(()),
+                Op::Halt => return Ok(ExecutionStats { instructions, heap: self.heap.stats() }),
                 Op::Constant(i) => {
                     let v = self.program.constants.get(i).ok_or_else(|| fail("invalid constant index"))?;
                     self.stack.push(v.clone());
@@ -1776,7 +1902,7 @@ use crate::astra_compiler::compile;
 use crate::astra_syntax::parse;
 use crate::astra_vm::Vm;
 
-const HELP: &str = "Astra 0.4.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.4.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -1801,11 +1927,20 @@ fn launch() -> Result<(), String> {
     let command = &args[0];
     let path = &args[1];
     let mut budget = None;
-    if args.len() != 2 {
-        if command != "run" || args.len() != 4 || args[2] != "--max-steps" {
-            return Err(format!("invalid arguments\n{HELP}"));
+    let mut stats = false;
+    let mut i = 2;
+    while i < args.len() {
+        if command != "run" { return Err(format!("invalid arguments\n{HELP}")); }
+        match args[i].as_str() {
+            "--max-steps" if budget.is_none() => {
+                i += 1;
+                budget = Some(args.get(i).ok_or_else(|| "missing step limit".to_string())?
+                    .parse::<u64>().map_err(|_| "invalid step limit".to_string())?);
+            }
+            "--stats" if !stats => stats = true,
+            _ => return Err(format!("invalid arguments\n{HELP}")),
         }
-        budget = Some(args[3].parse::<u64>().map_err(|_| "invalid step limit".to_string())?);
+        i += 1;
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
@@ -1819,7 +1954,12 @@ fn launch() -> Result<(), String> {
         "run" => {
             let mut vm = Vm::new(&program);
             if let Some(limit) = budget { vm = vm.with_step_limit(limit); }
-            vm.run(&mut io::stdout().lock()).map_err(|e| format!("{path}:{e}"))?;
+            let result = vm.run_with_stats(&mut io::stdout().lock()).map_err(|e| format!("{path}:{e}"))?;
+            if stats {
+                eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={}",
+                    result.instructions, result.heap.allocations, result.heap.collections,
+                    result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots);
+            }
         }
         _ => unreachable!(),
     }
@@ -2139,6 +2279,29 @@ student["average"] = total / len(scores)
 print(student["name"], student["average"])
 print(keys(student))
 "#).unwrap(), "Astra 16.25\n[\"name\", \"scores\", \"average\"]\n");
+}
+
+#[test]
+fn gc_reclaims_many_cyclic_temporaries() {
+    let source = "i = 0\nwhile i < 500:\n    a = []\n    append(a, a)\n    i = i + 1\nprint(i, a)";
+    let program = compile(&parse(source).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let stats = Vm::new(&program).with_gc_threshold(4).with_step_limit(100_000).run_with_stats(&mut output).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), "500 [[...]]\n");
+    assert_eq!(stats.heap.allocations, 500);
+    assert!(stats.heap.collections > 0);
+    assert!(stats.heap.reclaimed > 490);
+    assert!(stats.heap.arena_slots <= 10, "{stats:?}");
+    assert!(stats.instructions > 500);
+}
+#[test]
+fn gc_preserves_stack_iterator_globals_and_locals() {
+    let source = "global_list = [10]\ndef collect(n):\n    local_list = [20]\n    for item in [1, 2, 3]:\n        tmp = []\n        tmp2 = {'x': tmp}\n        append(local_list, item)\n    return [global_list, local_list]\nprint(collect(0))";
+    let program = compile(&parse(source).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let stats = Vm::new(&program).with_gc_threshold(1).run_with_stats(&mut output).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), "[[10], [20, 1, 2, 3]]\n");
+    assert!(stats.heap.collections > 0);
 }
 
 }

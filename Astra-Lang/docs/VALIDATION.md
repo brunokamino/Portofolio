@@ -34,3 +34,11 @@ No native workspace build or benchmark has been reported as passing.
 - Rust Playground (stable, edition 2021), debug: **35 passed, 0 failed**.
 - Release recheck: **35 passed, 0 failed**.
 - New coverage: positive/negative/empty ranges, integer limits without overflow, nested loops, break/continue, return-cleanup, alias/shadowing of builtin range, dynamic errors, and reference fixture output.
+
+## F4 — collections and heap handles
+
+- Code checkpoint: cb040d076cf33555bdaf0e412a9010943d177e7a.
+- Offline structural validation: passed.
+- Rust Playground (stable, edition 2021), release: **44 passed, 0 failed**.
+- Debug recheck: **44 passed, 0 failed**.
+- Covered: mutation and aliasing, dictionary key/order semantics, nested indexed assignments, Unicode, structural equality, self-referential object graphs, iterator cleanup, error paths and output fixtures.

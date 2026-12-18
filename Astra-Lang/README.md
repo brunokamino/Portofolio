@@ -48,6 +48,7 @@ A versão inicial contém código-fonte com extensão `.astra`, indentação por
 | Comando | O que faz |
 | --- | --- |
 | `astra run arquivo.astra` | Compila em memória e executa na VM |
+| `astra run arquivo.astra --stats` | Reporta instruções e métricas do heap no stderr |
 | `astra run arquivo.astra --max-steps 100000` | Limita a quantidade de instruções executadas |
 | `astra check arquivo.astra` | Analisa a sintaxe, valida semântica das funções e verifica bytecode sem executar |
 | `astra disassemble arquivo.astra` | Exibe instruções, constantes referenciadas e posições |
@@ -74,7 +75,7 @@ Fluxo: código → lexer → parser → AST → compilador → bytecode em memó
 
 ## Limitações
 
-Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, classes, imports, GC dedicado, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
+Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, classes, imports, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
 
 ## Exemplo de função (v0.2)
 
@@ -106,4 +107,4 @@ record["scores"][0] = 15
 print(record, len(scores))
 ```
 
-Listas e dicionários usam um heap pertencente à VM. Atribuições e argumentos compartilham referências; ciclos são permitidos e podem ser impressos/comparados sem recursão infinita. Não existe GC durante a execução: todos os objetos são mantidos até a VM encerrar. Chaves de dicionário: str, int, bool e None. A API inicial usa funções `append`, `keys` e `len`.
+Listas e dicionários usam um heap pertencente à VM. Atribuições e argumentos compartilham referências; ciclos são permitidos e podem ser impressos/comparados sem recursão infinita. O heap usa coleta mark/sweep em pontos seguros, preservando referências vivas e reutilizando slots de objetos inalcançáveis. Chaves de dicionário: str, int, bool e None. A API inicial usa funções `append`, `keys` e `len`.

@@ -27,6 +27,7 @@
 | F2 Functions | def, parameters, return, local scope, calls and recursion | Correct nested calls, arity, local shadowing, recursion, early return; bad return and undefined names diagnosed |
 | F3 Iteration | for/range, break/continue, collection iteration | Empty, positive and negative ranges; nested loops and correct stack cleanup; break/continue scope checks |
 | F4 Collections | Lists, dictionaries, indexing, basic builtins | Mutable object semantics documented; bounds/type diagnostics; aliasing tested; memory model selected |
+| F4.1 Heap hardening | Mark/sweep GC and runtime metrics | Reclaim unreachable cycles, preserve all operand/local/global/iterator roots, bound arena growth in allocation loops |
 | F5 Modules and objects | imports, classes, exceptions, stdlib | Explicit resolution/caching; object lifecycle and scope; exceptions unwind correctly |
 | F6 Runtime | Heap/GC, serialized bytecode, verifier, safe resource limits | Cycle reclamation, malformed bytecode rejection, compatible version headers, observable failure modes |
 | F7 Tooling | REPL, formatter, debugger, LSP/VS Code, package management | End-to-end CLI, tooling integration tests and reproducible installs |

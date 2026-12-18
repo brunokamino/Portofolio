@@ -247,3 +247,26 @@ fn dictionary_pass_by_reference_and_loop_return() {
 fn collections_example_matches_expected_output() {
     assert_eq!(run(include_str!("../../../examples/collections.astra")).unwrap(), "Astra 16.25\n[\"name\", \"scores\", \"average\"]\n");
 }
+
+#[test]
+fn gc_reclaims_many_cyclic_temporaries() {
+    let source = "i = 0\nwhile i < 500:\n    a = []\n    append(a, a)\n    i = i + 1\nprint(i, a)";
+    let program = compile(&parse(source).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let stats = Vm::new(&program).with_gc_threshold(4).with_step_limit(100_000).run_with_stats(&mut output).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), "500 [[...]]\n");
+    assert_eq!(stats.heap.allocations, 500);
+    assert!(stats.heap.collections > 0);
+    assert!(stats.heap.reclaimed > 490);
+    assert!(stats.heap.arena_slots <= 10, "{stats:?}");
+    assert!(stats.instructions > 500);
+}
+#[test]
+fn gc_preserves_stack_iterator_globals_and_locals() {
+    let source = "global_list = [10]\ndef collect(n):\n    local_list = [20]\n    for item in [1, 2, 3]:\n        tmp = []\n        tmp2 = {'x': tmp}\n        append(local_list, item)\n    return [global_list, local_list]\nprint(collect(0))";
+    let program = compile(&parse(source).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let stats = Vm::new(&program).with_gc_threshold(1).run_with_stats(&mut output).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), "[[10], [20, 1, 2, 3]]\n");
+    assert!(stats.heap.collections > 0);
+}

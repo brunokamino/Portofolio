@@ -78,5 +78,10 @@ Ranges are immutable triples; a range iterator keeps its own next index and adva
 
 ## Heap and collections (F4)
 
-The VM heap uses stable numeric handles identifying tagged list and dictionary objects. Lists store vectors of values; dictionaries combine ordered key/value entries with a hash index. References may form cycles without using cyclic Rust Rc ownership. The object arena owns each object once and frees all objects when the VM drops; no collection is reclaimed early.
-Runtime-aware formatting, structural equality, truthiness and indexing resolve handles through the heap. Equality uses an iterative pair worklist and a visited set; rendering detects cycles and caps nesting depth. These decisions prepare for a later mark/sweep collector; roots will include globals, call-frame locals, operand stacks and iterators.
+The VM heap uses stable numeric handles identifying tagged list and dictionary objects. Lists store vectors of values; dictionaries combine ordered key/value entries with a hash index. References may form cycles without using cyclic Rust Rc ownership. The object arena owns each object once; F4.1 adds early reclamation with slot reuse.
+Runtime-aware formatting, structural equality, truthiness and indexing resolve handles through the heap. Equality uses an iterative pair worklist and a visited set; rendering detects cycles and caps nesting depth. These decisions enable the mark/sweep collector; roots include globals, call-frame locals, operand stacks and iterators.
+
+## Garbage collection and stats (F4.1)
+
+A non-moving mark/sweep collector runs between instructions, after a configurable allocation threshold (default 256; grows with live-set size). It traverses the root graph iteratively, including references embedded in active list/dict iterators. It sweeps unreachable slots into a free list, reuses slots on subsequent allocations and tracks allocations, collections, reclaimed objects, live/peak objects and arena slots. Heap references cannot appear in bytecode constants, so the root set covers the runtime values.
+This draft collector does not collect Rust strings individually, compact arena capacity, enforce a memory ceiling, or support finalizers/weak refs. Its correctness depends on extending root discovery when closures or modules are introduced.

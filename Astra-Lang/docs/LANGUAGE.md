@@ -59,4 +59,4 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Assignment and function arguments preserve collection handles. Equality is structural and cycle-aware; dict order is ignored for equality. Display is cycle-aware and bounded in nesting depth. Collection ordering is unsupported.
 - List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. No deletion, slicing, comprehensions, methods or attribute access yet.
 - On indexed assignment, evaluate the RHS, then collection and index. Empty collections are false in truth testing.
-- The VM owns every collection object until it exits; garbage collection during execution is not implemented. Memory use can grow in allocation-heavy programs. Do not run untrusted programs as a sandbox.
+- The VM heap periodically reclaims unreachable collection graphs using mark/sweep at instruction boundaries. GC preserves live globals, operand stack slots and frame locals, including iterators. Memory use still depends on the live set and is not capped; do not run untrusted programs as a sandbox.
