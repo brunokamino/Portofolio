@@ -1,0 +1,137 @@
+use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKind, Token, Unary};
+use std::mem::discriminant;
+
+pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
+    Parser { tokens: lex(source)?, pos: 0 }.program()
+}
+
+struct Parser { tokens: Vec<Token>, pos: usize }
+impl Parser {
+    fn current(&self) -> &Token { &self.tokens[self.pos] }
+    fn at(&self, kind: &Kind) -> bool { discriminant(&self.current().kind) == discriminant(kind) }
+    fn advance(&mut self) -> Token {
+        let token = self.current().clone();
+        if !self.at(&Kind::Eof) { self.pos += 1; }
+        token
+    }
+    fn accept(&mut self, kind: &Kind) -> bool {
+        if self.at(kind) { self.advance(); true } else { false }
+    }
+    fn expect(&mut self, kind: &Kind, label: &str) -> Result<Token, Diagnostic> {
+        if self.at(kind) { Ok(self.advance()) } else {
+            Err(Diagnostic::new(self.current().span, format!("expected {label}")))
+        }
+    }
+    fn program(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        let mut body = Vec::new();
+        while !self.at(&Kind::Eof) { body.push(self.statement()?); }
+        Ok(body)
+    }
+    fn suite(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        self.expect(&Kind::Colon, "':'")?;
+        self.expect(&Kind::Newline, "a new line")?;
+        self.expect(&Kind::Indent, "an indented block")?;
+        let mut body = Vec::new();
+        while !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
+            body.push(self.statement()?);
+        }
+        self.expect(&Kind::Dedent, "end of block")?;
+        if body.is_empty() { return Err(Diagnostic::new(self.current().span, "empty block; use pass")); }
+        Ok(body)
+    }
+    fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        let span = self.current().span;
+        let kind = if self.accept(&Kind::If) {
+            let condition = self.expression(0)?;
+            let then_body = self.suite()?;
+            let else_body = if self.accept(&Kind::Else) { self.suite()? } else { Vec::new() };
+            return Ok(Stmt { span, kind: StmtKind::If { condition, then_body, else_body } });
+        } else if self.accept(&Kind::While) {
+            let condition = self.expression(0)?;
+            let body = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::While { condition, body } });
+        } else if self.accept(&Kind::Print) {
+            self.expect(&Kind::LParen, "'('")?;
+            let mut args = Vec::new();
+            if !self.at(&Kind::RParen) {
+                loop {
+                    args.push(self.expression(0)?);
+                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                }
+            }
+            self.expect(&Kind::RParen, "')'")?;
+            StmtKind::Print(args)
+        } else if self.accept(&Kind::Pass) {
+            StmtKind::Pass
+        } else if matches!(&self.current().kind, Kind::Name(_))
+            && matches!(self.tokens.get(self.pos+1).map(|t| &t.kind), Some(Kind::Equal)) {
+            let name = match self.advance().kind { Kind::Name(n) => n, _ => unreachable!() };
+            self.advance();
+            StmtKind::Assign(name, self.expression(0)?)
+        } else {
+            StmtKind::Expr(self.expression(0)?)
+        };
+        self.expect(&Kind::Newline, "end of line")?;
+        Ok(Stmt { span, kind })
+    }
+    fn expression(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
+        let t = self.advance();
+        let span = t.span;
+        let mut lhs = match t.kind {
+            Kind::Int(v) => Expr { span, kind: ExprKind::Literal(Literal::Int(v)) },
+            Kind::Float(v) => Expr { span, kind: ExprKind::Literal(Literal::Float(v)) },
+            Kind::Str(v) => Expr { span, kind: ExprKind::Literal(Literal::Str(v)) },
+            Kind::True => Expr { span, kind: ExprKind::Literal(Literal::Bool(true)) },
+            Kind::False => Expr { span, kind: ExprKind::Literal(Literal::Bool(false)) },
+            Kind::None => Expr { span, kind: ExprKind::Literal(Literal::None) },
+            Kind::Name(v) => Expr { span, kind: ExprKind::Name(v) },
+            Kind::LParen => {
+                let e = self.expression(0)?;
+                self.expect(&Kind::RParen, "')'")?;
+                e
+            }
+            Kind::Minus | Kind::Plus | Kind::Not => {
+                let (op, prec) = match t.kind {
+                    Kind::Minus => (Unary::Neg, 7),
+                    Kind::Plus => (Unary::Pos, 7),
+                    _ => (Unary::Not, 3),
+                };
+                Expr { span, kind: ExprKind::Unary(op, Box::new(self.expression(prec)?)) }
+            }
+            _ => return Err(Diagnostic::new(span, "expected an expression")),
+        };
+        let mut compared = false;
+        loop {
+            let (op, prec) = match self.current().kind {
+                Kind::Or => (Binary::Or, 1), Kind::And => (Binary::And, 2),
+                Kind::EqEq => (Binary::Eq, 4), Kind::Ne => (Binary::Ne, 4),
+                Kind::Lt => (Binary::Lt, 4), Kind::Le => (Binary::Le, 4),
+                Kind::Gt => (Binary::Gt, 4), Kind::Ge => (Binary::Ge, 4),
+                Kind::Plus => (Binary::Add, 5), Kind::Minus => (Binary::Sub, 5),
+                Kind::Star => (Binary::Mul, 6), Kind::Slash => (Binary::Div, 6),
+                Kind::FloorDiv => (Binary::FloorDiv, 6), Kind::Percent => (Binary::Mod, 6),
+                _ => break,
+            };
+            if prec < min_prec { break; }
+            if prec == 4 && compared {
+                return Err(Diagnostic::new(self.current().span, "chained comparisons are not supported yet"));
+            }
+            if prec == 4 { compared = true; }
+            let operator = self.advance().span;
+            let rhs = self.expression(prec + 1)?;
+            lhs = Expr { span: operator, kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)) };
+        }
+        Ok(lhs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_invalid_syntax() {
+        assert!(parse("if True:\nprint(1)").is_err());
+        assert!(parse("print(1 +)").is_err());
+        assert!(parse("print(1 < 2 < 3)").is_err());
+    }
+}

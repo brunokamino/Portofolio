@@ -1,0 +1,9 @@
+score = 82
+
+if score >= 70 and score <= 100:
+    print("Aprovado")
+else:
+    print("Revisar resultado")
+
+print(False and (1 / 0))
+print(7 // 3, -7 % 3)

@@ -1,0 +1,14 @@
+[workspace]
+members = [
+    "crates/syntax",
+    "crates/bytecode",
+    "crates/compiler",
+    "crates/vm",
+    "crates/cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"

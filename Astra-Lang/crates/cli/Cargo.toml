@@ -1,0 +1,11 @@
+[package]
+name = "astra"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+astra-syntax = { path = "../syntax" }
+astra-compiler = { path = "../compiler" }
+astra-bytecode = { path = "../bytecode" }
+astra-vm = { path = "../vm" }

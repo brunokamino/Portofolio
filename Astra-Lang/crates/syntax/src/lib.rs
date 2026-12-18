@@ -1,0 +1,76 @@
+mod lexer;
+mod parser;
+
+pub use lexer::{lex, Kind, Token};
+pub use parser::parse;
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub span: Span,
+    pub message: String,
+}
+impl Diagnostic {
+    pub fn new(span: Span, message: impl Into<String>) -> Self {
+        Self { span, message: message.into() }
+    }
+}
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: {}", self.span.line, self.span.column, self.message)
+    }
+}
+impl std::error::Error for Diagnostic {}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Literal {
+    None,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unary {
+    Neg,
+    Pos,
+    Not,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binary {
+    Add, Sub, Mul, Div, FloorDiv, Mod,
+    Eq, Ne, Lt, Le, Gt, Ge,
+    And, Or,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expr {
+    pub span: Span,
+    pub kind: ExprKind,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExprKind {
+    Literal(Literal),
+    Name(String),
+    Unary(Unary, Box<Expr>),
+    Binary(Binary, Box<Expr>, Box<Expr>),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stmt {
+    pub span: Span,
+    pub kind: StmtKind,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum StmtKind {
+    Assign(String, Expr),
+    Print(Vec<Expr>),
+    Expr(Expr),
+    If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
+    While { condition: Expr, body: Vec<Stmt> },
+    Pass,
+}

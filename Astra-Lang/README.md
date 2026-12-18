@@ -1,0 +1,74 @@
+# Astra Language
+
+**Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
+
+Versão: **0.1.0 Foundation** (protótipo). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
+
+## Quick start
+
+Requisitos: Rust com Cargo (1.74 ou mais recente), terminal e Git. Não há dependências externas do Cargo nesta versão.
+
+```bash
+cd Astra-Lang
+cargo build --workspace
+cargo test --workspace
+cargo run -p astra -- run examples/hello.astra
+cargo run -p astra -- run examples/fibonacci.astra
+cargo run -p astra -- check examples/control_flow.astra
+cargo run -p astra -- disassemble examples/fibonacci.astra
+```
+
+Para executar o binário diretamente:
+
+```bash
+cargo build --release -p astra
+./target/release/astra run examples/fibonacci.astra
+```
+
+No Windows, use `target\release\astra.exe`. Opcionalmente, `cargo install --path crates/cli` instala o comando `astra` no diretório de binários do Cargo.
+
+## Sintaxe
+
+```python
+a = 0
+b = 1
+
+while a < 100:
+    print(a)
+    next_value = a + b
+    a = b
+    b = next_value
+```
+
+A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `pass` e `print()`.
+
+### CLI
+
+| Comando | O que faz |
+| --- | --- |
+| `astra run arquivo.astra` | Compila em memória e executa na VM |
+| `astra run arquivo.astra --max-steps 100000` | Limita a quantidade de instruções executadas |
+| `astra check arquivo.astra` | Analisa a sintaxe, sem executar |
+| `astra disassemble arquivo.astra` | Exibe instruções, constantes referenciadas e posições |
+| `astra --version` | Mostra a versão |
+
+O limite de instruções é opt-in; programas podem entrar em loops infinitos. Não é um sandbox nem um runtime seguro para código hostil.
+
+## Organização
+
+| Crate | Responsabilidade |
+| --- | --- |
+| `astra-syntax` | Lexer, parser Pratt, AST e diagnóstico sintático |
+| `astra-bytecode` | Valores, instruções, programa e desmontagem |
+| `astra-compiler` | Geração de bytecode, tabela de símbolos e saltos |
+| `astra-vm` | VM de pilha, operações e erros de runtime |
+| `astra` | Interface de linha de comando e testes de integração |
+
+Fluxo: código → lexer → parser → AST → compilador → bytecode em memória → máquina virtual com pilha de operandos.
+
+- [Arquitetura e roadmap](docs/ARCHITECTURE.md)
+- [Especificação inicial](docs/LANGUAGE.md)
+
+## Limitações
+
+Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Não há funções definidas pelo usuário, coleções, classes, imports, GC dedicado, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
