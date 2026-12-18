@@ -99,6 +99,13 @@ impl Compiler {
                 self.expression(value);
                 self.store_name(name, span);
             }
+            StmtKind::SetIndex { collection, index, value } => {
+                // As in Python, evaluate assignment RHS before the target.
+                self.expression(value);
+                self.expression(collection);
+                self.expression(index);
+                self.emit(Op::StoreIndex, span);
+            }
             StmtKind::Print(args) => {
                 for arg in args { self.expression(arg); }
                 self.emit(Op::Print(args.len()), span);
@@ -217,6 +224,22 @@ impl Compiler {
                     let slot = self.global_slot(name);
                     self.emit(Op::LoadGlobal(slot), span);
                 }
+            }
+            ExprKind::List(items) => {
+                for item in items { self.expression(item); }
+                self.emit(Op::BuildList(items.len()), span);
+            }
+            ExprKind::Dict(entries) => {
+                for (key, value) in entries {
+                    self.expression(key);
+                    self.expression(value);
+                }
+                self.emit(Op::BuildDict(entries.len()), span);
+            }
+            ExprKind::Index(collection, index) => {
+                self.expression(collection);
+                self.expression(index);
+                self.emit(Op::GetIndex, span);
             }
             ExprKind::Call(callee, args) => {
                 self.expression(callee);

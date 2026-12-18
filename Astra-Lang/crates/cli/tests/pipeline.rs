@@ -197,3 +197,53 @@ fn iteration_and_range_errors() {
 fn iteration_example_matches_expected_output() {
     assert_eq!(run(include_str!("../../../examples/iteration.astra")).unwrap(), "16\n3\n");
 }
+
+#[test]
+fn list_dictionary_indexing_and_aliases() {
+    let source = "a = [1, 2, 3,]\nb = a\nb[-1] = 9\nappend(a, 4)\nd = {'name': 'Astra', 'scores': a,}\nd['name'] = 'VM'\nd['scores'][0] = 8\nprint(a, b, d['name'], len(d), len(a))";
+    assert_eq!(run(source).unwrap(), "[8, 2, 9, 4] [8, 2, 9, 4] VM 2 4\n");
+}
+#[test]
+fn dictionary_order_duplicates_and_structural_equality() {
+    let source = "d = {'b': 1, 'a': 2, 'b': 3}\nprint(d, keys(d))\nprint(d == {'a': 2, 'b': 3}, [1, [2]] == [1.0, [2]], [] != [1])\nprint(not {}, not [], bool_like = 1)";
+    assert!(parse(source).is_err());
+    let valid = source.replace(", bool_like = 1", "");
+    assert_eq!(run(&valid).unwrap(), "{\"b\": 3, \"a\": 2} [\"b\", \"a\"]\nTrue True True\nTrue True\n");
+}
+#[test]
+fn collections_iterate_and_unicode_strings() {
+    let source = "for x in [3, 4]:\n    print(x)\nfor k in {'a': 2, 'b': 3}:\n    print(k)\nfor ch in 'á猫':\n    print(ch)\nprint('á猫'[-1], len('á猫'), len(range(10, -1, -3)))";
+    assert_eq!(run(source).unwrap(), "3\n4\na\nb\ná\n猫\n猫 2 4\n");
+}
+#[test]
+fn collection_return_and_rhs_before_target() {
+    let source = "def value():\n    print('right')\n    return 7\ndef idx():\n    print('left')\n    return 0\ndef create():\n    return [1]\na = create()\na[idx()] = value()\nprint(a)";
+    assert_eq!(run(source).unwrap(), "right\nleft\n[7]\n");
+}
+#[test]
+fn collection_errors_are_diagnostics() {
+    assert!(run("print([1][1])").unwrap_err().contains("out of bounds"));
+    assert!(run("print('a'[0.5])").unwrap_err().contains("index must be an integer"));
+    assert!(run("print({}['missing'])").unwrap_err().contains("key not found"));
+    assert!(run("d = {[]: 1}").unwrap_err().contains("dictionary key"));
+    assert!(run("s = 'a'\ns[0] = 'b'").unwrap_err().contains("indexed assignment"));
+    assert!(run("append(1, 2)").unwrap_err().contains("expects a list"));
+    assert!(run("len(1)").unwrap_err().contains("len expects"));
+    assert!(run("d = {'a': 1}\nfor key in d:\n    d['b'] = 2").unwrap_err().contains("changed size"));
+    assert!(parse("1 = 2").unwrap_err().message.contains("assignment target"));
+}
+#[test]
+fn cycles_format_and_compare_without_recursion_overflow() {
+    let source = "a = []\nappend(a, a)\nb = []\nappend(b, b)\nprint(a, a == b)\nd = {}\nd['self'] = d\ne = {}\ne['self'] = e\nprint(d, d == e)\nappend(b, 1)\nprint(a == b)";
+    assert_eq!(run(source).unwrap(), "[[...]] True\n{\"self\": {...}} True\nFalse\n");
+}
+#[test]
+fn dictionary_pass_by_reference_and_loop_return() {
+    let source = "def f(d):\n    for k in d:\n        d[k] = d[k] + 1\n        return d\nd = {'a': 1}\nresult = f(d)\nresult['b'] = 2\nprint(d, result)";
+    assert_eq!(run(source).unwrap(), "{\"a\": 2, \"b\": 2} {\"a\": 2, \"b\": 2}\n");
+}
+
+#[test]
+fn collections_example_matches_expected_output() {
+    assert_eq!(run(include_str!("../../../examples/collections.astra")).unwrap(), "Astra 16.25\n[\"name\", \"scores\", \"average\"]\n");
+}

@@ -25,7 +25,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
         let invalid = match value {
             Value::Function(id) if *id >= program.functions.len() => Some("invalid function constant"),
             Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
-            Value::Iterator(_) => Some("iterator is not a valid constant"),
+            Value::Iterator(_) | Value::List(_) | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
         };
         if let Some(message) = invalid {
@@ -63,6 +63,7 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
             Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => Some("operand count overflow"),
+            Op::BuildDict(n) if n > usize::MAX / 2 => Some("dictionary operand count overflow"),
             _ => None,
         };
         if let Some(message) = message {
@@ -91,6 +92,10 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
             Op::GetIter => (1, 1, 1),
             Op::IterNext => (1, 0, 2),
+            Op::BuildList(n) => (n, n, 1),
+            Op::BuildDict(n) => (2*n, 2*n, 1),
+            Op::GetIndex => (2, 2, 1),
+            Op::StoreIndex => (3, 3, 0),
             Op::Return => (1, 1, 0),
             Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
@@ -195,6 +200,20 @@ mod tests {
         p.functions[0].code = program(&[Op::IterNext, Op::Return]).code;
         assert!(verify(&p).is_err());
         p.functions[0].code = program(&[Op::Constant(0), Op::DropBelowTop(usize::MAX), Op::Return]).code;
+        assert!(verify(&p).is_err());
+    }
+    #[test]
+    fn rejects_invalid_collection_bytecode() {
+        for ops in [
+            vec![Op::BuildList(1), Op::Halt],
+            vec![Op::BuildDict(usize::MAX), Op::Halt],
+            vec![Op::Constant(0), Op::GetIndex, Op::Halt],
+            vec![Op::Constant(0), Op::StoreIndex, Op::Halt],
+        ] {
+            assert!(verify(&program(&ops)).is_err(), "{ops:?}");
+        }
+        let mut p = program(&[Op::Halt]);
+        p.constants.push(Value::List(0));
         assert!(verify(&p).is_err());
     }
     #[test]

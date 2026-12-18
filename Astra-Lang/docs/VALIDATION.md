@@ -26,3 +26,11 @@ No native workspace build or benchmark has been reported as passing.
 - Debug recheck: **27 passed, 0 failed**.
 - New checks: recursion, mutual recursion, functions as values, evaluation order, local shadowing, unbound locals, implicit returns, return in nested control flow, arity/callability, frame limits, function chunks and golden output.
 - Native Cargo workspace build and Clippy remain pending (remote single-file test does not replace them).
+
+## F3 — lazy iteration
+
+- Code checkpoint: d8dbd6b82ab948305107e4fe7dadd0d439a5618e.
+- Offline structural validation: passed.
+- Rust Playground (stable, edition 2021), debug: **35 passed, 0 failed**.
+- Release recheck: **35 passed, 0 failed**.
+- New coverage: positive/negative/empty ranges, integer limits without overflow, nested loops, break/continue, return-cleanup, alias/shadowing of builtin range, dynamic errors, and reference fixture output.

@@ -39,11 +39,14 @@ fn compare(a: &Value, b: &Value) -> Option<Ordering> {
         _ => None,
     }
 }
+pub fn equal(a: &Value, b: &Value) -> bool {
+    compare(a, b) == Some(Ordering::Equal) || a == b
+}
 pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
     let bad = || format!("operation {op:?} is not supported for {} and {}", a.type_name(), b.type_name());
     match op {
         Op::Eq | Op::Ne => {
-            let equal = compare(&a, &b) == Some(Ordering::Equal) || a == b;
+            let equal = equal(&a, &b);
             return Ok(Value::Bool(if op == Op::Eq { equal } else { !equal }));
         }
         Op::Lt | Op::Le | Op::Gt | Op::Ge => {

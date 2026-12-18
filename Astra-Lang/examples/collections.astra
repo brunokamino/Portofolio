@@ -1,0 +1,10 @@
+# Mutable lists and dictionaries share identity when assigned or passed.
+scores = [12, 15, 18]
+append(scores, 20)
+student = {"name": "Astra", "scores": scores}
+total = 0
+for score in student["scores"]:
+    total = total + score
+student["average"] = total / len(scores)
+print(student["name"], student["average"])
+print(keys(student))

@@ -9,7 +9,7 @@ pub enum Kind {
     True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
-    LParen, RParen, Comma, Colon,
+    LParen, RParen, LBracket, RBracket, LBrace, RBrace, Comma, Colon,
     Newline, Indent, Dedent, Eof,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +113,8 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 '+' => Kind::Plus, '-' => Kind::Minus, '*' => Kind::Star,
                 '%' => Kind::Percent, '(' => Kind::LParen, ')' => Kind::RParen,
                 ',' => Kind::Comma, ':' => Kind::Colon,
+                '[' => Kind::LBracket, ']' => Kind::RBracket,
+                '{' => Kind::LBrace, '}' => Kind::RBrace,
                 '/' if chars.get(i) == Some(&'/') => { i += 1; Kind::FloorDiv }
                 '/' => Kind::Slash,
                 '=' if chars.get(i) == Some(&'=') => { i += 1; Kind::EqEq }
@@ -270,13 +272,18 @@ impl Parser {
             StmtKind::Print(args)
         } else if self.accept(&Kind::Pass) {
             StmtKind::Pass
-        } else if matches!(&self.current().kind, Kind::Name(_))
-            && matches!(self.tokens.get(self.pos+1).map(|t| &t.kind), Some(Kind::Equal)) {
-            let name = match self.advance().kind { Kind::Name(n) => n, _ => unreachable!() };
-            self.advance();
-            StmtKind::Assign(name, self.expression(0)?)
         } else {
-            StmtKind::Expr(self.expression(0)?)
+            let target = self.expression(0)?;
+            if self.accept(&Kind::Equal) {
+                let value = self.expression(0)?;
+                match target.kind {
+                    ExprKind::Name(name) => StmtKind::Assign(name, value),
+                    ExprKind::Index(collection, index) => StmtKind::SetIndex { collection: *collection, index: *index, value },
+                    _ => return Err(Diagnostic::new(target.span, "invalid assignment target")),
+                }
+            } else {
+                StmtKind::Expr(target)
+            }
         };
         self.expect(&Kind::Newline, "end of line")?;
         Ok(Stmt { span, kind })
@@ -321,6 +328,31 @@ impl Parser {
                 self.expect(&Kind::RParen, "')'")?;
                 e
             }
+            Kind::LBracket => {
+                let mut items = Vec::new();
+                if !self.at(&Kind::RBracket) {
+                    loop {
+                        items.push(self.expression(0)?);
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBracket) { break; }
+                    }
+                }
+                self.expect(&Kind::RBracket, "']'")?;
+                Expr { span, kind: ExprKind::List(items) }
+            }
+            Kind::LBrace => {
+                let mut entries = Vec::new();
+                if !self.at(&Kind::RBrace) {
+                    loop {
+                        let key = self.expression(0)?;
+                        self.expect(&Kind::Colon, "':' between dictionary key and value")?;
+                        let value = self.expression(0)?;
+                        entries.push((key, value));
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBrace) { break; }
+                    }
+                }
+                self.expect(&Kind::RBrace, "'}'")?;
+                Expr { span, kind: ExprKind::Dict(entries) }
+            }
             Kind::Minus | Kind::Plus | Kind::Not => {
                 let (op, prec) = match t.kind {
                     Kind::Minus => (Unary::Neg, 7),
@@ -333,6 +365,14 @@ impl Parser {
         };
         let mut compared = false;
         loop {
+            if min_prec <= 8 && self.at(&Kind::LBracket) {
+                self.count_expr_node()?;
+                let index_span = self.advance().span;
+                let index = self.expression(0)?;
+                self.expect(&Kind::RBracket, "']'")?;
+                lhs = Expr { span: index_span, kind: ExprKind::Index(Box::new(lhs), Box::new(index)) };
+                continue;
+            }
             // Call binds more tightly than unary operators.
             if min_prec <= 8 && self.at(&Kind::LParen) {
                 self.count_expr_node()?;
@@ -445,6 +485,9 @@ pub enum ExprKind {
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
+    List(Vec<Expr>),
+    Dict(Vec<(Expr, Expr)>),
+    Index(Box<Expr>, Box<Expr>),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stmt {
@@ -454,6 +497,7 @@ pub struct Stmt {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
     Assign(String, Expr),
+    SetIndex { collection: Expr, index: Expr, value: Expr },
     Print(Vec<Expr>),
     Expr(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
@@ -496,7 +540,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
         let invalid = match value {
             Value::Function(id) if *id >= program.functions.len() => Some("invalid function constant"),
             Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
-            Value::Iterator(_) => Some("iterator is not a valid constant"),
+            Value::Iterator(_) | Value::List(_) | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
         };
         if let Some(message) = invalid {
@@ -534,6 +578,7 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
             Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => Some("operand count overflow"),
+            Op::BuildDict(n) if n > usize::MAX / 2 => Some("dictionary operand count overflow"),
             _ => None,
         };
         if let Some(message) = message {
@@ -562,6 +607,10 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
             Op::GetIter => (1, 1, 1),
             Op::IterNext => (1, 0, 2),
+            Op::BuildList(n) => (n, n, 1),
+            Op::BuildDict(n) => (2*n, 2*n, 1),
+            Op::GetIndex => (2, 2, 1),
+            Op::StoreIndex => (3, 3, 0),
             Op::Return => (1, 1, 0),
             Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
@@ -669,6 +718,20 @@ mod tests {
         assert!(verify(&p).is_err());
     }
     #[test]
+    fn rejects_invalid_collection_bytecode() {
+        for ops in [
+            vec![Op::BuildList(1), Op::Halt],
+            vec![Op::BuildDict(usize::MAX), Op::Halt],
+            vec![Op::Constant(0), Op::GetIndex, Op::Halt],
+            vec![Op::Constant(0), Op::StoreIndex, Op::Halt],
+        ] {
+            assert!(verify(&program(&ops)).is_err(), "{ops:?}");
+        }
+        let mut p = program(&[Op::Halt]);
+        p.constants.push(Value::List(0));
+        assert!(verify(&p).is_err());
+    }
+    #[test]
     fn accepts_infinite_balanced_loop() {
         assert!(verify(&program(&[Op::Jump(0)])).is_ok());
     }
@@ -681,7 +744,7 @@ pub use verifier::{verify, VerificationError, Verified};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Builtin { Range }
+pub enum Builtin { Range, Len, Append, Keys }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeValue { pub start: i64, pub stop: i64, pub step: i64 }
@@ -706,21 +769,29 @@ impl RangeIterator {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum IteratorValue {
+    Range(RangeIterator),
+    List { id: usize, index: usize },
+    Dict { id: usize, index: usize, initial_len: usize },
+    Str { value: String, byte: usize },
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), Iterator(RangeIterator),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) => true, Self::Range(v) => v.contains_first(),
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) => true, Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
             Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
-            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::Iterator(_) => "iterator",
+            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::List(_) => "list", Self::Dict(_) => "dict", Self::Iterator(_) => "iterator",
         }
     }
 }
@@ -738,8 +809,10 @@ impl fmt::Display for Value {
             }
             Self::Str(v) => write!(f, "{v}"),
             Self::Function(id) => write!(f, "<function #{id}>"),
-            Self::Builtin(Builtin::Range) => write!(f, "<builtin range>"),
+            Self::Builtin(builtin) => write!(f, "<builtin {}>", match builtin { Builtin::Range => "range", Builtin::Len => "len", Builtin::Append => "append", Builtin::Keys => "keys" }),
             Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
+            Self::List(id) => write!(f, "<list #{id}>"),
+            Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
         }
     }
@@ -751,7 +824,7 @@ pub enum Op {
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), Return, Halt,
+    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), BuildList(usize), BuildDict(usize), GetIndex, StoreIndex, Return, Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location { pub line: usize, pub column: usize }
@@ -903,6 +976,13 @@ impl Compiler {
                 self.expression(value);
                 self.store_name(name, span);
             }
+            StmtKind::SetIndex { collection, index, value } => {
+                // As in Python, evaluate assignment RHS before the target.
+                self.expression(value);
+                self.expression(collection);
+                self.expression(index);
+                self.emit(Op::StoreIndex, span);
+            }
             StmtKind::Print(args) => {
                 for arg in args { self.expression(arg); }
                 self.emit(Op::Print(args.len()), span);
@@ -1022,6 +1102,22 @@ impl Compiler {
                     self.emit(Op::LoadGlobal(slot), span);
                 }
             }
+            ExprKind::List(items) => {
+                for item in items { self.expression(item); }
+                self.emit(Op::BuildList(items.len()), span);
+            }
+            ExprKind::Dict(entries) => {
+                for (key, value) in entries {
+                    self.expression(key);
+                    self.expression(value);
+                }
+                self.emit(Op::BuildDict(entries.len()), span);
+            }
+            ExprKind::Index(collection, index) => {
+                self.expression(collection);
+                self.expression(index);
+                self.emit(Op::GetIndex, span);
+            }
             ExprKind::Call(callee, args) => {
                 self.expression(callee);
                 for arg in args { self.expression(arg); }
@@ -1097,11 +1193,14 @@ fn compare(a: &Value, b: &Value) -> Option<Ordering> {
         _ => None,
     }
 }
+pub fn equal(a: &Value, b: &Value) -> bool {
+    compare(a, b) == Some(Ordering::Equal) || a == b
+}
 pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
     let bad = || format!("operation {op:?} is not supported for {} and {}", a.type_name(), b.type_name());
     match op {
         Op::Eq | Op::Ne => {
-            let equal = compare(&a, &b) == Some(Ordering::Equal) || a == b;
+            let equal = equal(&a, &b);
             return Ok(Value::Bool(if op == Op::Eq { equal } else { !equal }));
         }
         Op::Lt | Op::Le | Op::Gt | Op::Ge => {
@@ -1159,8 +1258,270 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
 
 }
 
+mod heap {
+//! VM-owned collection heap with stable handles. No tracing GC yet.
+use crate::astra_bytecode::{IteratorValue, RangeIterator, Value};
+use std::collections::{HashMap, HashSet};
+use super::operations;
 
-use crate::astra_bytecode::{verify, Builtin, Location, Op, Program, RangeIterator, RangeValue, Value};
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+enum Key { None, Bool(bool), Int(i64), Str(String) }
+impl Key {
+    fn new(value: Value) -> Result<Self, String> {
+        match value {
+            Value::None => Ok(Self::None), Value::Bool(v) => Ok(Self::Bool(v)),
+            Value::Int(v) => Ok(Self::Int(v)), Value::Str(v) => Ok(Self::Str(v)),
+            v => Err(format!("{} is not a supported dictionary key", v.type_name())),
+        }
+    }
+    fn value(&self) -> Value {
+        match self {
+            Self::None => Value::None, Self::Bool(v) => Value::Bool(*v),
+            Self::Int(v) => Value::Int(*v), Self::Str(v) => Value::Str(v.clone()),
+        }
+    }
+}
+#[derive(Default)]
+struct Dictionary {
+    entries: Vec<(Key, Value)>,
+    index: HashMap<Key, usize>,
+}
+impl Dictionary {
+    fn set(&mut self, key: Key, value: Value) {
+        if let Some(&index) = self.index.get(&key) {
+            self.entries[index].1 = value;
+        } else {
+            self.index.insert(key.clone(), self.entries.len());
+            self.entries.push((key, value));
+        }
+    }
+    fn get(&self, key: &Key) -> Option<&Value> {
+        self.index.get(key).map(|&i| &self.entries[i].1)
+    }
+}
+enum Object { List(Vec<Value>), Dict(Dictionary) }
+
+#[derive(Default)]
+pub struct Heap { objects: Vec<Object> }
+
+fn index(value: &Value, len: usize) -> Result<usize, String> {
+    let i = match value {
+        Value::Int(i) => i128::from(*i),
+        _ => return Err("sequence index must be an integer".to_owned()),
+    };
+    let len = len as i128;
+    let i = if i < 0 { i + len } else { i };
+    if i < 0 || i >= len { return Err("sequence index out of bounds".into()); }
+    Ok(i as usize)
+}
+impl Heap {
+    fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
+        match self.objects.get(id) {
+            Some(Object::List(items)) => Ok(items),
+            _ => Err("invalid list handle".into()),
+        }
+    }
+    fn list_mut(&mut self, id: usize) -> Result<&mut Vec<Value>, String> {
+        match self.objects.get_mut(id) {
+            Some(Object::List(items)) => Ok(items),
+            _ => Err("invalid list handle".into()),
+        }
+    }
+    fn dict(&self, id: usize) -> Result<&Dictionary, String> {
+        match self.objects.get(id) {
+            Some(Object::Dict(dict)) => Ok(dict),
+            _ => Err("invalid dictionary handle".into()),
+        }
+    }
+    fn dict_mut(&mut self, id: usize) -> Result<&mut Dictionary, String> {
+        match self.objects.get_mut(id) {
+            Some(Object::Dict(dict)) => Ok(dict),
+            _ => Err("invalid dictionary handle".into()),
+        }
+    }
+    pub fn new_list(&mut self, items: Vec<Value>) -> Value {
+        let id = self.objects.len();
+        self.objects.push(Object::List(items));
+        Value::List(id)
+    }
+    pub fn new_dict(&mut self, items: Vec<Value>) -> Result<Value, String> {
+        if items.len() % 2 != 0 { return Err("dictionary expects key/value pairs".into()); }
+        let mut dict = Dictionary::default();
+        let mut values = items.into_iter();
+        while let Some(key) = values.next() {
+            let value = values.next().ok_or_else(|| "missing dictionary value".to_owned())?;
+            dict.set(Key::new(key)?, value);
+        }
+        let id = self.objects.len();
+        self.objects.push(Object::Dict(dict));
+        Ok(Value::Dict(id))
+    }
+    pub fn truthy(&self, value: &Value) -> Result<bool, String> {
+        match value {
+            Value::List(id) => Ok(!self.list(*id)?.is_empty()),
+            Value::Dict(id) => Ok(!self.dict(*id)?.entries.is_empty()),
+            v => Ok(v.truthy()),
+        }
+    }
+    pub fn get_index(&self, value: Value, key: Value) -> Result<Value, String> {
+        match value {
+            Value::List(id) => {
+                let items = self.list(id)?;
+                Ok(items[index(&key, items.len())?].clone())
+            }
+            Value::Dict(id) => self.dict(id)?.get(&Key::new(key)?).cloned().ok_or_else(|| "dictionary key not found".into()),
+            Value::Str(s) => {
+                let n = index(&key, s.chars().count())?;
+                Ok(Value::Str(s.chars().nth(n).expect("validated character index").to_string()))
+            }
+            v => Err(format!("{} is not indexable", v.type_name())),
+        }
+    }
+    pub fn set_index(&mut self, collection: Value, key: Value, value: Value) -> Result<(), String> {
+        match collection {
+            Value::List(id) => {
+                let items = self.list_mut(id)?;
+                let idx = index(&key, items.len())?;
+                items[idx] = value;
+                Ok(())
+            }
+            Value::Dict(id) => {
+                self.dict_mut(id)?.set(Key::new(key)?, value);
+                Ok(())
+            }
+            v => Err(format!("{} does not support indexed assignment", v.type_name())),
+        }
+    }
+    pub fn append(&mut self, args: &[Value]) -> Result<Value, String> {
+        match args {
+            [Value::List(id), value] => { self.list_mut(*id)?.push(value.clone()); Ok(Value::None) }
+            [_, _] => Err("append expects a list as its first argument".into()),
+            _ => Err("append expects 2 arguments".into()),
+        }
+    }
+    pub fn len(&self, args: &[Value]) -> Result<Value, String> {
+        let n: i128 = match args {
+            [Value::List(id)] => self.list(*id)?.len() as i128,
+            [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
+            [Value::Str(s)] => s.chars().count() as i128,
+            [Value::Range(range)] => {
+                if !range.contains_first() { 0 }
+                else {
+                    let distance = (i128::from(range.stop) - i128::from(range.start)).abs();
+                    let step = i128::from(range.step).abs();
+                    (distance + step - 1) / step
+                }
+            }
+            [_] => return Err("len expects a list, dict, str or range".into()),
+            _ => return Err("len expects 1 argument".into()),
+        };
+        i64::try_from(n).map(Value::Int).map_err(|_| "length out of range (i64)".into())
+    }
+    pub fn keys(&mut self, args: &[Value]) -> Result<Value, String> {
+        match args {
+            [Value::Dict(id)] => {
+                let keys = self.dict(*id)?.entries.iter().map(|(key, _)| key.value()).collect();
+                Ok(self.new_list(keys))
+            }
+            [_] => Err("keys expects a dictionary".into()),
+            _ => Err("keys expects 1 argument".into()),
+        }
+    }
+    pub fn iterator(&self, value: Value) -> Result<Value, String> {
+        let iterator = match value {
+            Value::Range(range) if range.step != 0 => IteratorValue::Range(RangeIterator::new(range)),
+            Value::List(id) => { self.list(id)?; IteratorValue::List { id, index: 0 } }
+            Value::Dict(id) => IteratorValue::Dict { id, index: 0, initial_len: self.dict(id)?.entries.len() },
+            Value::Str(value) => IteratorValue::Str { value, byte: 0 },
+            v => return Err(format!("{} is not iterable", v.type_name())),
+        };
+        Ok(Value::Iterator(iterator))
+    }
+    pub fn next_item(&self, iterator: &mut IteratorValue) -> Result<Option<Value>, String> {
+        match iterator {
+            IteratorValue::Range(range) => Ok(range.next_item().map(Value::Int)),
+            IteratorValue::List { id, index } => {
+                let item = self.list(*id)?.get(*index).cloned();
+                if item.is_some() { *index += 1; }
+                Ok(item)
+            }
+            IteratorValue::Dict { id, index, initial_len } => {
+                let dict = self.dict(*id)?;
+                if dict.entries.len() != *initial_len { return Err("dictionary changed size during iteration".into()); }
+                let item = dict.entries.get(*index).map(|(key, _)| key.value());
+                if item.is_some() { *index += 1; }
+                Ok(item)
+            }
+            IteratorValue::Str { value, byte } => {
+                let ch = value.get(*byte..).ok_or_else(|| "invalid string iterator position".to_owned())?.chars().next();
+                if let Some(ch) = ch { *byte += ch.len_utf8(); }
+                Ok(ch.map(|ch| Value::Str(ch.to_string())))
+            }
+        }
+    }
+    pub fn equals(&self, a: Value, b: Value) -> Result<bool, String> {
+        let mut pending = vec![(a, b)];
+        let mut seen = HashSet::new();
+        while let Some((a, b)) = pending.pop() {
+            match (a, b) {
+                (Value::List(a), Value::List(b)) => {
+                    let left = self.list(a)?;
+                    let right = self.list(b)?;
+                    if a == b || !seen.insert((a, b)) { continue; }
+                    if left.len() != right.len() { return Ok(false); }
+                    pending.extend(left.iter().cloned().zip(right.iter().cloned()));
+                }
+                (Value::Dict(a), Value::Dict(b)) => {
+                    let left = self.dict(a)?;
+                    let right = self.dict(b)?;
+                    if a == b || !seen.insert((a, b)) { continue; }
+                    if left.entries.len() != right.entries.len() { return Ok(false); }
+                    for (key, value) in &left.entries {
+                        let other = match right.get(key) { Some(v) => v, None => return Ok(false) };
+                        pending.push((value.clone(), other.clone()));
+                    }
+                }
+                (a, b) if operations::equal(&a, &b) => {}
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+    pub fn format(&self, value: &Value) -> Result<String, String> {
+        self.format_value(value, false, 0, &mut HashSet::new())
+    }
+    fn format_value(&self, value: &Value, nested: bool, depth: usize, path: &mut HashSet<usize>) -> Result<String, String> {
+        if depth > 64 { return Ok("...".into()); }
+        match value {
+            Value::List(id) => {
+                if !path.insert(*id) { return Ok("[...]".into()); }
+                let mut items = Vec::new();
+                for item in self.list(*id)? { items.push(self.format_value(item, true, depth+1, path)?); }
+                path.remove(id);
+                Ok(format!("[{}]", items.join(", ")))
+            }
+            Value::Dict(id) => {
+                if !path.insert(*id) { return Ok("{...}".into()); }
+                let mut items = Vec::new();
+                for (key, value) in &self.dict(*id)?.entries {
+                    let key = self.format_value(&key.value(), true, depth+1, path)?;
+                    let value = self.format_value(value, true, depth+1, path)?;
+                    items.push(format!("{key}: {value}"));
+                }
+                path.remove(id);
+                Ok(format!("{{{}}}", items.join(", ")))
+            }
+            Value::Str(s) if nested => Ok(format!("{s:?}")),
+            v => Ok(v.to_string()),
+        }
+    }
+}
+
+}
+
+use heap::Heap;
+
+use crate::astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
 const DEFAULT_CALL_LIMIT: usize = 256;
@@ -1185,6 +1546,7 @@ pub struct Vm<'a> {
     stack: Vec<Value>,
     globals: Vec<Option<Value>>,
     frames: Vec<Frame>,
+    heap: Heap,
     call_limit: usize,
     remaining: Option<u64>,
 }
@@ -1192,12 +1554,15 @@ impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
         let globals = program.globals.iter().map(|name| match name.as_str() {
             "range" => Some(Value::Builtin(Builtin::Range)),
+            "len" => Some(Value::Builtin(Builtin::Len)),
+            "append" => Some(Value::Builtin(Builtin::Append)),
+            "keys" => Some(Value::Builtin(Builtin::Keys)),
             _ => None,
         }).collect();
         Self {
             program, stack: Vec::new(), globals,
             frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
-            call_limit: DEFAULT_CALL_LIMIT, remaining: None,
+            call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(),
         }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
@@ -1259,7 +1624,7 @@ impl<'a> Vm<'a> {
                 Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
                     if self.stack.len() <= base { return Err(fail("stack underflow")); }
-                    let truth = self.stack.last().ok_or_else(|| fail("stack underflow"))?.truthy();
+                    let truth = self.heap.truthy(self.stack.last().ok_or_else(|| fail("stack underflow"))?).map_err(|e| fail(&e))?;
                     if truth == matches!(instruction.op, Op::JumpIfTrue(_)) {
                         self.frames[frame_index].ip = check_jump(i, code_len, location)?;
                     }
@@ -1268,7 +1633,8 @@ impl<'a> Vm<'a> {
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     for (index, value) in self.stack[first..].iter().enumerate() {
                         if index > 0 { write!(output, " ").map_err(|e| fail(&e.to_string()))?; }
-                        write!(output, "{value}").map_err(|e| fail(&e.to_string()))?;
+                        let repr = self.heap.format(value).map_err(|e| fail(&e))?;
+                        write!(output, "{repr}").map_err(|e| fail(&e.to_string()))?;
                     }
                     writeln!(output).map_err(|e| fail(&e.to_string()))?;
                     self.stack.truncate(first);
@@ -1278,8 +1644,14 @@ impl<'a> Vm<'a> {
                     let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     let id = match &self.stack[first] {
-                        Value::Builtin(Builtin::Range) => {
-                            let value = build_range(&self.stack[first + 1..]).map_err(|e| fail(&e))?;
+                        Value::Builtin(builtin) => {
+                            let args = &self.stack[first + 1..];
+                            let value = match builtin {
+                                Builtin::Range => build_range(args),
+                                Builtin::Len => self.heap.len(args),
+                                Builtin::Append => self.heap.append(args),
+                                Builtin::Keys => self.heap.keys(args),
+                            }.map_err(|e| fail(&e))?;
                             self.stack.truncate(first);
                             self.stack.push(value);
                             continue;
@@ -1302,26 +1674,54 @@ impl<'a> Vm<'a> {
                 }
                 Op::GetIter => {
                     let value = pop(&mut self.stack, base, location)?;
-                    match value {
-                        Value::Range(range) if range.step != 0 => self.stack.push(Value::Iterator(RangeIterator::new(range))),
-                        v => return Err(fail(&format!("{} is not iterable", v.type_name()))),
-                    }
+                    self.stack.push(self.heap.iterator(value).map_err(|e| fail(&e))?);
                 }
                 Op::IterNext => {
                     if self.stack.len() <= base { return Err(fail("stack underflow")); }
                     let iterator = self.stack.last_mut().ok_or_else(|| fail("stack underflow"))?;
                     let item = match iterator {
-                        Value::Iterator(iterator) => iterator.next_item(),
+                        Value::Iterator(iterator) => self.heap.next_item(iterator).map_err(|e| fail(&e))?,
                         _ => return Err(fail("IterNext requires an iterator")),
                     };
-                    self.stack.push(item.map(Value::Int).unwrap_or(Value::None));
-                    self.stack.push(Value::Bool(item.is_some()));
+                    let has_item = item.is_some();
+                    self.stack.push(item.unwrap_or(Value::None));
+                    self.stack.push(Value::Bool(has_item));
                 }
                 Op::DropBelowTop(count) => {
                     let value = pop(&mut self.stack, base, location)?;
                     let next_len = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     self.stack.truncate(next_len);
                     self.stack.push(value);
+                }
+                Op::BuildList(count) | Op::BuildDict(count) => {
+                    let is_dict = matches!(instruction.op, Op::BuildDict(_));
+                    let count = if is_dict { count.checked_mul(2).ok_or_else(|| fail("dictionary operand count overflow"))? } else { count };
+                    let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
+                    let args = self.stack.split_off(first);
+                    let collection = if is_dict { self.heap.new_dict(args).map_err(|e| fail(&e))? } else { self.heap.new_list(args) };
+                    self.stack.push(collection);
+                }
+                Op::GetIndex => {
+                    let index = pop(&mut self.stack, base, location)?;
+                    let collection = pop(&mut self.stack, base, location)?;
+                    self.stack.push(self.heap.get_index(collection, index).map_err(|e| fail(&e))?);
+                }
+                Op::StoreIndex => {
+                    let index = pop(&mut self.stack, base, location)?;
+                    let collection = pop(&mut self.stack, base, location)?;
+                    let value = pop(&mut self.stack, base, location)?;
+                    self.heap.set_index(collection, index, value).map_err(|e| fail(&e))?;
+                }
+                Op::Eq | Op::Ne => {
+                    let right = pop(&mut self.stack, base, location)?;
+                    let left = pop(&mut self.stack, base, location)?;
+                    let equal = self.heap.equals(left, right).map_err(|e| fail(&e))?;
+                    self.stack.push(Value::Bool(if instruction.op == Op::Eq { equal } else { !equal }));
+                }
+                Op::Not => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let truth = self.heap.truthy(&value).map_err(|e| fail(&e))?;
+                    self.stack.push(Value::Bool(!truth));
                 }
                 Op::Return => {
                     if frame_index == 0 { return Err(fail("return outside function")); }
@@ -1330,7 +1730,7 @@ impl<'a> Vm<'a> {
                     self.frames.pop();
                     self.stack.push(result);
                 }
-                Op::Neg | Op::Pos | Op::Not => {
+                Op::Neg | Op::Pos => {
                     let value = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
                 }
@@ -1376,7 +1776,7 @@ use crate::astra_compiler::compile;
 use crate::astra_syntax::parse;
 use crate::astra_vm::Vm;
 
-const HELP: &str = "Astra 0.3.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.4.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -1392,7 +1792,7 @@ fn launch() -> Result<(), String> {
     match args.as_slice() {
         [] => { println!("{HELP}"); return Ok(()); }
         [flag] if flag == "--help" || flag == "-h" => { println!("{HELP}"); return Ok(()); }
-        [flag] if flag == "--version" || flag == "-V" => { println!("astra {}", "0.3.0"); return Ok(()); }
+        [flag] if flag == "--version" || flag == "-V" => { println!("astra {}", "0.4.0"); return Ok(()); }
         _ => {}
     }
     if args.len() < 2 || !matches!(args[0].as_str(), "run" | "check" | "disassemble") {
@@ -1679,6 +2079,66 @@ def find_multiple(limit, divisor):
 
 print(find_multiple(10, 3))
 "#).unwrap(), "16\n3\n");
+}
+
+#[test]
+fn list_dictionary_indexing_and_aliases() {
+    let source = "a = [1, 2, 3,]\nb = a\nb[-1] = 9\nappend(a, 4)\nd = {'name': 'Astra', 'scores': a,}\nd['name'] = 'VM'\nd['scores'][0] = 8\nprint(a, b, d['name'], len(d), len(a))";
+    assert_eq!(run(source).unwrap(), "[8, 2, 9, 4] [8, 2, 9, 4] VM 2 4\n");
+}
+#[test]
+fn dictionary_order_duplicates_and_structural_equality() {
+    let source = "d = {'b': 1, 'a': 2, 'b': 3}\nprint(d, keys(d))\nprint(d == {'a': 2, 'b': 3}, [1, [2]] == [1.0, [2]], [] != [1])\nprint(not {}, not [], bool_like = 1)";
+    assert!(parse(source).is_err());
+    let valid = source.replace(", bool_like = 1", "");
+    assert_eq!(run(&valid).unwrap(), "{\"b\": 3, \"a\": 2} [\"b\", \"a\"]\nTrue True True\nTrue True\n");
+}
+#[test]
+fn collections_iterate_and_unicode_strings() {
+    let source = "for x in [3, 4]:\n    print(x)\nfor k in {'a': 2, 'b': 3}:\n    print(k)\nfor ch in 'á猫':\n    print(ch)\nprint('á猫'[-1], len('á猫'), len(range(10, -1, -3)))";
+    assert_eq!(run(source).unwrap(), "3\n4\na\nb\ná\n猫\n猫 2 4\n");
+}
+#[test]
+fn collection_return_and_rhs_before_target() {
+    let source = "def value():\n    print('right')\n    return 7\ndef idx():\n    print('left')\n    return 0\ndef create():\n    return [1]\na = create()\na[idx()] = value()\nprint(a)";
+    assert_eq!(run(source).unwrap(), "right\nleft\n[7]\n");
+}
+#[test]
+fn collection_errors_are_diagnostics() {
+    assert!(run("print([1][1])").unwrap_err().contains("out of bounds"));
+    assert!(run("print('a'[0.5])").unwrap_err().contains("index must be an integer"));
+    assert!(run("print({}['missing'])").unwrap_err().contains("key not found"));
+    assert!(run("d = {[]: 1}").unwrap_err().contains("dictionary key"));
+    assert!(run("s = 'a'\ns[0] = 'b'").unwrap_err().contains("indexed assignment"));
+    assert!(run("append(1, 2)").unwrap_err().contains("expects a list"));
+    assert!(run("len(1)").unwrap_err().contains("len expects"));
+    assert!(run("d = {'a': 1}\nfor key in d:\n    d['b'] = 2").unwrap_err().contains("changed size"));
+    assert!(parse("1 = 2").unwrap_err().message.contains("assignment target"));
+}
+#[test]
+fn cycles_format_and_compare_without_recursion_overflow() {
+    let source = "a = []\nappend(a, a)\nb = []\nappend(b, b)\nprint(a, a == b)\nd = {}\nd['self'] = d\ne = {}\ne['self'] = e\nprint(d, d == e)\nappend(b, 1)\nprint(a == b)";
+    assert_eq!(run(source).unwrap(), "[[...]] True\n{\"self\": {...}} True\nFalse\n");
+}
+#[test]
+fn dictionary_pass_by_reference_and_loop_return() {
+    let source = "def f(d):\n    for k in d:\n        d[k] = d[k] + 1\n        return d\nd = {'a': 1}\nresult = f(d)\nresult['b'] = 2\nprint(d, result)";
+    assert_eq!(run(source).unwrap(), "{\"a\": 2, \"b\": 2} {\"a\": 2, \"b\": 2}\n");
+}
+
+#[test]
+fn collections_example_matches_expected_output() {
+    assert_eq!(run(r#"# Mutable lists and dictionaries share identity when assigned or passed.
+scores = [12, 15, 18]
+append(scores, 20)
+student = {"name": "Astra", "scores": scores}
+total = 0
+for score in student["scores"]:
+    total = total + score
+student["average"] = total / len(scores)
+print(student["name"], student["average"])
+print(keys(student))
+"#).unwrap(), "Astra 16.25\n[\"name\", \"scores\", \"average\"]\n");
 }
 
 }

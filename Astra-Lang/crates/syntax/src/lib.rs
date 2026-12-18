@@ -60,6 +60,9 @@ pub enum ExprKind {
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
+    List(Vec<Expr>),
+    Dict(Vec<(Expr, Expr)>),
+    Index(Box<Expr>, Box<Expr>),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stmt {
@@ -69,6 +72,7 @@ pub struct Stmt {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
     Assign(String, Expr),
+    SetIndex { collection: Expr, index: Expr, value: Expr },
     Print(Vec<Expr>),
     Expr(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },

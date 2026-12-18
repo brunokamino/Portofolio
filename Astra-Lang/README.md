@@ -2,7 +2,7 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.3.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
+Versão: **0.4.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
 
 ## Quick start
 
@@ -41,7 +41,7 @@ while a < 100:
     b = next_value
 ```
 
-A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `for/in`, `range()`, `break`, `continue`, `pass` e `print()`.
+A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, listas e dicionários mutáveis, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `for/in`, `range()`, `break`, `continue`, `pass` e `print()`.
 
 ### CLI
 
@@ -74,7 +74,7 @@ Fluxo: código → lexer → parser → AST → compilador → bytecode em memó
 
 ## Limitações
 
-Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, coleções, classes, imports, GC dedicado, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
+Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, classes, imports, GC dedicado, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
 
 ## Exemplo de função (v0.2)
 
@@ -95,3 +95,15 @@ for i in range(10):
         continue
     print(i)
 ```
+
+## Collections (v0.4)
+
+```python
+scores = [10, 20]
+append(scores, 30)
+record = {"scores": scores}
+record["scores"][0] = 15
+print(record, len(scores))
+```
+
+Listas e dicionários usam um heap pertencente à VM. Atribuições e argumentos compartilham referências; ciclos são permitidos e podem ser impressos/comparados sem recursão infinita. Não existe GC durante a execução: todos os objetos são mantidos até a VM encerrar. Chaves de dicionário: str, int, bool e None. A API inicial usa funções `append`, `keys` e `len`.

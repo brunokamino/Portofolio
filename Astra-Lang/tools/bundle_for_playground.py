@@ -24,7 +24,7 @@ def mod(name: str, contents: str) -> str:
 syntax = read("syntax/src/lib.rs")
 syntax = syntax.replace("mod lexer;", mod("lexer", read("syntax/src/lexer.rs").replace("use crate::", "use super::", 1)))
 syntax = syntax.replace("mod parser;", mod("parser", read("syntax/src/parser.rs").replace("use crate::", "use super::", 1)))
-vm = read("vm/src/lib.rs").replace("mod operations;", mod("operations", read("vm/src/operations.rs")))
+vm = read("vm/src/lib.rs").replace("mod operations;", mod("operations", read("vm/src/operations.rs"))).replace("mod heap;", mod("heap", read("vm/src/heap.rs")))
 
 bundle = "// GENERATED validation bundle; see tools/bundle_for_playground.py.\n"
 for name, content in [

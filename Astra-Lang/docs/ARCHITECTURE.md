@@ -1,4 +1,4 @@
-# Architecture — Astra v0.3 Development
+# Architecture — Astra v0.4 Development
 
 ## Design goals
 
@@ -75,3 +75,8 @@ A call consumes callee + arguments from the caller operand stack, then pushes a 
 ## Iteration runtime (F3)
 
 Ranges are immutable triples; a range iterator keeps its own next index and advances with checked arithmetic. GetIter consumes a range and produces an internal iterator. IterNext keeps the iterator on the stack and pushes a value-or-None and a boolean, so both outcomes have the same stack effect. The compiler consumes the pair, emits loop cleanup paths and tracks break/continue targets. DropBelowTop preserves a return value while removing active iterators before Return. The verifier validates operand counts while the VM checks dynamic value types.
+
+## Heap and collections (F4)
+
+The VM heap uses stable numeric handles identifying tagged list and dictionary objects. Lists store vectors of values; dictionaries combine ordered key/value entries with a hash index. References may form cycles without using cyclic Rust Rc ownership. The object arena owns each object once and frees all objects when the VM drops; no collection is reclaimed early.
+Runtime-aware formatting, structural equality, truthiness and indexing resolve handles through the heap. Equality uses an iterative pair worklist and a visited set; rendering detects cycles and caps nesting depth. These decisions prepare for a later mark/sweep collector; roots will include globals, call-frame locals, operand stacks and iterators.

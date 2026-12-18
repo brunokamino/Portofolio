@@ -6,7 +6,7 @@ pub enum Kind {
     True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
-    LParen, RParen, Comma, Colon,
+    LParen, RParen, LBracket, RBracket, LBrace, RBrace, Comma, Colon,
     Newline, Indent, Dedent, Eof,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +110,8 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 '+' => Kind::Plus, '-' => Kind::Minus, '*' => Kind::Star,
                 '%' => Kind::Percent, '(' => Kind::LParen, ')' => Kind::RParen,
                 ',' => Kind::Comma, ':' => Kind::Colon,
+                '[' => Kind::LBracket, ']' => Kind::RBracket,
+                '{' => Kind::LBrace, '}' => Kind::RBrace,
                 '/' if chars.get(i) == Some(&'/') => { i += 1; Kind::FloorDiv }
                 '/' => Kind::Slash,
                 '=' if chars.get(i) == Some(&'=') => { i += 1; Kind::EqEq }

@@ -1,6 +1,8 @@
 mod operations;
+mod heap;
+use heap::Heap;
 
-use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeIterator, RangeValue, Value};
+use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
 const DEFAULT_CALL_LIMIT: usize = 256;
@@ -25,6 +27,7 @@ pub struct Vm<'a> {
     stack: Vec<Value>,
     globals: Vec<Option<Value>>,
     frames: Vec<Frame>,
+    heap: Heap,
     call_limit: usize,
     remaining: Option<u64>,
 }
@@ -32,12 +35,15 @@ impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
         let globals = program.globals.iter().map(|name| match name.as_str() {
             "range" => Some(Value::Builtin(Builtin::Range)),
+            "len" => Some(Value::Builtin(Builtin::Len)),
+            "append" => Some(Value::Builtin(Builtin::Append)),
+            "keys" => Some(Value::Builtin(Builtin::Keys)),
             _ => None,
         }).collect();
         Self {
             program, stack: Vec::new(), globals,
             frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
-            call_limit: DEFAULT_CALL_LIMIT, remaining: None,
+            call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(),
         }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
@@ -99,7 +105,7 @@ impl<'a> Vm<'a> {
                 Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
                     if self.stack.len() <= base { return Err(fail("stack underflow")); }
-                    let truth = self.stack.last().ok_or_else(|| fail("stack underflow"))?.truthy();
+                    let truth = self.heap.truthy(self.stack.last().ok_or_else(|| fail("stack underflow"))?).map_err(|e| fail(&e))?;
                     if truth == matches!(instruction.op, Op::JumpIfTrue(_)) {
                         self.frames[frame_index].ip = check_jump(i, code_len, location)?;
                     }
@@ -108,7 +114,8 @@ impl<'a> Vm<'a> {
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     for (index, value) in self.stack[first..].iter().enumerate() {
                         if index > 0 { write!(output, " ").map_err(|e| fail(&e.to_string()))?; }
-                        write!(output, "{value}").map_err(|e| fail(&e.to_string()))?;
+                        let repr = self.heap.format(value).map_err(|e| fail(&e))?;
+                        write!(output, "{repr}").map_err(|e| fail(&e.to_string()))?;
                     }
                     writeln!(output).map_err(|e| fail(&e.to_string()))?;
                     self.stack.truncate(first);
@@ -118,8 +125,14 @@ impl<'a> Vm<'a> {
                     let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     let id = match &self.stack[first] {
-                        Value::Builtin(Builtin::Range) => {
-                            let value = build_range(&self.stack[first + 1..]).map_err(|e| fail(&e))?;
+                        Value::Builtin(builtin) => {
+                            let args = &self.stack[first + 1..];
+                            let value = match builtin {
+                                Builtin::Range => build_range(args),
+                                Builtin::Len => self.heap.len(args),
+                                Builtin::Append => self.heap.append(args),
+                                Builtin::Keys => self.heap.keys(args),
+                            }.map_err(|e| fail(&e))?;
                             self.stack.truncate(first);
                             self.stack.push(value);
                             continue;
@@ -142,26 +155,54 @@ impl<'a> Vm<'a> {
                 }
                 Op::GetIter => {
                     let value = pop(&mut self.stack, base, location)?;
-                    match value {
-                        Value::Range(range) if range.step != 0 => self.stack.push(Value::Iterator(RangeIterator::new(range))),
-                        v => return Err(fail(&format!("{} is not iterable", v.type_name()))),
-                    }
+                    self.stack.push(self.heap.iterator(value).map_err(|e| fail(&e))?);
                 }
                 Op::IterNext => {
                     if self.stack.len() <= base { return Err(fail("stack underflow")); }
                     let iterator = self.stack.last_mut().ok_or_else(|| fail("stack underflow"))?;
                     let item = match iterator {
-                        Value::Iterator(iterator) => iterator.next_item(),
+                        Value::Iterator(iterator) => self.heap.next_item(iterator).map_err(|e| fail(&e))?,
                         _ => return Err(fail("IterNext requires an iterator")),
                     };
-                    self.stack.push(item.map(Value::Int).unwrap_or(Value::None));
-                    self.stack.push(Value::Bool(item.is_some()));
+                    let has_item = item.is_some();
+                    self.stack.push(item.unwrap_or(Value::None));
+                    self.stack.push(Value::Bool(has_item));
                 }
                 Op::DropBelowTop(count) => {
                     let value = pop(&mut self.stack, base, location)?;
                     let next_len = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
                     self.stack.truncate(next_len);
                     self.stack.push(value);
+                }
+                Op::BuildList(count) | Op::BuildDict(count) => {
+                    let is_dict = matches!(instruction.op, Op::BuildDict(_));
+                    let count = if is_dict { count.checked_mul(2).ok_or_else(|| fail("dictionary operand count overflow"))? } else { count };
+                    let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
+                    let args = self.stack.split_off(first);
+                    let collection = if is_dict { self.heap.new_dict(args).map_err(|e| fail(&e))? } else { self.heap.new_list(args) };
+                    self.stack.push(collection);
+                }
+                Op::GetIndex => {
+                    let index = pop(&mut self.stack, base, location)?;
+                    let collection = pop(&mut self.stack, base, location)?;
+                    self.stack.push(self.heap.get_index(collection, index).map_err(|e| fail(&e))?);
+                }
+                Op::StoreIndex => {
+                    let index = pop(&mut self.stack, base, location)?;
+                    let collection = pop(&mut self.stack, base, location)?;
+                    let value = pop(&mut self.stack, base, location)?;
+                    self.heap.set_index(collection, index, value).map_err(|e| fail(&e))?;
+                }
+                Op::Eq | Op::Ne => {
+                    let right = pop(&mut self.stack, base, location)?;
+                    let left = pop(&mut self.stack, base, location)?;
+                    let equal = self.heap.equals(left, right).map_err(|e| fail(&e))?;
+                    self.stack.push(Value::Bool(if instruction.op == Op::Eq { equal } else { !equal }));
+                }
+                Op::Not => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let truth = self.heap.truthy(&value).map_err(|e| fail(&e))?;
+                    self.stack.push(Value::Bool(!truth));
                 }
                 Op::Return => {
                     if frame_index == 0 { return Err(fail("return outside function")); }
@@ -170,7 +211,7 @@ impl<'a> Vm<'a> {
                     self.frames.pop();
                     self.stack.push(result);
                 }
-                Op::Neg | Op::Pos | Op::Not => {
+                Op::Neg | Op::Pos => {
                     let value = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
                 }

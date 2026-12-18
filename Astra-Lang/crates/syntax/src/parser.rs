@@ -115,13 +115,18 @@ impl Parser {
             StmtKind::Print(args)
         } else if self.accept(&Kind::Pass) {
             StmtKind::Pass
-        } else if matches!(&self.current().kind, Kind::Name(_))
-            && matches!(self.tokens.get(self.pos+1).map(|t| &t.kind), Some(Kind::Equal)) {
-            let name = match self.advance().kind { Kind::Name(n) => n, _ => unreachable!() };
-            self.advance();
-            StmtKind::Assign(name, self.expression(0)?)
         } else {
-            StmtKind::Expr(self.expression(0)?)
+            let target = self.expression(0)?;
+            if self.accept(&Kind::Equal) {
+                let value = self.expression(0)?;
+                match target.kind {
+                    ExprKind::Name(name) => StmtKind::Assign(name, value),
+                    ExprKind::Index(collection, index) => StmtKind::SetIndex { collection: *collection, index: *index, value },
+                    _ => return Err(Diagnostic::new(target.span, "invalid assignment target")),
+                }
+            } else {
+                StmtKind::Expr(target)
+            }
         };
         self.expect(&Kind::Newline, "end of line")?;
         Ok(Stmt { span, kind })
@@ -166,6 +171,31 @@ impl Parser {
                 self.expect(&Kind::RParen, "')'")?;
                 e
             }
+            Kind::LBracket => {
+                let mut items = Vec::new();
+                if !self.at(&Kind::RBracket) {
+                    loop {
+                        items.push(self.expression(0)?);
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBracket) { break; }
+                    }
+                }
+                self.expect(&Kind::RBracket, "']'")?;
+                Expr { span, kind: ExprKind::List(items) }
+            }
+            Kind::LBrace => {
+                let mut entries = Vec::new();
+                if !self.at(&Kind::RBrace) {
+                    loop {
+                        let key = self.expression(0)?;
+                        self.expect(&Kind::Colon, "':' between dictionary key and value")?;
+                        let value = self.expression(0)?;
+                        entries.push((key, value));
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBrace) { break; }
+                    }
+                }
+                self.expect(&Kind::RBrace, "'}'")?;
+                Expr { span, kind: ExprKind::Dict(entries) }
+            }
             Kind::Minus | Kind::Plus | Kind::Not => {
                 let (op, prec) = match t.kind {
                     Kind::Minus => (Unary::Neg, 7),
@@ -178,6 +208,14 @@ impl Parser {
         };
         let mut compared = false;
         loop {
+            if min_prec <= 8 && self.at(&Kind::LBracket) {
+                self.count_expr_node()?;
+                let index_span = self.advance().span;
+                let index = self.expression(0)?;
+                self.expect(&Kind::RBracket, "']'")?;
+                lhs = Expr { span: index_span, kind: ExprKind::Index(Box::new(lhs), Box::new(index)) };
+                continue;
+            }
             // Call binds more tightly than unary operators.
             if min_prec <= 8 && self.at(&Kind::LParen) {
                 self.count_expr_node()?;

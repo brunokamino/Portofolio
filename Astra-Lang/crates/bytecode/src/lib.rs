@@ -4,7 +4,7 @@ pub use verifier::{verify, VerificationError, Verified};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Builtin { Range }
+pub enum Builtin { Range, Len, Append, Keys }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeValue { pub start: i64, pub stop: i64, pub step: i64 }
@@ -29,21 +29,29 @@ impl RangeIterator {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum IteratorValue {
+    Range(RangeIterator),
+    List { id: usize, index: usize },
+    Dict { id: usize, index: usize, initial_len: usize },
+    Str { value: String, byte: usize },
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), Iterator(RangeIterator),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) => true, Self::Range(v) => v.contains_first(),
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) => true, Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
             Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
-            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::Iterator(_) => "iterator",
+            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::List(_) => "list", Self::Dict(_) => "dict", Self::Iterator(_) => "iterator",
         }
     }
 }
@@ -61,8 +69,10 @@ impl fmt::Display for Value {
             }
             Self::Str(v) => write!(f, "{v}"),
             Self::Function(id) => write!(f, "<function #{id}>"),
-            Self::Builtin(Builtin::Range) => write!(f, "<builtin range>"),
+            Self::Builtin(builtin) => write!(f, "<builtin {}>", match builtin { Builtin::Range => "range", Builtin::Len => "len", Builtin::Append => "append", Builtin::Keys => "keys" }),
             Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
+            Self::List(id) => write!(f, "<list #{id}>"),
+            Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
         }
     }
@@ -74,7 +84,7 @@ pub enum Op {
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), Return, Halt,
+    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), BuildList(usize), BuildDict(usize), GetIndex, StoreIndex, Return, Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location { pub line: usize, pub column: usize }

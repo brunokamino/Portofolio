@@ -44,8 +44,19 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 
 ## Iteration (0.3 draft)
 
-- `for name in expression:` evaluates the iterable once. The only iterable type in this version is `range`; collection and string iteration is planned.
+- `for name in expression:` evaluates the iterable once. Supported iterable types are range, list, dict (keys) and str (Unicode scalar values).
 - `range(stop)`, `range(start, stop)` and `range(start, stop, step)` accept integers only. Stop is exclusive; step cannot be zero; negative steps and empty ranges are supported. Range iteration is lazy and does not allocate all elements.
 - `range` is a built-in function value; it can be aliased or shadowed by a normal assignment. A range is false if empty. Range equality currently compares its start/stop/step fields rather than sequence equivalence.
 - Iteration variables use the normal local/global rules and retain their last value after the loop. An empty loop assigns nothing.
 - `break` exits the innermost loop; `continue` begins its next iteration. They are compile-time errors outside a loop. Returning from inside nested loops discards internal iterator state and preserves the return value.
+
+## Collections (0.4 draft)
+
+- List literals `[a, b]` and dictionary literals `{key: value}` support trailing commas. Pairs, elements, callees and indices are evaluated left-to-right.
+- Lists are mutable and ordered. Index with integers; negative indices count from the end. Indexed assignment replaces an existing item; `append(list, value)` adds one and returns None.
+- Dictionaries are mutable and keep insertion order. Keys are int, bool, str and None (bool and int are distinct); assigning a key updates or inserts it. Duplicate literal keys retain the last value. Missing keys report an error.
+- Use `len` for str (Unicode scalar count), list, dict or range; `keys(dict)` creates a list snapshot of keys in insertion order. Strings can be indexed by Unicode scalar position but are immutable.
+- Assignment and function arguments preserve collection handles. Equality is structural and cycle-aware; dict order is ignored for equality. Display is cycle-aware and bounded in nesting depth. Collection ordering is unsupported.
+- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. No deletion, slicing, comprehensions, methods or attribute access yet.
+- On indexed assignment, evaluate the RHS, then collection and index. Empty collections are false in truth testing.
+- The VM owns every collection object until it exits; garbage collection during execution is not implemented. Memory use can grow in allocation-heavy programs. Do not run untrusted programs as a sandbox.
