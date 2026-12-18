@@ -270,3 +270,19 @@ fn gc_preserves_stack_iterator_globals_and_locals() {
     assert_eq!(String::from_utf8(output).unwrap(), "[[10], [20, 1, 2, 3]]\n");
     assert!(stats.heap.collections > 0);
 }
+
+#[test]
+fn benchmark_fixtures_match_python_reference() {
+    for (source, expected) in [
+        (include_str!("../../../benchmarks/arithmetic.astra"), "14399055\n"),
+        (include_str!("../../../benchmarks/calls.astra"), "15000550000\n"),
+        (include_str!("../../../benchmarks/collections.astra"), "1000350000 20001 20005\n"),
+        (include_str!("../../../benchmarks/startup.astra"), "42\n"),
+    ] {
+        let program = compile(&parse(source).unwrap()).unwrap();
+        let mut output = Vec::new();
+        let stats = Vm::new(&program).with_step_limit(10_000_000).run_with_stats(&mut output).unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), expected);
+        assert!(stats.instructions > 0);
+    }
+}

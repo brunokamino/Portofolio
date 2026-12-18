@@ -43,13 +43,14 @@ cli = read("cli/src/main.rs").replace('env!("CARGO_PKG_VERSION")', f'"{version}"
 bundle += qualify(cli)
 tests = read("cli/tests/pipeline.rs")
 def embed_example(match):
-    content = (root / "examples" / match.group(1)).read_text(encoding="utf-8")
+    content = (root / match.group(1) / match.group(2)).read_text(encoding="utf-8")
     hashes = "#" * 1
     while '"' + hashes in content:
         hashes += "#"
     return f'r{hashes}"{content}"{hashes}'
-tests = re.sub(r'include_str!\("\.\./\.\./\.\./examples/([^"]+)"\)', embed_example, tests)
+tests = re.sub(r'include_str!\("\.\./\.\./\.\./(examples|benchmarks)/([^"]+)"\)', embed_example, tests)
 bundle += "#[cfg(test)]\n" + mod("integration_tests", qualify(tests))
+bundle += "#[cfg(test)]\n" + mod("differential_tests", qualify(read("cli/tests/differential.rs")))
 
 if len(sys.argv) > 2:
     print("usage: bundle_for_playground.py [output.rs]", file=sys.stderr)

@@ -42,3 +42,11 @@ No native workspace build or benchmark has been reported as passing.
 - Rust Playground (stable, edition 2021), release: **44 passed, 0 failed**.
 - Debug recheck: **44 passed, 0 failed**.
 - Covered: mutation and aliasing, dictionary key/order semantics, nested indexed assignments, Unicode, structural equality, self-referential object graphs, iterator cleanup, error paths and output fixtures.
+
+## F4.1 — garbage collection
+
+- Code checkpoint: 51ff4c6b50beef53d6ce0b08edd16139736c52cd.
+- Rust Playground (stable, edition 2021), debug: **48 passed, 0 failed**.
+- Release recheck: **48 passed, 0 failed**.
+- Collector tests: cyclic graphs become reclaimable, arena slots are reused, 301-node graph survives iterator roots, globals/locals/stack roots survive collection, and the 500-cycle workload reclaims more than 490 objects while using at most ten arena slots.
+- CLI statistics and instructions compile within the validation bundle; actual native executable invocation remains pending.

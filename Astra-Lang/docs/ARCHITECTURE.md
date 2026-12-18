@@ -28,7 +28,7 @@ flowchart TD
 - Compiler turns identifiers into numeric global slots and patches forward branch targets. Each instruction carries its source position.
 - Bytecode is a Rust enum, not yet a stable compact binary layout or portable file format.
 - VM executes a program via a program counter in each call frame, shared operand stack, vector of optional global values and per-frame local slots. Branches peek rather than consume; the compiler emits matching Pop operations. Undefined variables, overflow, division by zero and malformed indices are runtime errors.
-- Strings currently use owned Rust String; value cloning is simple but may allocate. No shared object heap yet.
+- Strings currently use owned Rust String; value cloning is simple but may allocate. Lists and dictionaries use shared VM heap handles.
 - Tests cover syntax checks, complete source-to-VM pipelines and basic malformed bytecode.
 
 ## Runtime conventions
@@ -46,7 +46,7 @@ The VM checks jumps and operand availability at runtime. F1 adds a control-flow 
 | Bytecode codec | Versioned magic header, portable opcodes, limits and validation before execution |
 | Optimizer | Constant folding that preserves errors, dead code and peephole optimizations |
 | Runtime object model | Collections, modules, instances, functions, exceptions |
-| Memory manager | Explicit heap and handles; select tracing GC after object graph design |
+| Memory manager | Extend the existing heap/mark-sweep roots for new object types, profile memory and introduce resource limits |
 | Standard library | IO, math, strings, collections, path and time APIs |
 | Module loader | Deterministic resolution, imports and module caching |
 | Package manager | Manifest, lockfile, registry format and reproducible resolution |

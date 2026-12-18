@@ -1,0 +1,6 @@
+def calculate(x):
+    return x * 3 + 7
+total = 0
+for i in range(100000):
+    total = total + calculate(i)
+print(total)

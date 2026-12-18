@@ -108,3 +108,14 @@ print(record, len(scores))
 ```
 
 Listas e dicionários usam um heap pertencente à VM. Atribuições e argumentos compartilham referências; ciclos são permitidos e podem ser impressos/comparados sem recursão infinita. O heap usa coleta mark/sweep em pontos seguros, preservando referências vivas e reutilizando slots de objetos inalcançáveis. Chaves de dicionário: str, int, bool e None. A API inicial usa funções `append`, `keys` e `len`.
+
+## Benchmarks and validation
+
+```bash
+python tools/check_workspace.py
+python tools/generate_differential.py
+python tools/benchmark.py --reference-only
+python tools/benchmark.py --runs 7 --json benchmark-results.json
+```
+
+O último comando compila Astra em release e compara programas equivalentes com o Python do mesmo computador; verifica a saída antes de medir e alterna a ordem das repetições. O tempo medido inclui o startup de cada processo. Não foram medidos ganhos de velocidade nesta versão. Os testes diferenciais usam apenas a parte da sintaxe compatível com Python.

@@ -265,3 +265,22 @@ mod tests {
         assert!(parse("print(1 < 2 < 3)").is_err());
     }
 }
+
+#[cfg(test)]
+mod fuzz_smoke {
+    use super::*;
+    #[test]
+    fn deterministic_small_malformed_sources_never_panic() {
+        let alphabet = b"abc012 +-*/%=<>!()[]{}:,\"'#\n\t";
+        let mut seed = 0x715a_39c2u64;
+        for case in 0..1000 {
+            let mut source = String::new();
+            for _ in 0..(case % 90) {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                source.push(alphabet[(seed >> 32) as usize % alphabet.len()] as char);
+            }
+            let result = std::panic::catch_unwind(|| parse(&source));
+            assert!(result.is_ok(), "parser panicked on {source:?}");
+        }
+    }
+}
