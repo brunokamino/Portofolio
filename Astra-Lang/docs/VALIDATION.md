@@ -50,3 +50,29 @@ No native workspace build or benchmark has been reported as passing.
 - Release recheck: **48 passed, 0 failed**.
 - Collector tests: cyclic graphs become reclaimable, arena slots are reused, 301-node graph survives iterator roots, globals/locals/stack roots survive collection, and the 500-cycle workload reclaims more than 490 objects while using at most ten arena slots.
 - CLI statistics and instructions compile within the validation bundle; actual native executable invocation remains pending.
+
+## Final regression — Astra 0.4.0 development
+
+- Code checkpoint: 3f8954ce21d2c53511a586b2d44500b06626e364.
+- Rust Playground stable, Rust edition 2021: **55 tests passed in release, 0 failed**; **55 passed in debug, 0 failed**.
+- Five differential tests collectively checked **150 deterministic programs** with stdout produced by the local Python reference implementation (arithmetic, logic, range loops, calls and collections).
+- One deterministic fuzz smoke test parsed **1,000 short synthetic inputs** without host panics. This is not exhaustive fuzz testing.
+- Four 100,000-iteration/startup benchmark fixtures matched the Python reference outputs: arithmetic `14399055`, calls `15000550000`, collections `1000350000 20001 20005`, startup `42`. Wall-clock comparisons are **not yet measured**.
+- Native toolchain not installed in agent's environment; GitHub Actions job did not start due to the account billing lock. Cargo workspace build, MSRV 1.74, lockfile acceptance by Cargo, rustfmt, Clippy and actual executable invocation are still to be verified on a machine with Rust.
+
+The exact bundled test source remains at the verified checkpoint in Git. It can be regenerated from the current sources with `python tools/bundle_for_playground.py validation/playground.rs`; it is intentionally not tracked in the final source tree to avoid a duplicate implementation.
+
+### Milestone gates
+
+| Stage | Core code | Evidence | Merge gate |
+| --- | --- | --- | --- |
+| F0 baseline | Complete | 9/9 compound tests | Native verification pending |
+| F1 verifier | Complete | 17/17 debug and release | Native verification pending |
+| F2 functions | Complete | 27/27 debug and release | Native verification pending |
+| F3 iteration | Complete | 35/35 debug and release | Native verification pending |
+| F4 collections | Complete | 44/44 debug and release | Native verification pending |
+| F4.1 collector | Complete | 48/48 debug and release | Native verification pending |
+| Final QA | Complete | 55/55 in each profile; 150 oracle cases; 1,000 fuzz inputs | Native verification pending |
+| F5–F9 | Planned | Not implemented | Not applicable |
+
+Keep the pull request as draft until native checks and review are complete. Start F5 with modules/import resolution and object model design after that.
