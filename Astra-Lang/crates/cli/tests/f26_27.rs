@@ -6,7 +6,7 @@ use astra_vm::Vm;
 fn modes(src: &str, expected: &str, ok: bool) {
     let p = compile(&parse(src).unwrap()).unwrap();
     let bytes = encode(&p).unwrap();
-    assert_eq!(bytes[4], 7);
+    assert_eq!(bytes[4], 9);
     for program in [&p, &decode(&bytes).unwrap()] {
         for quick in [false, true] {
             let mut out = vec![];

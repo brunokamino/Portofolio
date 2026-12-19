@@ -1,3 +1,4 @@
+mod data;
 mod extended;
 use crate::Span;
 use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKind, Token, Unary};
@@ -10,13 +11,14 @@ pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
         expr_depth: 0,
         expr_nodes: 0,
         block_depth: 0,
+        data_depth: None,
     }
     .program()
 }
 
-const MAX_EXPRESSION_DEPTH: usize = 64;
+pub(super) const MAX_EXPRESSION_DEPTH: usize = 64;
 const MAX_EXPRESSION_NODES: usize = 256;
-const MAX_BLOCK_DEPTH: usize = 64;
+pub(super) const MAX_BLOCK_DEPTH: usize = 64;
 
 struct Parameters {
     params: Vec<String>,
@@ -30,6 +32,7 @@ struct Parser {
     expr_depth: usize,
     expr_nodes: usize,
     block_depth: usize,
+    data_depth: Option<usize>,
 }
 impl Parser {
     fn current(&self) -> &Token {
@@ -131,42 +134,59 @@ impl Parser {
         }
     }
     fn annotation(&mut self) -> Result<String, Diagnostic> {
-        if self.accept(&Kind::None) {
-            Ok("None".into())
-        } else {
-            let name = self.identifier("type name")?;
-            if !self.accept(&Kind::LBracket) {
-                return Ok(name);
-            }
-            let span = self.current().span;
-            let mut item = || {
-                let t = self.identifier("primitive type")?;
-                if !matches!(t.as_str(), "int" | "float" | "str" | "bool" | "Any") {
-                    return Err(Diagnostic::new(
-                        span,
-                        "expected int, float, str, bool or Any",
-                    ));
-                }
-                Ok(t)
-            };
-            let first = item()?;
-            if name == "dict" {
-                self.expect(&Kind::Comma, "dictionary value type")?;
-                let second = self.identifier("primitive type")?;
-                if !matches!(second.as_str(), "int" | "float" | "str" | "bool" | "Any")
-                    || first == "float"
-                {
-                    return Err(Diagnostic::new(span, "invalid dictionary types"));
-                }
-                self.expect(&Kind::RBracket, "]")?;
-                Ok(format!("dict[{first},{second}]"))
-            } else if name == "list" {
-                self.expect(&Kind::RBracket, "]")?;
-                Ok(format!("list[{first}]"))
-            } else {
-                Err(Diagnostic::new(span, "expected list or dict"))
-            }
+        self.nested_type(0)
+    }
+    fn nested_type(&mut self, depth: usize) -> Result<String, Diagnostic> {
+        let span = self.current().span;
+        if depth > 8 {
+            return Err(Diagnostic::new(span, "type nesting exceeds 8"));
         }
+        if self.accept(&Kind::None) {
+            return Ok("None".into());
+        }
+        let name = self.identifier("type name")?;
+        if !self.accept(&Kind::LBracket) {
+            if depth > 0
+                && !matches!(
+                    name.as_str(),
+                    "int"
+                        | "float"
+                        | "str"
+                        | "bool"
+                        | "Any"
+                        | "Decimal"
+                        | "bytes"
+                        | "range"
+                        | "array"
+                        | "connection"
+                        | "reader"
+                        | "tuple"
+                        | "list"
+                        | "dict"
+                        | "set"
+                        | "function"
+                )
+            {
+                return Err(Diagnostic::new(span, "unknown nested type"));
+            }
+            return Ok(name);
+        }
+        let a = self.nested_type(depth + 1)?;
+        let result = match name.as_str() {
+            "dict" | "Union" => {
+                if name == "dict" && !matches!(a.as_str(), "int" | "bool" | "str" | "None" | "Any")
+                {
+                    return Err(Diagnostic::new(span, "invalid dictionary key type"));
+                }
+                self.expect(&Kind::Comma, "second type")?;
+                let b = self.nested_type(depth + 1)?;
+                format!("{name}[{a},{b}]")
+            }
+            "list" | "tuple" | "set" | "Optional" => format!("{name}[{a}]"),
+            _ => return Err(Diagnostic::new(span, "unsupported parameterized type")),
+        };
+        self.expect(&Kind::RBracket, "]")?;
+        Ok(result)
     }
     // Expand a declaration group in place so locals and exports use normal assignment rules.
     fn append_statement(&mut self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
@@ -243,6 +263,8 @@ impl Parser {
                 variants,
                 interface: false,
                 parent: None,
+                mixins: vec![],
+                modifiers: vec![],
                 implements: vec![],
                 body: vec![],
             },
@@ -337,7 +359,8 @@ impl Parser {
                 match tag.as_str() {
                     "Exception" => None,
                     "ValueError" | "TypeError" | "IndexError" | "KeyError" | "RuntimeError"
-                    | "ZeroDivisionError" => Some(tag),
+                    | "ZeroDivisionError" | "OverflowError" | "DatabaseError" | "NetworkError"
+                    | "OSError" => Some(tag),
                     _ => return Err(Diagnostic::new(span, "unknown exception type")),
                 }
             };
@@ -422,6 +445,20 @@ impl Parser {
             let span = self.advance().span;
             return self.parse_try(span);
         }
+        if matches!(&self.current().kind, Kind::Name(s) if s == "protected")
+            && matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(Kind::Name(_))
+            )
+        {
+            let span = self.advance().span;
+            let field = self.identifier("protected field")?;
+            self.expect(&Kind::Newline, "end of protected field")?;
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Typed(field, "$protected".into(), None),
+            });
+        }
         if let Some(stmt) = self.special_statement()? {
             return Ok(stmt);
         }
@@ -435,7 +472,7 @@ impl Parser {
             decorators.push(d);
             self.expect(&Kind::Newline, "end of decorator")?;
         }
-        if !decorators.is_empty() && !self.at(&Kind::Def) {
+        if !decorators.is_empty() && !self.at(&Kind::Def) && !self.at(&Kind::Class) {
             return Err(Diagnostic::new(
                 self.current().span,
                 "decorator requires def",
@@ -501,13 +538,48 @@ impl Parser {
         {
             let interface = matches!(self.advance().kind, Kind::Name(_));
             let name = self.identifier("class name")?;
-            let parent = if self.accept(&Kind::LParen) {
-                let n = self.identifier("base class")?;
+            for d in &decorators {
+                if interface || !matches!(d.as_str(), "dataclass" | "abstract" | "final") {
+                    return Err(Diagnostic::new(span, "unsupported class decorator"));
+                }
+            }
+            let generic = self.accept(&Kind::LBracket);
+            let mut parameters = Vec::new();
+            if generic {
+                loop {
+                    let key = self.identifier("type parameter")?;
+                    if parameters.contains(&key) || parameters.len() == 8 {
+                        return Err(Diagnostic::new(span, "invalid generic parameter list"));
+                    }
+                    parameters.push(key);
+                    if !self.accept(&Kind::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&Kind::RBracket, "]")?;
+                decorators.push("generic".into());
+            }
+            let mut mixins = Vec::new();
+            let mut parent = None;
+            if self.accept(&Kind::LParen) {
+                loop {
+                    let n = self.identifier("base class")?;
+                    if n == "metaclass" && self.accept(&Kind::Equal) {
+                        let hook = self.identifier("metaclass")?;
+                        decorators.push(format!("meta:{hook}"));
+                        break;
+                    }
+                    if parent.is_none() {
+                        parent = Some(n);
+                    } else {
+                        mixins.push(n);
+                    }
+                    if !self.accept(&Kind::Comma) {
+                        break;
+                    }
+                }
                 self.expect(&Kind::RParen, ")")?;
-                Some(n)
-            } else {
-                None
-            };
+            }
             let mut implements = Vec::new();
             if matches!(&self.current().kind,Kind::Name(n) if n=="implements") {
                 self.advance();
@@ -518,7 +590,19 @@ impl Parser {
                     }
                 }
             }
-            let body = self.suite()?;
+            let saved = self.data_depth;
+            if decorators.iter().any(|d| d == "dataclass") {
+                self.data_depth = Some(self.block_depth + 1);
+            }
+            let mut body = self.suite()?;
+            self.data_depth = saved;
+            if decorators.iter().any(|d| d == "dataclass") {
+                data::expand(&mut body, span)?;
+            }
+            data::overloads(&mut body)?;
+            if generic {
+                data::bind(&mut body, span, &parameters)?;
+            }
             return Ok(Stmt {
                 span,
                 kind: StmtKind::Class {
@@ -527,6 +611,8 @@ impl Parser {
                     implements,
                     name,
                     parent,
+                    mixins,
+                    modifiers: decorators,
                     body,
                 },
             });
@@ -670,7 +756,17 @@ impl Parser {
                 if !matches!(target.kind, ExprKind::Name(_)) {
                     return Err(Diagnostic::new(span, "annotation requires a name"));
                 }
-                hint = Some(self.annotation()?);
+                let ty = self.annotation()?;
+                if self.data_depth == Some(self.block_depth) && self.accept(&Kind::Newline) {
+                    let ExprKind::Name(name) = target.kind else {
+                        unreachable!()
+                    };
+                    return Ok(Stmt {
+                        span,
+                        kind: StmtKind::Typed(name, ty, None),
+                    });
+                }
+                hint = Some(ty);
                 if !self.at(&Kind::Equal) {
                     return Err(Diagnostic::new(span, "annotation requires a value"));
                 }
@@ -1137,6 +1233,7 @@ impl Parser {
                 expr_depth: self.expr_depth,
                 expr_nodes: self.expr_nodes,
                 block_depth: self.block_depth,
+                data_depth: None,
             };
             let mut field = parser.expression(0)?;
             if parser.accept(&Kind::Colon) {

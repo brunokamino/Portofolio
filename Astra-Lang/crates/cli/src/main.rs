@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -68,6 +68,7 @@ fn launch() -> Result<(), String> {
     let mut array_limit = None;
     let mut stats = false;
     let mut specialize = true;
+    let (mut net, mut db, mut max_file) = (false, false, None);
     let mut allow_io = false;
     let mut gui = false;
     let mut argv = Vec::new();
@@ -110,6 +111,17 @@ fn launch() -> Result<(), String> {
                         .ok_or("missing object limit")?
                         .parse::<usize>()
                         .map_err(|_| "invalid object limit")?,
+                );
+            }
+            "--allow-db" => db = true,
+            "--allow-net" => net = true,
+            "--max-file-bytes" if max_file.is_none() => {
+                i += 1;
+                max_file = Some(
+                    args.get(i)
+                        .and_then(|x| x.parse::<usize>().ok())
+                        .filter(|x| (1..=268435456).contains(x))
+                        .ok_or("expected --max-file-bytes 1..268435456")?,
                 );
             }
             "--allow-io" => allow_io = true,
@@ -166,7 +178,8 @@ fn launch() -> Result<(), String> {
         "run" => {
             let mut vm = Vm::new(&program)
                 .with_specialization(specialize)
-                .with_host(allow_io, gui, argv);
+                .with_host(allow_io, gui, argv)
+                .with_services(net, db, max_file);
             if let Some(n) = array_limit {
                 vm = vm.with_array_limit(n);
             }
@@ -248,7 +261,17 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
         } else {
             stem.with_extension("astra")
         };
-        let source = if path.exists() {
+        let source = if name == "astra.mvc" {
+            include_str!("../stdlib/mvc.astra").to_owned()
+        } else if name == "astra.dao" {
+            include_str!("../stdlib/dao.astra").to_owned()
+        } else if name == "astra.orm" {
+            include_str!("../stdlib/orm.astra").to_owned()
+        } else if name == "astra.data" {
+            include_str!("../stdlib/data.astra").to_owned()
+        } else if name == "astra.objects" {
+            include_str!("../stdlib/objects.astra").to_owned()
+        } else if path.exists() {
             fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
         } else {
             packages::load(base, &name)?

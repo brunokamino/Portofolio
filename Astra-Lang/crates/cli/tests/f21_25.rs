@@ -89,7 +89,7 @@ fn direct_calls_and_rebinding() {
 fn invalid_collections() {
     for s in [
         "x:dict[float,int]={}",
-        "x:list[list[int]]=[]",
+        "x:list[list[bad]]=[]",
         "x:dict[str]={}",
     ] {
         assert!(parse(s).is_err());

@@ -1,0 +1,15 @@
+import decimal
+import calendar
+import base64
+import hashlib
+import hmac
+
+valor: Decimal = decimal.Decimal("19.90")
+taxa: Decimal = decimal.Decimal("0.075")
+print(decimal.round(valor * (1 + taxa), 2))
+dados: list[dict[str,Optional[int]]] = [{"pago": None}, {"pago": 10}]
+print(dados[1]["pago"], calendar.days_in_month(2028, 2))
+print(base64.decode(base64.encode("Astra")))
+print(hashlib.sha256("abc"))
+tag = hmac.sha256("exemplo", "pedido")
+print(hmac.verify_sha256("exemplo", "pedido", tag))

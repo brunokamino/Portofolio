@@ -32,8 +32,22 @@ impl Branches {
 
 fn primitive(t: &str) -> Option<&'static str> {
     const TYPES: &[&str] = &[
-        "None", "int", "float", "str", "bool", "list", "dict", "set", "tuple", "bytes", "range",
+        "None",
+        "int",
+        "float",
+        "str",
+        "bool",
+        "list",
+        "dict",
+        "set",
+        "tuple",
+        "bytes",
+        "range",
         "function",
+        "Decimal",
+        "connection",
+        "reader",
+        "array",
     ];
     TYPES.iter().copied().find(|&name| name == t)
 }
@@ -134,7 +148,13 @@ impl Scope {
         else {
             return Ok(());
         };
+        if matches!(outer, "Optional" | "Union") {
+            return Ok(());
+        }
         let check = |t: &str, v: &Expr| {
+            if t.contains("[") {
+                return self.literal_collection(t, v);
+            }
             if let Some(actual) = self.infer(v) {
                 if t != "Any" && t != actual {
                     return Err(Diagnostic::new(
@@ -251,7 +271,11 @@ impl Compiler {
         if t == "Any" {
             return;
         }
-        let t = if t != "$T" && primitive(&t).is_none() && !t.contains('[') {
+        let t = if !t.starts_with("$ClassT")
+            && t != "$T"
+            && primitive(&t).is_none()
+            && !t.contains('[')
+        {
             self.namespace
                 .as_ref()
                 .map(|ns| format!("{ns}::{t}"))

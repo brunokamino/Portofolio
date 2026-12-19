@@ -49,7 +49,7 @@ fn source(path: &str) -> Result<(String, String), String> {
         return Err("invalid or reserved module name".into());
     }
     let file = p.canonicalize().map_err(err)?;
-    if !file.starts_with(std::env::current_dir().map_err(err)?) {
+    if !file.starts_with(Path::new(".").canonicalize().map_err(err)?) {
         return Err("module outside project".into());
     }
     let text = fs::read_to_string(file).map_err(err)?;

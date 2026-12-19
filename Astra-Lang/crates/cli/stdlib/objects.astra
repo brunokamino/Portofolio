@@ -1,0 +1,35 @@
+import json
+
+# Export only what the object explicitly chooses to expose.
+interface Record:
+    def to_record(self):
+        pass
+
+def as_dict(obj):
+    if not isinstance(obj, Record):
+        raise ValueError("expected a Record")
+    data = obj.to_record()
+    if type_name(data) != "dict":
+        raise ValueError("to_record must return a dict")
+    return data
+
+def records(items):
+    rows = []
+    for item in items:
+        append(rows, as_dict(item))
+    return rows
+
+def dumps(obj):
+    return json.dumps(as_dict(obj))
+
+def loads(text, factory):
+    data = json.loads(text)
+    if type_name(data) != "dict":
+        raise ValueError("expected a JSON object")
+    obj = factory(data)
+    if not isinstance(obj, Record):
+        raise ValueError("factory must return a Record")
+    return obj
+
+def clone_record(obj):
+    return loads(dumps(obj), classof(obj))

@@ -182,3 +182,14 @@ fn multiline_tools_and_image() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn formatter_preserves_crlf() {
+    let p = Project::new("crlf");
+    p.write("crlf.astra", "a = 1  \r\nprint(a)\r\n");
+    p.ok(&["fmt", "crlf.astra"]);
+    assert_eq!(
+        fs::read_to_string(p.0.join("crlf.astra")).unwrap(),
+        "a = 1\r\nprint(a)\r\n"
+    );
+}

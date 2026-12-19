@@ -1,0 +1,15 @@
+bytes 2700000
+astra28 90000 print(len(csv.loads(io.read_text("data.csv"))))  astra: case.astra:3:33: automation payload exceeds 1 MiB
+astra28 90000 print(len(csv.loads(io.read_text("small.csv"))))  astra: case.astra:3:20: CSV field limit
+astra 90000 print(len(csv.loads(io.read_text("data.csv")))) 90000 wall_ms=132.575 cpu_ms=132.421 rss_kib=40180 minor_faults=9737 major_faults=0
+astra 90000 print(csv.count("data.csv")) 90000 wall_ms=5.767 cpu_ms=5.686 rss_kib=3780 minor_faults=435 major_faults=0
+astra 90000 r = csv.open("data.csv") 90000 wall_ms=24.082 cpu_ms=23.992 rss_kib=5572 minor_faults=831 major_faults=0
+bytes 30000000
+astra 1000000 print(csv.count("data.csv")) 1000000 wall_ms=44.241 cpu_ms=44.085 rss_kib=3960 minor_faults=439 major_faults=0
+astra 1000000 r = csv.open("data.csv") 1000000 wall_ms=193.235 cpu_ms=189.001 rss_kib=5356 minor_faults=831 major_faults=0
+bytes 300000000
+astra 10000000 print(csv.count("data.csv")) 10000000 wall_ms=475.574 cpu_ms=473.035 rss_kib=3932 minor_faults=439 major_faults=0
+astra 10000000 r = csv.open("data.csv") 10000000 wall_ms=2082.001 cpu_ms=2081.471 rss_kib=5700 minor_faults=884 major_faults=0
+bytes 1200000000
+astra 40000000 print(csv.count("data.csv")) 40000000 wall_ms=1911.747 cpu_ms=1806.348 rss_kib=3652 minor_faults=435 major_faults=1
+astra 40000000 r = csv.open("data.csv") 40000000 wall_ms=10138.482 cpu_ms=10016.250 rss_kib=5504 minor_faults=904 major_faults=0

@@ -1,0 +1,15 @@
+from astra.orm import Table
+import sqlite3 as db
+
+@dataclass
+class Conta:
+    id: int
+    nome: str
+
+c = db.connect(":memory:")
+db.execute(c, "CREATE TABLE contas (id INTEGER PRIMARY KEY, nome TEXT)")
+t = Table(c, Conta, "contas", "id")
+t.insert(Conta(7, "ADM"))
+print(t.find(7).nome)
+print(inspect_class(Conta)["fields"])
+db.close(c)

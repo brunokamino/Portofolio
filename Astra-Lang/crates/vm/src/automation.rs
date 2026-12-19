@@ -1,28 +1,67 @@
 use super::{heap::Heap, native::charge};
 use astra_bytecode::{NativeFunction as F, Value};
 use F::*;
-pub fn handles(f: F) -> bool {
+mod services;
+mod storage;
+fn extended(f: F) -> bool {
+    use astra_bytecode::NativeModule as M;
     matches!(
+        f.module(),
+        M::Sqlite3
+            | M::Http
+            | M::Decimal
+            | M::Hashlib
+            | M::Hmac
+            | M::Secrets
+            | M::Base64
+            | M::Ipaddress
+            | M::Uuid
+            | M::Calendar
+    ) || matches!(
         f,
-        PathlibJoin
-            | PathlibName
-            | PathlibExists
-            | IoReadText
-            | IoWriteText
-            | OsGetcwd
-            | OsPlatform
-            | CsvLoads
-            | CsvDumps
-            | DatetimeNow
-            | DatetimeFromtimestamp
-            | LoggingInfo
-            | LoggingWarning
-            | ArgparseGet
-            | ArgparseFlag
-            | ReSearch
-            | ReFindall
-            | TkinterButton
+        IoOpenLines
+            | IoReadLines
+            | IoOpenBinary
+            | IoReadBytes
+            | IoWriteBytes
+            | IoAppendBytes
+            | IoClose
+            | IoAppendText
+            | CsvOpen
+            | CsvReadBatch
+            | CsvClose
+            | CsvCount
+            | PathlibSize
+            | PathlibIsFile
+            | PathlibIsDir
+            | PathlibListdir
+            | PathlibMkdir
+            | PathlibMakedirs
     )
+}
+pub fn handles(f: F) -> bool {
+    extended(f)
+        || matches!(
+            f,
+            PathlibJoin
+                | PathlibName
+                | PathlibExists
+                | IoReadText
+                | IoWriteText
+                | OsGetcwd
+                | OsPlatform
+                | CsvLoads
+                | CsvDumps
+                | DatetimeNow
+                | DatetimeFromtimestamp
+                | LoggingInfo
+                | LoggingWarning
+                | ArgparseGet
+                | ArgparseFlag
+                | ReSearch
+                | ReFindall
+                | TkinterButton
+        )
 }
 use std::{
     fs::File,
@@ -32,6 +71,10 @@ use std::{
 const CAP: usize = 1024 * 1024;
 #[derive(Default)]
 pub struct Host {
+    pub(super) net: bool,
+    pub(super) db: bool,
+    pub(super) max_file: Option<usize>,
+    resources: Box<storage::Resources>,
     pub io: bool,
     pub gui: bool,
     pub args: Vec<String>,
@@ -40,9 +83,9 @@ pub struct Host {
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn check(n: usize) -> Result<(), String> {
-    if n > CAP {
-        Err("automation payload exceeds 1 MiB".into())
+fn check(n: usize, limit: usize) -> Result<(), String> {
+    if n > limit {
+        Err(format!("automation payload exceeds {limit} bytes"))
     } else {
         Ok(())
     }
@@ -59,11 +102,23 @@ impl Host {
         if matches!(f, IoReadText | IoWriteText | PathlibExists | OsGetcwd) && !self.io {
             return Err("host filesystem disabled (requires --allow-io)".into());
         }
-        for arg in args {
+        let limit = if matches!(
+            f,
+            IoReadText | IoWriteText | IoAppendText | CsvLoads | CsvDumps
+        ) {
+            self.max_file.unwrap_or(32 * 1024 * 1024)
+        } else {
+            CAP
+        };
+        for (index, arg) in args.iter().enumerate() {
             if let Str(s) = arg {
-                check(s.len())?;
+                let path = index == 0 && matches!(f, IoReadText | IoWriteText | IoAppendText);
+                check(s.len(), if path { CAP } else { limit })?;
                 charge(left, s.len())?;
             }
+        }
+        if extended(f) {
+            return self.service(f, args, heap, left);
         }
         Ok(match (f, args) {
             (PathlibJoin, [Str(a), Str(b)]) => {
@@ -84,10 +139,10 @@ impl Host {
                 let mut s = String::new();
                 File::open(path)
                     .map_err(err)?
-                    .take(CAP as u64 + 1)
+                    .take(limit as u64 + 1)
                     .read_to_string(&mut s)
                     .map_err(err)?;
-                check(s.len())?;
+                check(s.len(), limit)?;
                 charge(left, s.len())?;
                 Str(s)
             }
@@ -147,7 +202,7 @@ impl Host {
                 let mut row = csv::StringRecord::new();
                 while reader.read_record(&mut row).map_err(err)? {
                     fields += row.len();
-                    if fields > 100000 {
+                    if fields > 1_000_000 {
                         return Err("CSV field limit".into());
                     }
                     let values = row.iter().map(|s| Str(s.into())).collect();
@@ -168,7 +223,7 @@ impl Host {
                             return Err("expected CSV text fields".into());
                         };
                         total += s.len() + 1;
-                        check(total)?;
+                        check(total, limit)?;
                         charge(left, s.len() + 1)?;
                         record.push(s.as_bytes());
                     }
@@ -178,7 +233,7 @@ impl Host {
                     writer.write_record(record).map_err(err)?;
                 }
                 let out = writer.into_inner().map_err(err)?;
-                check(out.len())?;
+                check(out.len(), limit)?;
                 Str(String::from_utf8(out).map_err(err)?)
             }
             _ => return Err(format!("invalid arguments for {}", f.name())),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare identical programs, after checking exact stdout, on the same host.
+"""Compare identical programs, after checking text stdout with normalized line endings, on the same host.
 
 Wall-clock process measurements include startup. No results are assumed.
 """
@@ -19,7 +19,9 @@ root = Path(__file__).resolve().parents[1]
 def invoke(command: list[str]) -> tuple[bytes, bytes, float]:
     start = time.perf_counter()
     result = subprocess.run(command, cwd=root, capture_output=True, check=True, timeout=120)
-    return result.stdout, result.stderr, time.perf_counter() - start
+    elapsed = time.perf_counter() - start
+    # Python print on Windows uses CRLF while Astra emits LF on all hosts.
+    return result.stdout.replace(b"\r\n", b"\n"), result.stderr, elapsed
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

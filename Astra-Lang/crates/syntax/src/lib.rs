@@ -145,6 +145,8 @@ pub enum StmtKind {
         implements: Vec<String>,
         name: String,
         parent: Option<String>,
+        mixins: Vec<String>,
+        modifiers: Vec<String>,
         body: Vec<Stmt>,
     },
     Print(Vec<Expr>),

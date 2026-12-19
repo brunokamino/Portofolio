@@ -1,0 +1,171 @@
+import sqlite3 as db
+from astra.dao import SQLiteDAO
+
+def identifier(name):
+    if type_name(name) != "str" or len(name) == 0 or len(name) > 128:
+        raise ValueError("invalid identifier")
+    allowed = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    for i in range(len(name)):
+        if name[i] not in allowed:
+            raise ValueError("invalid identifier")
+    return '"' + name + '"'
+
+class Table(SQLiteDAO):
+    def __init__(self, connection, entity, table, key):
+        super().__init__(connection)
+        self.__entity = entity
+        self.__table = identifier(table)
+        self.__fields = inspect_class(entity)["fields"]
+        if key not in self.__fields:
+            raise ValueError("key must name a data field")
+        self.__key = key
+        names = []
+        for field in self.__fields:
+            append(names, identifier(field))
+        self.__names = ", ".join(names)
+
+    def __check(self, obj):
+        if not isinstance(obj, self.__entity):
+            raise ValueError("wrong entity type")
+        return obj.to_record()
+
+    def insert(self, obj):
+        row = self.__check(obj)
+        marks = []
+        values = []
+        for field in self.__fields:
+            append(marks, "?")
+            append(values, row[field])
+        sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
+        return self.execute(sql, values)
+
+    def update(self, obj):
+        row = self.__check(obj)
+        terms = []
+        values = []
+        for field in self.__fields:
+            if field != self.__key:
+                append(terms, identifier(field) + " = ?")
+                append(values, row[field])
+        if len(terms) == 0:
+            raise ValueError("no fields to update")
+        append(values, row[self.__key])
+        sql = "UPDATE " + self.__table + " SET " + ", ".join(terms) + " WHERE " + identifier(self.__key) + " = ?"
+        return self.execute(sql, values)
+
+    def delete(self, key):
+        sql = "DELETE FROM " + self.__table + " WHERE " + identifier(self.__key) + " = ?"
+        return self.execute(sql, [key])
+
+    def find(self, key):
+        items = self.where(self.__key, "=", key, 2)
+        if len(items) > 1:
+            raise ValueError("non-unique key")
+        if len(items) == 0:
+            return None
+        return items[0]
+
+    def where(self, field, op, value, limit=100):
+        return self.select([[field, op, value]], limit)
+
+    def select(self, filters, limit=100):
+        query = self.plan(filters, limit)
+        sql = query[0]
+        values = query[1]
+        return self.objects(sql, values, self.__entity.from_row)
+
+    def plan(self, filters, limit=100):
+        if type_name(limit) != "int" or limit < 1 or limit > 10000:
+            raise ValueError("invalid page size")
+        if len(filters) > 32:
+            raise ValueError("too many conditions")
+        terms = []
+        values = []
+        for item in filters:
+            if len(item) != 3:
+                raise ValueError("invalid filter")
+            field = item[0]
+            op = item[1]
+            value = item[2]
+            if field not in self.__fields or op not in ["=", "!=", "<", "<=", ">", ">="]:
+                raise ValueError("unsupported filter")
+            clause = identifier(field)
+            if value == None:
+                if op == "=":
+                    clause = clause + " IS NULL"
+                elif op == "!=":
+                    clause = clause + " IS NOT NULL"
+                else:
+                    raise ValueError("invalid NULL comparison")
+            else:
+                clause = clause + " " + op + " ?"
+                append(values, value)
+            append(terms, clause)
+        sql = "SELECT " + self.__names + " FROM " + self.__table
+        if len(terms) > 0:
+            sql = sql + " WHERE " + " AND ".join(terms)
+        append(values, limit)
+        return [sql + " ORDER BY " + identifier(self.__key) + " LIMIT ?", values]
+
+    def has_many(self, parent, child_table, foreign_key, limit=100):
+        key = self.__check(parent)[self.__key]
+        if key == None:
+            return []
+        return child_table.where(foreign_key, "=", key, limit)
+
+    def belongs_to(self, child, foreign_key, parent_table):
+        key = self.__check(child)[foreign_key]
+        if key == None:
+            return None
+        return parent_table.find(key)
+
+def migrate(c, version, statements):
+    if type_name(version) != "int" or version < 1 or len(statements) == 0:
+        raise ValueError("expected positive migration and nonempty statements")
+    for sql in statements:
+        if type_name(sql) != "str" or sql.strip().upper().split(" ")[0] not in ["CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"]:
+            raise ValueError("unsupported migration statement")
+    db.begin(c)
+    try:
+        db.execute(c, "CREATE TABLE IF NOT EXISTS astra_migrations (version INTEGER PRIMARY KEY)")
+        current = db.query(c, "SELECT COALESCE(MAX(version), 0) FROM astra_migrations")[0][0]
+        if version <= current:
+            db.rollback(c)
+            return False
+        if version != current + 1:
+            db.rollback(c)
+            raise ValueError("migration version gap")
+        for sql in statements:
+            db.execute(c, sql)
+        db.execute(c, "INSERT INTO astra_migrations VALUES (?)", [version])
+        db.commit(c)
+    except DatabaseError:
+        db.rollback(c)
+        raise DatabaseError("migration failed")
+    return True
+
+def sqlserver_request(schema, table, fields, filters, limit=100):
+    return {"schema":schema, "table":table, "fields":fields, "filters":filters, "limit":limit}
+
+# A comparison builds a filter. Table.plan validates it against the mapped class.
+class Column:
+    def __init__(self, field):
+        self.field = field
+
+    def __eq__(self, value):
+        return [self.field, "=", value]
+
+    def __ne__(self, value):
+        return [self.field, "!=", value]
+
+    def __lt__(self, value):
+        return [self.field, "<", value]
+
+    def __le__(self, value):
+        return [self.field, "<=", value]
+
+    def __gt__(self, value):
+        return [self.field, ">", value]
+
+    def __ge__(self, value):
+        return [self.field, ">=", value]

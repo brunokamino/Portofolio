@@ -1,0 +1,43 @@
+import sqlite3 as db
+from astra.dao import SQLiteDAO
+from astra.mvc import Model
+from astra.mvc import View
+from astra.mvc import Controller
+
+class Pagamento:
+    def __init__(self, row):
+        self.carteira = row[0]
+        self.valor = row[1]
+
+class Pagamentos(SQLiteDAO) implements Model:
+    def salvar(self, carteira, valor):
+        return self.execute("INSERT INTO pagos VALUES (?, ?)", [carteira, valor])
+
+    def load(self, request):
+        dados = self.records("SELECT carteira, valor FROM pagos WHERE valor >= ?", [request], ["carteira", "valor"])
+        resumo =
+            from dados
+            where valor > 0
+            group by carteira
+            order by total desc
+            select carteira, sum(valor) as total, count() as quantidade
+        return resumo
+
+class Relatorio implements View:
+    def render(self, data):
+        for linha in data:
+            print(linha["carteira"], linha["total"], linha["quantidade"])
+        return len(data)
+
+c = db.connect(":memory:")
+dao = Pagamentos(c)
+dao.execute("CREATE TABLE pagos (carteira TEXT, valor INTEGER)", [])
+dao.salvar("ADM", 15000)
+dao.salvar("BPG", 8000)
+dao.salvar("ADM", 5000)
+dao.salvar("BPG", 0)
+controle = Controller(dao, Relatorio())
+print(controle.handle(100))
+itens = dao.objects("SELECT carteira, valor FROM pagos WHERE carteira = ? ORDER BY valor", ["ADM"], Pagamento)
+print(itens[0].carteira, itens[0].valor)
+db.close(c)

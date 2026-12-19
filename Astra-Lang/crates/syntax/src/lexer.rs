@@ -169,6 +169,9 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 ));
             }
         } else if i > level {
+            if levels.len() > super::parser::MAX_BLOCK_DEPTH {
+                return Err(Diagnostic::new(make(1), "block nesting limit exceeded"));
+            }
             levels.push(i);
             tokens.push(Token {
                 kind: Kind::Indent,
@@ -424,6 +427,10 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     }
                 },
                 _ => {}
+            }
+            // Reject pathological nesting before calling the recursive Pratt parser.
+            if delimiters.len() > super::parser::MAX_EXPRESSION_DEPTH {
+                return Err(Diagnostic::new(span, "expression nesting limit exceeded"));
             }
             if kind == Kind::From
                 && matches!(

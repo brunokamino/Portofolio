@@ -1,0 +1,42 @@
+import sqlite3 as db
+
+# Borrow a connection. The caller owns transactions and closing.
+class SQLiteDAO:
+    def __init__(self, connection):
+        self.__db = connection
+
+    def execute(self, sql, params):
+        return db.execute(self.__db, sql, params)
+
+    def rows(self, sql, params):
+        return db.query(self.__db, sql, params)
+
+    def one(self, sql, params):
+        result = self.rows(sql, params)
+        if len(result) == 0:
+            return None
+        if len(result) > 1:
+            raise ValueError("expected at most one row")
+        return result[0]
+
+    def objects(self, sql, params, factory):
+        result = []
+        for row in self.rows(sql, params):
+            append(result, factory(row))
+        return result
+
+    def records(self, sql, params, columns):
+        names = {}
+        for name in columns:
+            if type_name(name) != "str" or name == "" or name in names:
+                raise ValueError("expected unique nonempty column names")
+            names[name] = True
+        result = []
+        for row in self.rows(sql, params):
+            if len(row) != len(columns):
+                raise ValueError("column count mismatch")
+            record = {}
+            for i in range(len(columns)):
+                record[columns[i]] = row[i]
+            append(result, record)
+        return result

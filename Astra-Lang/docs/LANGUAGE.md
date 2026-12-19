@@ -1,5 +1,7 @@
 # Astra language specification (draft)
 
+[Nested types, Decimal and native resource handles (PT-BR)](NATIVAS.md)
+
 [Contratos de coleções, genéricos, enum, match e limites do paralelismo](F21_F25.md)
 
 [Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
@@ -128,7 +130,7 @@ the resulting rows. The expected output is `REPORT [8, 5]` followed by `ok`.
 | Generators | A function containing `yield expression` runs on iteration by for or a comprehension. Break leaves it resumable. Completion and escaping exceptions exhaust it. No send, close or implicit finalization. |
 | Selection | `match` evaluates once. The first equal literal or final `case _:` runs. No structural destructuring or guards. |
 | Annotations | Single names in parameters, return types and initialized variables document intent. Use --types for checked contracts including the collection and generic forms in F21_F25.md. |
-| Exceptions | Explicit raises accept ValueError, TypeError, IndexError, KeyError, RuntimeError and ZeroDivisionError with an optional message string. Handlers run in order. A bare handler or Exception matches every payload and must come last. VM failures remain fatal. |
+| Exceptions | Explicit raises accept ValueError, TypeError, IndexError, KeyError, RuntimeError, ZeroDivisionError, OverflowError, DatabaseError, NetworkError and OSError with an optional message string. Handlers run in order. A bare handler or Exception matches every payload and must come last. Step budget exhaustion remains fatal. |
 | Updates | `+=`, `-=` and `*=` on names, attributes and indices evaluate the receiver and key once. |
 | Methods | Strings support strip, upper, lower, split, startswith, endswith, replace and join. Lists support append, pop without arguments and reverse. Dictionaries support get with an optional default, keys and values. Method arguments are positional. |
 

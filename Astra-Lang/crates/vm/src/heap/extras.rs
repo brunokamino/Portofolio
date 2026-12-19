@@ -226,6 +226,65 @@ impl Heap {
                 b,
                 budget,
             ),
+            (InspectClass, [v]) => {
+                let id = match v {
+                    Value::Instance(i) => self.instance_class(*i)?,
+                    Value::Class(i) => *i,
+                    _ => return Err(invalid()),
+                };
+                let c = &p.classes[id];
+                charge(
+                    budget,
+                    c.methods.len() + c.properties.len() + c.rules.order.len() + 1,
+                )?;
+                let methods = self.new_list(
+                    c.methods
+                        .iter()
+                        .filter(|(n, _)| !n.starts_with('$'))
+                        .map(|(n, _)| Str(n.clone()))
+                        .collect(),
+                );
+                let properties =
+                    self.new_list(c.properties.iter().map(|x| Str(x.name.clone())).collect());
+                let order = self.new_list(
+                    c.rules
+                        .order
+                        .iter()
+                        .map(|&i| Str(p.classes[i].name.clone()))
+                        .collect(),
+                );
+                let mut entries = vec![];
+                if let Value::Instance(receiver) = v {
+                    for (n, f) in &c.methods {
+                        if !n.starts_with('$') && !n.starts_with("__") {
+                            entries.push(Str(n.clone()));
+                            entries.push(c.bind(id, *receiver, *f));
+                        }
+                    }
+                }
+                let bindings = self.new_dict(entries)?;
+                let fields = self.new_list(c.rules.fields.iter().cloned().map(Str).collect());
+                self.new_dict(vec![
+                    Str("name".into()),
+                    Str(c.name.clone()),
+                    Str("methods".into()),
+                    methods,
+                    Str("properties".into()),
+                    properties,
+                    Str("bases".into()),
+                    order,
+                    Str("bindings".into()),
+                    bindings,
+                    Str("fields".into()),
+                    fields,
+                    Str("abstract".into()),
+                    Bool(c.rules.abstract_class),
+                    Str("final".into()),
+                    Bool(c.rules.sealed),
+                    Str("generic".into()),
+                    Bool(c.rules.generic),
+                ])
+            }
             (ClassOf, [Value::Instance(i)]) => Ok(Value::Class(self.instance_class(*i)?)),
             (ClassOf, [Value::Class(i)]) => Ok(Value::Class(*i)),
             (TypeName, [Value::Instance(i)]) => {
@@ -241,7 +300,10 @@ impl Heap {
                 };
                 loop {
                     charge(budget, 1)?;
-                    if class == *parent || p.classes[class].contracts.contains(parent) {
+                    if class == *parent
+                        || p.classes[class].rules.order.contains(parent)
+                        || p.classes[class].contracts.contains(parent)
+                    {
                         return Ok(Bool(true));
                     }
                     let Some(base) = p.classes[class].parent else {

@@ -137,6 +137,7 @@ impl<'a> Vm<'a> {
             guarded_writes: {
                 let mut names = std::collections::HashSet::new();
                 for c in &program.classes {
+                    names.extend(c.rules.finals.iter().map(String::as_str));
                     names.extend(c.properties.iter().map(|p| p.name.as_str()));
                     if c.interface {
                         names.extend(c.methods.iter().map(|(n, _)| n.as_str()));
@@ -169,13 +170,16 @@ impl<'a> Vm<'a> {
             module_states: vec![0; program.modules.len()],
         }
     }
+    pub fn with_services(mut self, net: bool, db: bool, max_file: Option<usize>) -> Self {
+        self.host.net = net;
+        self.host.db = db;
+        self.host.max_file = max_file;
+        self
+    }
     pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
-        self.host = automation::Host {
-            io,
-            gui,
-            args,
-            ..Default::default()
-        };
+        self.host.io = io;
+        self.host.gui = gui;
+        self.host.args = args;
         self
     }
     pub fn with_specialization(mut self, enabled: bool) -> Self {
@@ -206,11 +210,17 @@ impl<'a> Vm<'a> {
     #[cold]
     fn recover(&mut self, handlers: &mut Vec<Handler>, message: &str) -> bool {
         let name = match message {
+            "integer overflow (i64)" | "decimal overflow" | "non-finite floating-point result" => {
+                "OverflowError"
+            }
             "division by zero" => "ZeroDivisionError",
             "dictionary key not found" => "KeyError",
             "sequence index out of bounds" => "IndexError",
             _ => return false,
         };
+        self.catch_error(handlers, name, message)
+    }
+    fn catch_error(&mut self, handlers: &mut Vec<Handler>, name: &str, message: &str) -> bool {
         while let Some(h) = handlers.pop() {
             let code = self.frames[h.frame]
                 .function
@@ -278,6 +288,7 @@ impl<'a> Vm<'a> {
         receiver: usize,
         function: usize,
         arg: Option<Value>,
+        setter: bool,
     ) -> Result<(), &'static str> {
         if self.frames.len() > self.call_limit {
             return Err("VM call depth limit exceeded");
@@ -287,7 +298,11 @@ impl<'a> Vm<'a> {
         locals[0] = Some(Value::Instance(receiver));
         let exit = if let Some(value) = arg {
             locals[1] = Some(value);
-            FrameExit::Setter
+            if setter {
+                FrameExit::Setter
+            } else {
+                FrameExit::Normal
+            }
         } else {
             FrameExit::Normal
         };
@@ -300,6 +315,87 @@ impl<'a> Vm<'a> {
         });
         Ok(())
     }
+    fn next_method(&self, object: &Value, key: &str) -> Result<Value, String> {
+        let (owner, name) = key.split_once(':').ok_or("invalid super lookup")?;
+        let owner = owner.parse::<usize>().map_err(|_| "invalid super owner")?;
+        let class = match object {
+            Value::Instance(i) => self.heap.instance_class(*i)?,
+            Value::Class(i) => *i,
+            _ => return Err("invalid super receiver".into()),
+        };
+        let order = &self.program.classes[class].rules.order;
+        let start = if owner == class {
+            0
+        } else {
+            order
+                .iter()
+                .position(|i| *i == owner)
+                .ok_or("unrelated base")?
+                + 1
+        };
+        for &i in &order[start..] {
+            let base = &self.program.classes[i];
+            let Some((_, f)) = base.methods.iter().find(|(n, _)| n == name) else {
+                continue;
+            };
+            if base.rules.bases.iter().any(|&b| {
+                self.program.classes[b]
+                    .methods
+                    .iter()
+                    .any(|(_, id)| id == f)
+            }) {
+                continue;
+            }
+            if base.class_methods.contains(f) {
+                return Ok(Value::ClassMethod {
+                    class,
+                    function: *f,
+                });
+            }
+            if base.statics.contains(f) {
+                return Ok(Value::Function(*f));
+            }
+            if let Value::Instance(receiver) = object {
+                return Ok(base.bind(class, *receiver, *f));
+            }
+            return Err("super instance method needs an instance".into());
+        }
+        Err(format!("unknown super method '{name}'"))
+    }
+
+    fn operator(&mut self, op: Op, receiver: usize, rhs: &Value) -> Result<bool, String> {
+        let name = match op {
+            Op::Add => "__add__",
+            Op::Sub => "__sub__",
+            Op::Mul => "__mul__",
+            Op::Div => "__truediv__",
+            Op::FloorDiv => "__floordiv__",
+            Op::Mod => "__mod__",
+            Op::Pow => "__pow__",
+            Op::Eq => "__eq__",
+            Op::Ne => "__ne__",
+            Op::Lt => "__lt__",
+            Op::Le => "__le__",
+            Op::Gt => "__gt__",
+            Op::Ge => "__ge__",
+            _ => return Ok(false),
+        };
+        let class = &self.program.classes[self.heap.instance_class(receiver)?];
+        let Some(&(_, id)) = class.methods.iter().find(|(n, _)| n == name) else {
+            return Ok(false);
+        };
+        let f = &self.program.functions[id];
+        if f.arity != 2
+            || f.generator
+            || class.statics.contains(&id)
+            || class.class_methods.contains(&id)
+        {
+            return Err("operator requires a binary instance method".into());
+        }
+        self.accessor(receiver, id, Some(rhs.clone()), false)?;
+        Ok(true)
+    }
+
     fn collect_roots(&mut self) {
         let roots = self
             .stack
@@ -391,12 +487,46 @@ impl<'a> Vm<'a> {
                         .stack
                         .last()
                         .ok_or_else(|| fail("missing typed value"))?;
-                    if expected.ends_with(']')
-                        && (expected.starts_with("list[") || expected.starts_with("dict["))
-                    {
+                    if expected.ends_with(']') {
                         self.heap
                             .check_collection(v, expected, &mut self.remaining)
                             .map_err(|e| fail(&e))?;
+                        continue;
+                    }
+                    if let Some(suffix) = expected.strip_prefix("$ClassT") {
+                        let slot = match suffix {
+                            "" => 0,
+                            s => s
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|&i| i < 8)
+                                .ok_or_else(|| fail("invalid type slot"))?,
+                        };
+                        let key = usize::MAX - slot;
+                        let Some(Some(Value::Instance(receiver))) =
+                            self.frames[frame_index].locals.first()
+                        else {
+                            return Err(fail("missing generic receiver"));
+                        };
+                        let token = match v {
+                            Value::Instance(i) => {
+                                Value::Class(self.heap.instance_class(*i).map_err(|e| fail(&e))?)
+                            }
+                            _ => Value::Str(v.type_name().into()),
+                        };
+                        let (_, binding) = self
+                            .heap
+                            .instance_attr(*receiver, key)
+                            .map_err(|e| fail(&e))?;
+                        if let Some(t) = binding {
+                            if t != token {
+                                return Err(fail("class T mismatch"));
+                            }
+                        } else {
+                            self.heap
+                                .set_instance_attr(*receiver, key, token)
+                                .map_err(|e| fail(&e))?;
+                        }
                         continue;
                     }
                     if expected == "$T" {
@@ -439,6 +569,10 @@ impl<'a> Vm<'a> {
                         loop {
                             let c = &self.program.classes[id];
                             if c.name == *expected
+                                || c.rules
+                                    .order
+                                    .iter()
+                                    .any(|&i| self.program.classes[i].name == *expected)
                                 || c.contracts
                                     .iter()
                                     .any(|&i| self.program.classes[i].name == *expected)
@@ -805,6 +939,24 @@ impl<'a> Vm<'a> {
                                             }
                                         }
                                     }
+                                    if let Builtin::Native(fun) = builtin {
+                                        use astra_bytecode::NativeModule as M;
+                                        let kind = match fun.module() {
+                                            M::Sqlite3 if self.host.db => "DatabaseError",
+                                            M::Http if self.host.net => "NetworkError",
+                                            M::Io | M::Csv | M::Pathlib if self.host.io => {
+                                                "OSError"
+                                            }
+                                            M::Decimal | M::Base64 | M::Ipaddress => "ValueError",
+                                            _ => return Err(fail(&e)),
+                                        };
+                                        if !e.contains("VM step limit")
+                                            && !e.contains("requires --allow-")
+                                            && self.catch_error(&mut handlers, kind, &e)
+                                        {
+                                            continue;
+                                        }
+                                    }
                                     return Err(fail(&e));
                                 }
                             };
@@ -827,6 +979,9 @@ impl<'a> Vm<'a> {
                                 .ok_or_else(|| fail("invalid class index"))?;
                             if !meta.variants.is_empty() {
                                 return Err(fail("cannot instantiate enum"));
+                            }
+                            if meta.rules.abstract_class {
+                                return Err(fail("cannot instantiate abstract class"));
                             }
                             if meta.interface {
                                 return Err(fail("cannot instantiate an interface"));
@@ -1006,6 +1161,11 @@ impl<'a> Vm<'a> {
                         _ => return Err(fail("invalid attribute name")),
                     };
                     let object = pop(&mut self.stack, base, location)?;
+                    if let Some(key) = name.strip_prefix("$super:") {
+                        let method = self.next_method(&object, key).map_err(|e| fail(&e))?;
+                        self.stack.push(method);
+                        continue;
+                    }
                     let value = match object {
                         Value::Builtin(Builtin::Utility(astra_bytecode::Utility::Dict))
                             if name == "fromkeys" =>
@@ -1018,7 +1178,8 @@ impl<'a> Vm<'a> {
                                 .instance_attr(receiver, self.field_keys[index])
                                 .map_err(|e| fail(&e))?;
                             if let Some(prop) = self.program.classes[class].property(name) {
-                                self.accessor(receiver, prop.get, None).map_err(fail)?;
+                                self.accessor(receiver, prop.get, None, false)
+                                    .map_err(fail)?;
                                 continue;
                             }
                             if let Some(value) = field {
@@ -1105,6 +1266,9 @@ impl<'a> Vm<'a> {
                     if let Value::Instance(id) = object {
                         if self.guarded_writes.get(index) == Some(&true) {
                             let class = self.heap.instance_class(id).map_err(|e| fail(&e))?;
+                            if self.program.classes[class].rules.finals.contains(name) {
+                                return Err(fail("cannot shadow final method"));
+                            }
                             if self.program.classes[class].contracts.iter().any(|&i| {
                                 self.program.classes[i]
                                     .methods
@@ -1119,7 +1283,7 @@ impl<'a> Vm<'a> {
                                 let setter = prop
                                     .set
                                     .ok_or_else(|| fail(&format!("read-only property '{name}'")))?;
-                                self.accessor(id, setter, Some(value)).map_err(fail)?;
+                                self.accessor(id, setter, Some(value), true).map_err(fail)?;
                                 continue;
                             }
                         }
@@ -1270,6 +1434,14 @@ impl<'a> Vm<'a> {
                 Op::Eq | Op::Ne => {
                     let right = pop(&mut self.stack, base, location)?;
                     let left = pop(&mut self.stack, base, location)?;
+                    if let Value::Instance(id) = left {
+                        if self
+                            .operator(instruction.op, id, &right)
+                            .map_err(|e| fail(&e))?
+                        {
+                            continue;
+                        }
+                    }
                     let equal = self.heap.equals(left, right).map_err(|e| fail(&e))?;
                     self.stack.push(Value::Bool(if instruction.op == Op::Eq {
                         equal
@@ -1336,8 +1508,11 @@ impl<'a> Vm<'a> {
                 }
                 Op::Neg | Op::Pos => {
                     let value = pop(&mut self.stack, base, location)?;
-                    self.stack
-                        .push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
+                    match operations::unary(instruction.op, value) {
+                        Ok(value) => self.stack.push(value),
+                        Err(e) if self.recover(&mut handlers, &e) => {}
+                        Err(e) => return Err(fail(&e)),
+                    }
                 }
                 _ => {
                     // For hot integer arithmetic, resolve checked operations on
@@ -1354,8 +1529,7 @@ impl<'a> Vm<'a> {
                                 Op::Mul => Some(a.checked_mul(*b)),
                                 _ => None,
                             };
-                            if let Some(result) = result {
-                                let value = result.ok_or_else(|| fail("integer overflow (i64)"))?;
+                            if let Some(Some(value)) = result {
                                 self.stack.pop();
                                 self.stack[len - 2] = Value::Int(value);
                                 continue;
@@ -1364,6 +1538,14 @@ impl<'a> Vm<'a> {
                     }
                     let right = pop(&mut self.stack, base, location)?;
                     let left = pop(&mut self.stack, base, location)?;
+                    if let Value::Instance(id) = left {
+                        if self
+                            .operator(instruction.op, id, &right)
+                            .map_err(|e| fail(&e))?
+                        {
+                            continue;
+                        }
+                    }
                     match operations::binary(instruction.op, left, right) {
                         Ok(value) => self.stack.push(value),
                         Err(e) if self.recover(&mut handlers, &e) => {}

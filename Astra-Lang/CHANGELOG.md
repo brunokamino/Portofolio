@@ -2,6 +2,47 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Integração F32/F35 · 19/12/2026
+
+- super cooperativo, genéricos de classe com até oito parâmetros, métodos de
+  aridades diferentes, reflexão de instâncias e registro na criação de classe.
+- Filtros Column, relações explícitas e migração sequencial SQLite. Ferramenta
+  Python opcional para SELECT via ODBC. Consulte [limites e uso](docs/OBJETOS32.md).
+- A emissão passa para ASTC 9. A VM aceita versões 1 a 9. Recompile código com super e genéricos para obter as novas regras.
+
+### F32 · Objetos e persistência · 19/12/2026
+
+- [Classes e dados](docs/OBJETOS32.md). Herança múltipla, contratos abstratos,
+  membros protegidos e finais, classes de dados, genéricos, sobrecarga e reflexão.
+- A CLI passa a priorizar os módulos embutidos astra.orm e astra.data.
+  O compilador gera ASTC 8, exigindo atualização da VM. Leitura legada preservada.
+
+### F32/F35/F36 · 19/12/2026
+
+- Classes e interfaces importadas diretamente podem ser usadas como bases
+  e contratos. A ordem de compilação dos módulos passa a considerar dependências.
+- A CLI reserva `astra.mvc`, `astra.objects` e `astra.dao` para as novas bibliotecas embutidas.
+  Renomeie módulos locais homônimos. [Guia e limites](docs/MVC_DAO.md).
+
+### F30 · 19/12/2026 · 16h50 de Brasília
+
+- Adicionadas `pathlib.mkdir`, `pathlib.makedirs` e `pathlib.listdir` com
+  `--allow-io`, limites de listagem e ordenação determinística. Sem dependências
+  novas. Arquivos ASTC que usam essas funções exigem a VM atualizada.
+
+### F30 · 19/12/2026 · 16h44 de Brasília
+
+- Adicionadas quatro APIs nativas para leitura e escrita binárias por blocos: `io.open_binary`, `io.read_bytes`, `io.write_bytes` e `io.append_bytes`. O fechamento reutiliza `io.close`.
+- Limites por bloco, contabilização de passos, verificação de permissões e testes de regressão incluídos. Sem novos crates; a validação de compilação/CI continua pendente.
+- [Contrato](docs/NATIVAS.md#arquivos-binários-f30) · [Registro](validation/f30-binary/REVISAO.md).
+
+### F29–F32, F35, F40 e F45 · 19/12/2026 · 15h36 de Brasília
+
+- Incluídos 10 módulos e 43 funções. A VM oferece SQLite, HTTP, decimais, calendário, IP, UUID, Base64, hashes, HMAC e tokens. Veja [APIs e limites](docs/NATIVAS.md).
+- Corrigida a leitura de CSV com 90 mil linhas. Novos leitores em lotes e limite configurável para texto e CSV em memória.
+- Tipos aninhados, Optional, Union e tratamento de erros. Agora o build requer compilador C para SQLite e ring. Novos nomes de módulos podem conflitar com módulos locais.
+- [Registro de testes e pendências](validation/f29-f35/REVISAO.md).
+
 ### F21–F25 · 19/12/2026 · Brasília
 
 - F21 reduz alocações em min e max. A revisão inclui escrita de inteiros em dicionários e leitura de atributos locais.

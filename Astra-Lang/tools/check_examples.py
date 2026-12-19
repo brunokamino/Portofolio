@@ -23,14 +23,19 @@ def verify_examples(folder):
     for path in samples:
         shutil.copyfile(path, folder / path.name)
     for path in samples:
-        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27"} else []
+        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27", "pagamentos32", "contas32"} else []
         invoke(folder, "check", path.name, *flags)
         invoke(folder, "build", path.name, *flags)
         if path.name == "button.astra":
             continue
-        result = invoke(folder, "run", path.name, *flags)
+        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32"} else []
+        result = invoke(folder, "run", path.name, *flags, *permissions)
+        if path.stem == "pagamentos32" and result != "ADM 20000 2\nBPG 8000 1\n2\nADM 5000\n":
+            raise ValueError(f"unexpected MVC result: {result!r}")
+        if path.stem == "contas32" and not result.startswith("ADM\n"):
+            raise ValueError(f"unexpected ORM result: {result!r}")
         for args in [[path.with_suffix(".astc").name], [path.name, *flags, "--no-specialize"]]:
-            if invoke(folder, "run", *args) != result:
+            if invoke(folder, "run", *args, *permissions) != result:
                 raise ValueError(f"output differs for {path.name}, {args}")
     print(f"{len(samples)} examples checked and built, {len(samples)-1} compared across 3 modes")
 
@@ -59,8 +64,66 @@ def verify_manual(folder):
     print(f"{len(blocks)} guide snippets checked, {runs} outputs verified")
 
 
+def verify_native_docs(folder):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path != "/vendas" or body != b'{"id":1}':
+                self.send_error(400)
+                return
+            self.send_response(201)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+    guide = (root / "docs/NATIVAS.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^`{3}astra\n(.*?)^`{3}", guide, re.M | re.S)
+
+    def example(marker):
+        matches = [code for code in blocks if marker in code]
+        if len(matches) != 1:
+            raise ValueError(f"expected one native example for {marker}, got {len(matches)}")
+        return matches[0]
+
+    def verify(source, flag, expected):
+        (folder / "native.astra").write_text(source, encoding="utf-8")
+        actual = invoke(folder, "run", "native.astra", "--types", flag)
+        if actual != expected:
+            raise ValueError(f"{flag} expected {expected!r}, got {actual!r}")
+
+    csv = example("csv.open(")
+    binary = example("io.open_binary(")
+    db = example("db.connect(")
+    http = example("http.post_json(")
+    payload = bytes(range(256)) * 257 + b"end"
+    (folder / "origem.bin").write_bytes(payload)
+    verify(binary, "--allow-io", "")
+    if (folder / "destino.bin").read_bytes() != payload:
+        raise ValueError("binary copy differs from source")
+    verify(example("pathlib.listdir("), "--allow-io", "[]\n")
+    if not (folder / "relatorios" / "dezembro").is_dir():
+        raise ValueError("missing directory from pathlib example")
+    verify(csv, "--allow-io", "2 2 True\n")
+    verify(db, "--allow-db", '[["19.90"]]\n')
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            verify(http.replace(":8080/", f":{server.server_port}/"), "--allow-net", "201 ok\n")
+        finally:
+            server.shutdown()
+            thread.join()
+    if len(blocks) != 5:
+        raise ValueError("unexpected native guide example without verification")
+    print(f"{len(blocks)} native guide examples verified locally")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         verify_examples(Path(work))
     with tempfile.TemporaryDirectory() as work:
         verify_manual(Path(work))
+    with tempfile.TemporaryDirectory() as work:
+        verify_native_docs(Path(work))
