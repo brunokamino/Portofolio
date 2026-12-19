@@ -193,7 +193,10 @@ class Filha(Meio):
 #[test]
 fn final_method_guards() {
     let src = "class A:\n    @final\n    def f(self):\n        return 1\n";
-    for tail in ["class B(A):\n    def f(self):\n        pass", "a=A()\na.f=3"] {
+    for tail in [
+        "class B(A):\n    def f(self):\n        pass",
+        "a=A()\na.f=3",
+    ] {
         let error = run(&format!("{src}{tail}"), false).unwrap_err();
         assert!(error.contains("final"));
     }
