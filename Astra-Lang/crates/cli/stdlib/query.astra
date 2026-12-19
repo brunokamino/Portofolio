@@ -1,0 +1,130 @@
+from astra.orm import identifier
+from astra.dao import SQLiteDAO
+
+def ref(name):
+    parts = name.split(".")
+    if len(parts) == 2:
+        return identifier(parts[0]) + "." + identifier(parts[1])
+    return identifier(name)
+
+def aggregate(func, field):
+    if func not in ["SUM", "COUNT", "AVG", "MIN", "MAX", "COUNT_DISTINCT"]:
+        raise ValueError("unknown aggregate")
+    if func == "COUNT_DISTINCT":
+        return "COUNT(DISTINCT " + ref(field) + ")"
+    if func == "COUNT" and field == "*":
+        return "COUNT(*)"
+    return func + "(" + ref(field) + ")"
+
+class Query:
+    def __init__(self, table):
+        self.source = identifier(table)
+        self.columns = []
+        self.names = []
+        self.links = []
+        self.filters = []
+        self.groups = []
+        self.post = []
+        self.orders = []
+        self.params = []
+        self.post_params = []
+        self.common = []
+        self.prefix_params = []
+
+    def __add_column(self, expr, alias):
+        if alias in self.names:
+            raise ValueError("duplicate output name")
+        append(self.columns, expr + " AS " + identifier(alias))
+        append(self.names, alias)
+        return self
+
+    def field(self, name, alias):
+        return self.__add_column(ref(name), alias)
+
+    def metric(self, func, name, alias):
+        return self.__add_column(aggregate(func, name), alias)
+
+    def row_number(self, partition, order, alias):
+        expr = "ROW_NUMBER() OVER (PARTITION BY " + ref(partition) + " ORDER BY " + ref(order) + ")"
+        return self.__add_column(expr, alias)
+
+    def join(self, table, left, right, kind="INNER"):
+        if kind not in ["INNER", "LEFT", "FULL"]:
+            raise ValueError("invalid join")
+        append(self.links, kind + " JOIN " + identifier(table) + " ON " + ref(left) + " = " + ref(right))
+        return self
+
+    def cte(self, alias, other):
+        plan = other.plan()
+        append(self.common, identifier(alias) + " AS (" + plan[0] + ")")
+        for v in plan[1]:
+            append(self.prefix_params, v)
+        return self
+
+    def where(self, name, op, value):
+        if op not in ["=", "!=", "<", "<=", ">", ">="]:
+            raise ValueError("invalid filter")
+        if value == None:
+            if op == "=":
+                append(self.filters, ref(name) + " IS NULL")
+            elif op == "!=":
+                append(self.filters, ref(name) + " IS NOT NULL")
+            else:
+                raise ValueError("invalid null comparison")
+        else:
+            append(self.filters, ref(name) + " " + op + " ?")
+            append(self.params, value)
+        return self
+
+    def group_by(self, name):
+        append(self.groups, ref(name))
+        return self
+
+    def having(self, func, name, op, value):
+        if op not in ["=", "!=", "<", "<=", ">", ">="]:
+            raise ValueError("invalid comparison")
+        append(self.post, aggregate(func, name) + " " + op + " ?")
+        append(self.post_params, value)
+        return self
+
+    def order_by(self, name, direction="ASC"):
+        if direction not in ["ASC", "DESC"]:
+            raise ValueError("invalid direction")
+        append(self.orders, ref(name) + " " + direction)
+        return self
+
+    def plan(self):
+        if len(self.names) == 0:
+            raise ValueError("select fields first")
+        sql = ""
+        if len(self.common) > 0:
+            sql = "WITH " + ", ".join(self.common) + " "
+        sql = sql + "SELECT " + ", ".join(self.columns) + " FROM " + self.source
+        if len(self.links) > 0:
+            sql = sql + " " + " ".join(self.links)
+        if len(self.filters) > 0:
+            sql = sql + " WHERE " + " AND ".join(self.filters)
+        if len(self.groups) > 0:
+            sql = sql + " GROUP BY " + ", ".join(self.groups)
+        if len(self.post) > 0:
+            sql = sql + " HAVING " + " AND ".join(self.post)
+        if len(self.orders) > 0:
+            sql = sql + " ORDER BY " + ", ".join(self.orders)
+        values = []
+        for part in [self.prefix_params, self.params, self.post_params]:
+            for v in part:
+                append(values, v)
+        return [sql, values]
+
+    def fetch(self, connection, limit=1000, offset=0):
+        if type_name(limit) != "int" or limit < 1 or limit > 10000:
+            raise ValueError("invalid batch size")
+        if type_name(offset) != "int" or offset < 0:
+            raise ValueError("invalid offset")
+        if offset > 0 and len(self.orders) == 0:
+            raise ValueError("pagination requires order_by")
+        plan = self.plan()
+        append(plan[1], limit)
+        append(plan[1], offset)
+        dao = SQLiteDAO(connection)
+        return dao.records(plan[0] + " LIMIT ? OFFSET ?", plan[1], self.names)

@@ -1,0 +1,19 @@
+def linear_fit(x, y):
+    n = len(x)
+    if n < 2 or n != len(y):
+        raise ValueError("expected paired data")
+    mx = sum(x) / n
+    my = sum(y) / n
+    cov = 0.0
+    variance = 0.0
+    for i in range(n):
+        dx = x[i] - mx
+        cov = cov + dx * (y[i] - my)
+        variance = variance + dx * dx
+    if variance == 0:
+        raise ValueError("constant predictor")
+    slope = cov / variance
+    return [slope, my - slope * mx]
+
+def predict(model, x):
+    return model[0] * x + model[1]

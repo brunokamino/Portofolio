@@ -170,6 +170,10 @@ impl<'a> Vm<'a> {
             module_states: vec![0; program.modules.len()],
         }
     }
+    pub fn with_python(mut self, python: Option<String>) -> Self {
+        self.host.python = python;
+        self
+    }
     pub fn with_services(mut self, net: bool, db: bool, max_file: Option<usize>) -> Self {
         self.host.net = net;
         self.host.db = db;

@@ -1,0 +1,5 @@
+import os
+import json
+
+def draft(recipient, subject, body):
+    return json.loads(os.bridge(json.dumps(["draft", [recipient, subject, body]])))

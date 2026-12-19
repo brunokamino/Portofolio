@@ -1,0 +1,8 @@
+import io
+import json
+
+def read(path):
+    return json.loads(io.read_text(path))
+
+def write(path, data):
+    return io.write_text(path, json.dumps(data))

@@ -48,6 +48,7 @@ pub fn handles(f: F) -> bool {
                 | PathlibExists
                 | IoReadText
                 | IoWriteText
+                | OsBridge
                 | OsGetcwd
                 | OsPlatform
                 | CsvLoads
@@ -71,6 +72,7 @@ use std::{
 const CAP: usize = 1024 * 1024;
 #[derive(Default)]
 pub struct Host {
+    pub(super) python: Option<String>,
     pub(super) net: bool,
     pub(super) db: bool,
     pub(super) max_file: Option<usize>,
@@ -116,6 +118,25 @@ impl Host {
                 check(s.len(), if path { CAP } else { limit })?;
                 charge(left, s.len())?;
             }
+        }
+        if let (OsBridge, [Str(request)]) = (f, args) {
+            let bin = self.python.as_ref().ok_or("requires --python PATH")?;
+            let mut child = std::process::Command::new(bin)
+                .args(["-I", "-X", "utf8", "-c", include_str!("bridge.py")])
+                .args([self.io, self.db, self.gui, self.net].map(|v| v.to_string()))
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .map_err(err)?;
+            let sent = child.stdin.take().unwrap().write_all(request.as_bytes());
+            let out = child.wait_with_output().map_err(err)?;
+            sent.map_err(err)?;
+            if !out.status.success() {
+                return Err("Python bridge failed".into());
+            }
+            check(out.stdout.len(), CAP)?;
+            charge(left, out.stdout.len())?;
+            return Ok(Str(String::from_utf8(out.stdout).map_err(err)?));
         }
         if extended(f) {
             return self.service(f, args, heap, left);

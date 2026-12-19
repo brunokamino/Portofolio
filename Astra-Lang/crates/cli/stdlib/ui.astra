@@ -1,0 +1,5 @@
+import os
+import json
+
+def window(title, controls):
+    return json.loads(os.bridge(json.dumps(["window", [title, controls]])))

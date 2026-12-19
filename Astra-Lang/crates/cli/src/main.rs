@@ -1,6 +1,7 @@
 mod developer;
 mod lsp;
 mod packages;
+mod project;
 use astra_compiler::compile_with_modules;
 use astra_syntax::{parse, Stmt, StmtKind};
 use astra_vm::Vm;
@@ -10,7 +11,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new DIR | test | add vendor/NAME.astra | update\n  astra build [FILE.astra] --release [--exe]\n  astra run FILE.astra --python ABSOLUTE_PATH [--allow-io] [--allow-db] [--gui]\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -31,8 +32,21 @@ fn report(path: &str, source: &str, d: astra_syntax::Diagnostic) -> String {
     format!("{path}:{d}\n  {excerpt}\n  {}^", " ".repeat(col - start))
 }
 fn launch() -> Result<(), String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let embedded = project::embedded().map_err(|e| e.to_string())?;
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if embedded.is_some() {
+        args.insert(0, "embedded.astc".into());
+        args.insert(0, "run".into());
+    } else if args.first().map(String::as_str) == Some("build")
+        && args.get(1).map_or(true, |s| s.starts_with("--"))
+    {
+        args.insert(1, "main.astra".into());
+    }
     match args.as_slice() {
+        [cmd, dir] if cmd == "new" => return project::new(dir).map_err(|e| e.to_string()),
+        [cmd] if cmd == "test" => return project::test(),
+        [cmd] if cmd == "update" => return packages::update(),
+        [cmd, path] if cmd == "add" => return packages::install(path),
         [cmd] if cmd == "repl" => return developer::repl(),
         [cmd] if cmd == "lsp" => return lsp::serve().map_err(|e| e.to_string()),
         [cmd] if cmd == "install" => return packages::restore(),
@@ -63,6 +77,8 @@ fn launch() -> Result<(), String> {
     let command = &args[0];
     let path = &args[1];
     let mut typed = false;
+    let mut bundle = false;
+    let mut python = None;
     let mut budget = None;
     let mut heap_limit = None;
     let mut array_limit = None;
@@ -78,6 +94,12 @@ fn launch() -> Result<(), String> {
             if path.ends_with(".astc") {
                 return Err("--types requires .astra source".into());
             }
+            typed = true;
+            i += 1;
+            continue;
+        }
+        if command == "build" && matches!(args[i].as_str(), "--exe" | "--release") {
+            bundle |= args[i] == "--exe";
             typed = true;
             i += 1;
             continue;
@@ -114,6 +136,14 @@ fn launch() -> Result<(), String> {
                 );
             }
             "--allow-db" => db = true,
+            "--python" if python.is_none() => {
+                i += 1;
+                let bin = args.get(i).ok_or("expected interpreter path")?;
+                if !Path::new(bin).is_absolute() {
+                    return Err("expected absolute interpreter path".into());
+                }
+                python = Some(bin.clone());
+            }
             "--allow-net" => net = true,
             "--max-file-bytes" if max_file.is_none() => {
                 i += 1;
@@ -136,7 +166,9 @@ fn launch() -> Result<(), String> {
         }
         i += 1;
     }
-    let program = if path.ends_with(".astc") {
+    let program = if let Some(bytes) = embedded {
+        astra_bytecode::decode(&bytes)?
+    } else if path.ends_with(".astc") {
         use std::io::Read;
         if command == "build" {
             return Err("expected .astra source".into());
@@ -168,6 +200,10 @@ fn launch() -> Result<(), String> {
             if !path.ends_with(".astra") {
                 return Err("build requires .astra source".into());
             }
+            if bundle {
+                return project::bundle(Path::new(path), &astra_bytecode::encode(&program)?)
+                    .map_err(|e| e.to_string());
+            }
             let target = Path::new(path).with_extension("astc");
             fs::write(&target, astra_bytecode::encode(&program)?).map_err(|e| e.to_string())?;
             println!("{}", target.display());
@@ -177,6 +213,7 @@ fn launch() -> Result<(), String> {
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
             let mut vm = Vm::new(&program)
+                .with_python(python)
                 .with_specialization(specialize)
                 .with_host(allow_io, gui, argv)
                 .with_services(net, db, max_file);
@@ -271,6 +308,8 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
             include_str!("../stdlib/data.astra").to_owned()
         } else if name == "astra.objects" {
             include_str!("../stdlib/objects.astra").to_owned()
+        } else if let Some(source) = project::library(&name) {
+            source.to_owned()
         } else if path.exists() {
             fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
         } else {
