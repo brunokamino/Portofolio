@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 em desenvolvimento
+
+- **F17** — reutilização de buffers de linha, transferência de texto dos tokens e compartilhamento de constantes e nomes.
+- **F18** — `--types` em check, run e build para arquivos fonte. Inferência local e verificação dinâmica de anotações. ASTC 5 lê imagens 1–4.
+- **F19** — `interface`, `implements`, `@property`, `@nome.setter` e membros privados com dois sublinhados iniciais. Uma atribuição externa a um campo privado ou a um método de interface agora falha.
+- [Compatibilidade e validação](docs/F17_F19.md).
+
 ## 0.11.0 em desenvolvimento
 
 - **F16** — instaladores Language e Runtime com `--upgrade`, `--rollback` e verificação em blocos. A versão do pacote é lida do Cargo.toml.

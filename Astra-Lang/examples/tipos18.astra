@@ -1,0 +1,6 @@
+def aplicar_taxa(valor: int, taxa: int = 2) -> int:
+    return valor + taxa
+
+entrada = 150
+total: int = aplicar_taxa(entrada)
+print(total)

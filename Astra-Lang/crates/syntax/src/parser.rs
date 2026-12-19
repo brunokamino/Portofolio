@@ -33,7 +33,31 @@ impl Parser {
         discriminant(&self.current().kind) == discriminant(kind)
     }
     fn advance(&mut self) -> Token {
-        let token = self.current().clone();
+        // Transfer owned text once. Keep punctuation available for lookbehind.
+        let token = match &mut self.tokens[self.pos] {
+            Token {
+                kind: Kind::Name(s),
+                span,
+            } => Token {
+                kind: Kind::Name(std::mem::take(s)),
+                span: *span,
+            },
+            Token {
+                kind: Kind::Str(s),
+                span,
+            } => Token {
+                kind: Kind::Str(std::mem::take(s)),
+                span: *span,
+            },
+            Token {
+                kind: Kind::FString(s),
+                span,
+            } => Token {
+                kind: Kind::FString(std::mem::take(s)),
+                span: *span,
+            },
+            t => t.clone(),
+        };
         if !self.at(&Kind::Eof) {
             self.pos += 1;
         }
@@ -100,11 +124,12 @@ impl Parser {
             _ => unreachable!("expect checked the identifier token"),
         }
     }
-    fn annotation(&mut self) -> Result<(), Diagnostic> {
-        if !self.accept(&Kind::None) {
-            self.identifier("type name")?;
+    fn annotation(&mut self) -> Result<String, Diagnostic> {
+        if self.accept(&Kind::None) {
+            Ok("None".into())
+        } else {
+            self.identifier("type name")
         }
-        Ok(())
     }
     // Expand a declaration group in place so locals and exports use normal assignment rules.
     fn append_statement(&mut self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
@@ -130,9 +155,12 @@ impl Parser {
             if !seen.insert(name.clone()) {
                 return Err(Diagnostic::new(span, "duplicate name in vars block"));
             }
-            if self.accept(&Kind::Colon) {
-                self.annotation()?;
-            }
+            let hint = if self.accept(&Kind::Colon) {
+                Some(self.annotation()?)
+            } else {
+                None
+            };
+            let initialized = self.at(&Kind::Equal);
             let value = if self.accept(&Kind::Equal) {
                 self.expression(0)?
             } else {
@@ -144,7 +172,11 @@ impl Parser {
             self.expect(&Kind::Newline, "end of declaration")?;
             body.push(Stmt {
                 span,
-                kind: StmtKind::Assign(name, value),
+                kind: if let Some(t) = hint {
+                    StmtKind::Typed(name, t, initialized.then_some(value))
+                } else {
+                    StmtKind::Assign(name, value)
+                },
             });
         }
         self.expect(&Kind::Dedent, "end of vars block")?;
@@ -156,7 +188,12 @@ impl Parser {
         }
         let mut decorators = Vec::new();
         while self.accept(&Kind::At) {
-            decorators.push(self.identifier("decorator")?);
+            let mut d = self.identifier("decorator")?;
+            if self.accept(&Kind::Dot) {
+                self.require_word("setter")?;
+                d.push_str(".setter");
+            }
+            decorators.push(d);
             self.expect(&Kind::Newline, "end of decorator")?;
         }
         if !decorators.is_empty() && !self.at(&Kind::Def) {
@@ -208,7 +245,14 @@ impl Parser {
                 span,
                 kind: StmtKind::Match(subject, cases),
             });
-        } else if self.accept(&Kind::Class) {
+        } else if self.at(&Kind::Class)
+            || (matches!(&self.current().kind,Kind::Name(n) if n=="interface")
+                && matches!(
+                    self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                    Some(Kind::Name(_))
+                ))
+        {
+            let interface = matches!(self.advance().kind, Kind::Name(_));
             let name = self.identifier("class name")?;
             let parent = if self.accept(&Kind::LParen) {
                 let n = self.identifier("base class")?;
@@ -217,10 +261,26 @@ impl Parser {
             } else {
                 None
             };
+            let mut implements = Vec::new();
+            if matches!(&self.current().kind,Kind::Name(n) if n=="implements") {
+                self.advance();
+                loop {
+                    implements.push(self.identifier("interface name")?);
+                    if !self.accept(&Kind::Comma) {
+                        break;
+                    }
+                }
+            }
             let body = self.suite()?;
             return Ok(Stmt {
                 span,
-                kind: StmtKind::Class { name, parent, body },
+                kind: StmtKind::Class {
+                    interface,
+                    implements,
+                    name,
+                    parent,
+                    body,
+                },
             });
         } else if self.accept(&Kind::With) {
             let manager = self.expression(0)?;
@@ -265,12 +325,15 @@ impl Parser {
             self.expect(&Kind::LParen, "'('")?;
             let mut params = Vec::new();
             let mut defaults = Vec::new();
+            let mut hints = crate::Signature::default();
             if !self.at(&Kind::RParen) {
                 loop {
                     params.push(self.identifier("parameter name")?);
-                    if self.accept(&Kind::Colon) {
-                        self.annotation()?;
-                    }
+                    hints.params.push(if self.accept(&Kind::Colon) {
+                        Some(self.annotation()?)
+                    } else {
+                        None
+                    });
                     if self.accept(&Kind::Equal) {
                         let expr = self.expression(0)?;
                         defaults.push(match expr.kind {
@@ -304,13 +367,14 @@ impl Parser {
             }
             self.expect(&Kind::RParen, "')'")?;
             if self.accept(&Kind::Arrow) {
-                self.annotation()?;
+                hints.result = Some(self.annotation()?);
             }
             let body = self.suite()?;
             return Ok(Stmt {
                 span,
                 kind: StmtKind::Def {
                     decorators,
+                    hints,
                     name,
                     params,
                     defaults,
@@ -449,11 +513,12 @@ impl Parser {
             StmtKind::Pass
         } else {
             let target = self.expression(0)?;
+            let mut hint = None;
             if self.accept(&Kind::Colon) {
                 if !matches!(target.kind, ExprKind::Name(_)) {
                     return Err(Diagnostic::new(span, "annotation requires a name"));
                 }
-                self.annotation()?;
+                hint = Some(self.annotation()?);
                 if !self.at(&Kind::Equal) {
                     return Err(Diagnostic::new(span, "annotation requires a value"));
                 }
@@ -476,7 +541,13 @@ impl Parser {
             } else if self.accept(&Kind::Equal) {
                 let value = self.expression(0)?;
                 match target.kind {
-                    ExprKind::Name(name) => StmtKind::Assign(name, value),
+                    ExprKind::Name(name) => {
+                        if let Some(t) = hint {
+                            StmtKind::Typed(name, t, Some(value))
+                        } else {
+                            StmtKind::Assign(name, value)
+                        }
+                    }
                     ExprKind::Index(collection, index) => StmtKind::SetIndex {
                         collection: *collection,
                         index: *index,

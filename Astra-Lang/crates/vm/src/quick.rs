@@ -253,6 +253,9 @@ impl Cache {
                         break;
                     };
                     let id = *id;
+                    if vm.guarded_writes.get(k) == Some(&true) {
+                        break;
+                    }
                     stack.pop();
                     vm.heap
                         .set_instance_attr(id, vm.field_keys[k], stack.pop().unwrap())

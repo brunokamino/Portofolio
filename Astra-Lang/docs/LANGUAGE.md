@@ -1,5 +1,7 @@
 # Astra language specification (draft)
 
+[Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
+
 [Astra 0.10 · F15 — fábricas herdadas, memória, testes e desempenho](F15.md)
 
 [Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)

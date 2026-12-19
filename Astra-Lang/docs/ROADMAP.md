@@ -117,3 +117,10 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 - Implemented explicit upgrade, rollback and streamed verification for both installer editions. [Installation guide](INSTALACAO.md).
 - Revisited F14 query allocations and F15 class method dispatch in isolated workers. [Benchmarks and validation](F16.md).
 - Open work includes native Windows and macOS installation tests, signing and macOS notarization.
+
+## Astra 0.12 · F17–F19
+
+- F17 — reduce lexer and parser allocation, reuse compiler strings, measure end-to-end checks and ASTC size.
+- F18 — opt-in local inference and runtime contracts in source builds.
+- F19 — nominal interfaces, inherited accessors, lexical private fields and methods.
+- [Examples, compatibility and review](F17_F19.md). Native Windows and macOS installer runs and signing from F16 are still pending.
