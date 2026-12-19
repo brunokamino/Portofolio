@@ -265,6 +265,8 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
             include_str!("../stdlib/mvc.astra").to_owned()
         } else if name == "astra.dao" {
             include_str!("../stdlib/dao.astra").to_owned()
+        } else if name == "astra.objects" {
+            include_str!("../stdlib/objects.astra").to_owned()
         } else if path.exists() {
             fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
         } else {

@@ -6,7 +6,7 @@
 
 - Classes e interfaces importadas diretamente podem ser usadas como bases
   e contratos. A ordem de compilação dos módulos passa a considerar dependências.
-- A CLI reserva `astra.mvc` e `astra.dao` para as novas bibliotecas embutidas.
+- A CLI reserva `astra.mvc`, `astra.objects` e `astra.dao` para as novas bibliotecas embutidas.
   Renomeie módulos locais homônimos. [Guia e limites](docs/MVC_DAO.md).
 
 ### F30 · 19/12/2026 · 16h50 de Brasília

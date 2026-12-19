@@ -13,6 +13,7 @@ class Child(Parent):
     let sources = [
         ("astra.mvc", include_str!("../stdlib/mvc.astra")),
         ("astra.dao", include_str!("../stdlib/dao.astra")),
+        ("astra.objects", include_str!("../stdlib/objects.astra")),
         ("zbase", base),
         ("achild", child),
     ];
@@ -124,4 +125,30 @@ print(Relatorio().render(resumo))"#;
     let reference = src.replace("print(controle.handle(100))", sql);
     assert_ne!(reference, src);
     assert_eq!(run(&reference, true).unwrap(), run(src, true).unwrap());
+}
+
+#[test]
+fn records_json_and_query() {
+    let src = r#"import astra.objects as objects
+from astra.objects import Record
+class Item implements Record:
+    def __init__(self, data):
+        self.dados = data
+        self.__hidden = 10
+    def to_record(self):
+        return self.dados
+a = Item({"valor": 50, "grupo": "ADM"})
+b = objects.clone_record(a)
+b.dados["valor"] = 30
+rows = objects.records([a, b])
+resumo =
+    from rows
+    group by grupo
+    select grupo, sum(valor) as total
+print(len(objects.as_dict(b)), resumo[0]["total"])
+try:
+    objects.loads("[]", Item)
+except ValueError:
+    print("invalid")"#;
+    assert_eq!(run(src, false).unwrap(), "2 80\ninvalid\n");
 }

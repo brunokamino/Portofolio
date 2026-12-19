@@ -25,7 +25,7 @@ para importações diretas no topo do módulo. A inicialização continua sob de
 Use uma classe-base, quantas interfaces forem necessárias e dependências sem
 ciclos entre as bases. Evite reatribuir os nomes de tipos importados. Não há
 resolução de bases por expressão, reexportação indireta ou herança múltipla.
-A CLI incorpora os fontes de `astra.mvc` e `astra.dao` e prioriza esses nomes
+A CLI incorpora os fontes de `astra.mvc`, `astra.objects` e `astra.dao` e prioriza esses nomes
 sobre arquivos locais. Clientes Rust que chamam compile_mode diretamente devem
 fornecer os módulos no mapa de fontes. O ASTC já contém os módulos usados.
 
@@ -61,6 +61,35 @@ Passe uma lista vazia quando a instrução não tiver parâmetros. Use marcadore
 de records são chaves de saída, nunca fragmentos de SQL. Precisam ser strings
 não vazias e únicas. A largura só pode ser verificada quando há linhas.
 NULL vira None. Uma linha [None] é diferente da ausência de linha.
+
+## Objetos como registros de consulta
+
+Implemente `Record` de `astra.objects` com um método `to_record(self)`
+que escolha os campos exportados. Nenhum campo é inspecionado implicitamente.
+`as_dict(obj)` devolve o dicionário fornecido pelo método, sem copiá-lo.
+`records(items)` produz uma lista desses dicionários para a consulta em memória.
+
+```astra
+import astra.objects as objects
+from astra.objects import Record
+
+class Item implements Record:
+    def __init__(self, data):
+        self.valor = data["valor"]
+    def to_record(self):
+        return {"valor": self.valor}
+
+item = Item({"valor": 500})
+print(objects.dumps(item))
+copia = objects.clone_record(item)
+```
+
+`loads(text, factory)` exige um objeto JSON e uma fábrica confiável que receba
+o dicionário e devolva um Record. A aplicação deve validar os campos de entrada
+antes de persistir dados. `clone_record` reconstrói a classe original via JSON,
+portanto exige um construtor compatível e só preserva os dados exportados.
+Ciclos, referências compartilhadas e tipos especiais não são preservados.
+Os limites do módulo json se aplicam. Não há cópia genérica da memória da VM.
 
 ## Onde executar cada operação
 
