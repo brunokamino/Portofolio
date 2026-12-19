@@ -469,3 +469,56 @@ fn json_rejects_cycles_invalid_values_and_limits() {
     let program = compile(&parse("import json\njson.loads('[1,2,3,4,5,6,7]')").unwrap()).unwrap();
     assert!(Vm::new(&program).with_step_limit(10).run(&mut Vec::new()).unwrap_err().message.contains("step limit"));
 }
+
+#[test]
+fn exceptions_local_and_normal_paths() {
+    let source = "try:\n    print(1)\nexcept:\n    print(0)\ntry:\n    raise 'oops'\n    print(0)\nexcept Exception as e:\n    print(e)";
+    assert_eq!(run(source).unwrap(), "1\noops\n");
+}
+
+#[test]
+fn exceptions_cross_frames_and_keep_payload_alive() {
+    let source = "def fail():\n    raise [7]\ndef middle():\n    return 1 + fail()\ndef outer():\n    try:\n        print(2, middle())\n    except Exception as e:\n        x = [3]\n        return e[0] + x[0]\nprint(outer())";
+    assert_eq!(run_modules(source, &[]).unwrap(), "10\n");
+}
+
+#[test]
+fn exceptions_uncaught_report_origin() {
+    let err = run("def f():\n    raise 'bad'\nf()").unwrap_err();
+    assert!(err.contains("2:5: uncaught exception: bad"), "{err}");
+}
+
+#[test]
+fn exceptions_do_not_hide_resource_limits() {
+    let steps = "try:\n    while True:\n        pass\nexcept:\n    print(0)";
+    assert!(run(steps).unwrap_err().contains("step limit"));
+    let calls = "def f():\n    return f()\ntry:\n    f()\nexcept:\n    print(0)";
+    assert!(run(calls).unwrap_err().contains("call depth limit"));
+}
+
+#[test]
+fn exceptions_nested_handlers_and_loop_exits() {
+    let source = "try:\n    for i in range(3):\n        try:\n            if i == 0:\n                continue\n            break\n        except:\n            print(0)\n    try:\n        raise 1\n    except Exception as e:\n        raise e + 1\nexcept Exception as result:\n    print(result)";
+    assert_eq!(run(source).unwrap(), "2\n");
+    let source = "for i in range(3):\n    try:\n        for j in range(2):\n            raise i\n    except Exception as e:\n        print(e)";
+    assert_eq!(run(source).unwrap(), "0\n1\n2\n");
+}
+
+#[test]
+fn exceptions_return_removes_handlers() {
+    let source = "def f():\n    try:\n        for i in range(2):\n            return i\n    except:\n        return 9\ntry:\n    print(f())\n    raise 1\nexcept:\n    print(2)";
+    assert_eq!(run(source).unwrap(), "0\n2\n");
+}
+
+#[test]
+fn exceptions_retry_module_initialization() {
+    let source = "for i in range(2):\n    try:\n        import broken\n    except:\n        print(i)";
+    assert_eq!(run_modules(source, &[("broken", "raise 'failed'")]).unwrap(), "0\n1\n");
+}
+
+#[test]
+fn exceptions_require_complete_syntax() {
+    for source in ["try:\n    pass", "except:\n    pass", "raise", "try:\n    pass\nexcept Unknown:\n    pass"] {
+        assert!(parse(source).is_err(), "{source}");
+    }
+}
