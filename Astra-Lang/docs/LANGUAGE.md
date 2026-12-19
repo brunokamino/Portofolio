@@ -45,7 +45,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 
 ## Functions (0.2 draft)
 
-- Define functions at module level only. Functions can have zero or more positional parameters, with distinct names. Trailing scalar defaults and keyword calls are supported. Nested defs and closures are unavailable.
+- Define functions at module level only. Functions can have zero or more positional parameters, with distinct names. Trailing scalar defaults and keyword calls are supported. Nested defs are unavailable. Lambdas capture local values at creation.
 - Parameters and all names assigned anywhere inside a function are local to that function; reading an uninitialized local is an error, even if a global has the same name. Otherwise, reads resolve against module globals.
 - A function's definition is executed in source order. Global recursion and mutually recursive functions work once the respective names have been bound.
 - Calls evaluate the callee and arguments left-to-right, require a callable value and exact positional argument count, and produce one result. Functions are values and can be passed or aliased.
@@ -67,7 +67,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Dictionaries are mutable and keep insertion order. Keys are int, bool, str and None (bool and int are distinct); assigning a key updates or inserts it. Duplicate literal keys retain the last value. Missing keys report an error.
 - Use `len` for str (Unicode scalar count), list, dict or range; `keys(dict)` creates a list snapshot of keys in insertion order. Strings can be indexed by Unicode scalar position but are immutable.
 - Assignment and function arguments preserve collection handles. Equality is structural and cycle-aware; dict order is ignored for equality. Display is cycle-aware and bounded in nesting depth. Collection ordering is unsupported.
-- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. Dictionary deletion and dictionary comprehensions are unsupported. See F12 for methods and list comprehensions.
+- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. Use pop for key removal. Dictionary comprehensions are unsupported. See F12 for methods and list comprehensions.
 - On indexed assignment, evaluate the RHS, then collection and index. Empty collections are false in truth testing.
 - The VM heap periodically reclaims unreachable collection graphs using mark/sweep at instruction boundaries. GC preserves live globals, operand stack slots and frame locals, including iterators. Memory use still depends on the live set and is not capped; do not run untrusted programs as a sandbox.
 
@@ -75,11 +75,11 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 
 - `import module` or `import module as alias` binds a module object. The CLI resolves ASCII module names to sibling `module.astra` files of the entry file, including transitive references (maximum 128). Compilation loads all referenced modules; initialization is lazy and cached for each VM execution. Circular initialization is diagnosed instead of exposing partially initialized modules.
 - Modules have separate global namespaces. Functions and methods use the globals of their defining module. Module attributes expose top-level assigned names, functions, classes and aliases; accessing missing or uninitialized exports is an error. External attribute writes to modules are not supported.
-- `class Name:` is supported at module level. The body contains method definitions or `pass`. Methods require at least one positional parameter for the instance receiver; duplicate method names are rejected.
+- `class Name:` is supported at module level. The body contains method definitions or `pass`. Instance methods require at least one positional parameter for the instance receiver; duplicate method names are rejected.
 - Calling a class allocates an instance and invokes its optional `__init__` with that instance and positional arguments. It must return None. Without an initializer, the class takes zero arguments.
 - Instance attributes may be assigned dynamically using `obj.name = value`, evaluating RHS first. Reading checks the instance fields before resolving a class method. A method accessed on an instance retains its receiver when stored or passed; a method accessed on the class requires an explicit receiver argument.
 - Instance equality is identity-based; mutable instance fields can contain arbitrary runtime values. Class and module identifiers refer to immutable compiled metadata. Instance fields and bound receivers are traced by GC, including a pending constructor's instance.
-- Not implemented: multiple inheritance, static/class methods, method decorators, properties, class variable declarations, relative imports, writable module exports.
+- Supported decorators include @staticmethod, @classmethod, @property and property setters. Missing features include multiple inheritance, class variable declarations, relative imports, writable module exports.
 
 ## Standard library (0.6 draft)
 
@@ -125,11 +125,11 @@ the resulting rows. The expected output is `REPORT [8, 5]` followed by `ok`.
 | Lambda | `lambda x, y: x + y` captures referenced local values at creation. Shared collections retain their identity. Globals are read at call time. |
 | Interpolation | `f"{{count}} = {len(xs)}"` accepts single-line expressions and doubled literal braces. Nested fields and Python format specifiers are unsupported. |
 | Slices | `s[start:stop:step]` copies strings by Unicode scalar, lists, tuples and bytes. The stop is exclusive. Negative indices and steps work. A zero step fails. |
-| Classes | `class Child(Base):` inherits the methods of one earlier class in the same module. Overrides win, including for the initializer. No super() dispatch. |
-| Decorators | Stacked simple names such as `@double` apply bottom up to module functions. Method decorators and decorator factories are unsupported. |
+| Classes | `class Child(Base):` inherits the methods of one earlier class in the same module. Overrides win, including for the initializer. Use super() for inherited methods. |
+| Decorators | Stacked simple names such as `@double` apply bottom up to module functions. Method decorators are restricted to built-in forms. No decorator factories. |
 | Generators | A function containing `yield expression` runs on iteration by for or a comprehension. Break leaves it resumable. Completion and escaping exceptions exhaust it. No send, close or implicit finalization. |
 | Selection | `match` evaluates once. The first equal literal or final `case _:` runs. No structural destructuring or guards. |
-| Annotations | Single names in parameters, return types and initialized variables document intent. They are discarded and do not enforce types. |
+| Annotations | Single names in parameters, return types and initialized variables document intent. Use --types for checked contracts including the collection and generic forms in F21_F25.md. |
 | Exceptions | Explicit raises accept ValueError, TypeError, IndexError, KeyError, RuntimeError and ZeroDivisionError with an optional message string. Handlers run in order. A bare handler or Exception matches every payload and must come last. VM failures remain fatal. |
 | Updates | `+=`, `-=` and `*=` on names, attributes and indices evaluate the receiver and key once. |
 | Methods | Strings support strip, upper, lower, split, startswith, endswith, replace and join. Lists support append, pop without arguments and reverse. Dictionaries support get with an optional default, keys and values. Method arguments are positional. |

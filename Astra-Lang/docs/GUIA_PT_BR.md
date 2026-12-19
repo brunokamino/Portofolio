@@ -1,4 +1,4 @@
-# Astra 0.8 · Guia da linguagem e biblioteca padrão
+# Astra 0.12 · Guia da linguagem e biblioteca padrão
 
 [Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
 
@@ -6,7 +6,7 @@
 
 [Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
 
-14 módulos, 67 funções e 3 constantes. Versão 0.8.0-dev. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
+14 módulos, 74 funções (incluindo as [sete adições de F25](F21_F25.md#f25--biblioteca-padrão)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
 
 ## Índice
 
@@ -39,7 +39,7 @@ Salve o código em inicio.astra, em UTF-8. Abra o terminal na pasta da Astra, co
 
 | Assinatura ou recurso | O que faz | Exemplo curto |
 |---|---|---|
-| `astra --version` | Mostra a versão instalada. O manual usa a build 0.8.0 em desenvolvimento. | `astra --version` |
+| `astra --version` | Mostra a versão instalada. O manual usa a build 0.12.0 em desenvolvimento. | `astra --version` |
 | `astra check arquivo.astra` | Verifica o programa sem executá-lo. | `astra check inicio.astra` |
 | `astra run arquivo.astra` | Compila e executa o código-fonte. | `astra run inicio.astra` |
 | `astra build arquivo.astra` | Gera bytecode ASTC v2. Use run para abrir o arquivo .astc. | `astra build inicio.astra` |
@@ -713,7 +713,7 @@ Clique ou Enter → Confirmado
 Esc ou fechar → Cancelado
 ```
 
-Exemplo conferido com eventos simulados, sem janela real. Informe aceitar sem parênteses para adiar a execução até o clique. A função pode ser um método vinculado a uma instância. A versão 0.8 oferece este botão modal. Tk(), mainloop() e a coleção de widgets do Python não estão disponíveis.
+Exemplo conferido com eventos simulados, sem janela real. Informe aceitar sem parênteses para adiar a execução até o clique. A função pode ser um método vinculado a uma instância. A versão 0.12 oferece este botão modal. Tk(), mainloop() e a coleção de widgets do Python não estão disponíveis.
 
 [Voltar ao índice](#índice)
 
@@ -799,7 +799,7 @@ Sem dados
 20.0
 ```
 
-O conteúdo foi conferido na Astra 0.8.0-dev, revisão 574785d. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 67 funções dos módulos. Os exemplos usam dados fictícios.
+O conteúdo foi conferido na Astra 0.12.0. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 74 funções (incluindo as [sete adições de F25](F21_F25.md#f25--biblioteca-padrão)) dos módulos. Os exemplos usam dados fictícios.
 
 [Voltar ao índice](#índice)
 
@@ -815,7 +815,7 @@ A sintaxe descreve como escrever o código. A semântica define o que ele faz. A
 | `Consulta de chaves` | Astra devolve uma lista com as chaves atuais. Python devolve uma visão que acompanha mudanças no dicionário. | `d.keys()` |
 | `Inteiros` | Astra usa inteiros com sinal de 64 bits e sinaliza estouro. Em Python o inteiro pode crescer além desse limite. | `2 * 9223372036854775807` |
 | `Condições numéricas` | Astra separa booleanos de números. No Python, True + 1 resulta em 2. | `True + 1` |
-| `Erros` | Na Astra 0.8, except trata lançamentos explícitos. No Python, except ZeroDivisionError também pode tratar falhas de divisão geradas pelo interpretador. | `except ZeroDivisionError:` |
+| `Erros` | Na Astra 0.12, except trata lançamentos explícitos. No Python, except ZeroDivisionError também pode tratar falhas de divisão geradas pelo interpretador. | `except ZeroDivisionError:` |
 
 ```astra
 d = {True: "ativo", 1: "um"}

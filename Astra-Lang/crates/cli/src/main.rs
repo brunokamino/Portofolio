@@ -188,6 +188,10 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
                     collect_imports(block, names);
                 }
             }
+            StmtKind::Finally { body, cleanup } => {
+                collect_imports(body, names);
+                collect_imports(cleanup, names);
+            }
             StmtKind::Try { body, handlers } => {
                 collect_imports(body, names);
                 for h in handlers {

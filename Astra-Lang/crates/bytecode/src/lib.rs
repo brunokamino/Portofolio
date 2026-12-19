@@ -323,6 +323,8 @@ pub enum Op {
     Add,
     Sub,
     Mul,
+    Pow,
+    Fixed(u8),
     Div,
     FloorDiv,
     Mod,
