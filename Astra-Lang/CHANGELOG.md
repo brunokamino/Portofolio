@@ -2,6 +2,12 @@
 
 ## 0.12.0 em desenvolvimento
 
+### F30 · 19/12/2026 · 16h44 de Brasília
+
+- Adicionadas quatro APIs nativas para leitura e escrita binárias por blocos: `io.open_binary`, `io.read_bytes`, `io.write_bytes` e `io.append_bytes`. O fechamento reutiliza `io.close`.
+- Limites por bloco, contabilização de passos, verificação de permissões e testes de regressão incluídos. Sem novos crates; a validação de compilação/CI continua pendente.
+- [Contrato](docs/NATIVAS.md#arquivos-binários-f30) · [Registro](validation/f30-binary/REVISAO.md).
+
 ### F29–F32, F35, F40 e F45 · 19/12/2026 · 15h36 de Brasília
 
 - Incluídos 10 módulos e 43 funções. A VM oferece SQLite, HTTP, decimais, calendário, IP, UUID, Base64, hashes, HMAC e tokens. Veja [APIs e limites](docs/NATIVAS.md).

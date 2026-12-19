@@ -21,6 +21,10 @@ fn extended(f: F) -> bool {
         f,
         IoOpenLines
             | IoReadLines
+            | IoOpenBinary
+            | IoReadBytes
+            | IoWriteBytes
+            | IoAppendBytes
             | IoClose
             | IoAppendText
             | CsvOpen

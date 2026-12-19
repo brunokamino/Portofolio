@@ -18,8 +18,11 @@ pub(super) struct Resources {
     next: u64,
     items: BTreeMap<u64, Resource>,
 }
+const BINARY_CAP: usize = 64 * 1024;
+
 enum Resource {
     Lines(BufReader<File>),
+    Binary(File),
     Csv(Box<csv::Reader<Bounded>>),
     Sql(Db),
 }
@@ -111,6 +114,47 @@ impl Host {
             (IoOpenLines, [Str(path)]) => res.add(Resource::Lines(BufReader::new(
                 File::open(path).map_err(err)?,
             ))),
+            (IoOpenBinary, [Str(path)]) => {
+                res.add(Resource::Binary(File::open(path).map_err(err)?))
+            }
+            (IoReadBytes, [Reader(id), Int(n)]) => {
+                if !(1..=BINARY_CAP as i64).contains(n) {
+                    return Err("binary chunk must be between 1 and 65536 bytes".into());
+                }
+                let Some(Resource::Binary(file)) = res.items.get_mut(id) else {
+                    return Err(invalid.into());
+                };
+                let result = read_binary(file, *n as usize, heap, left);
+                if result.is_err() {
+                    res.items.remove(id);
+                }
+                result
+            }
+            (IoWriteBytes | IoAppendBytes, [Str(path), Value::Bytes(id)]) => {
+                let items = heap.list(*id)?;
+                check(items.len(), BINARY_CAP)?;
+                charge(left, items.len())?;
+                // Validate and charge before opening a potentially destructive writer.
+                let data = items
+                    .iter()
+                    .map(|item| match item {
+                        Int(n @ 0..=255) => Ok(*n as u8),
+                        _ => Err("invalid byte"),
+                    })
+                    .collect::<Result<Vec<u8>, _>>()?;
+                let mut options = File::options();
+                options.create(true);
+                if f == IoAppendBytes {
+                    options.append(true);
+                } else {
+                    options.write(true).truncate(true);
+                }
+                options
+                    .open(path)
+                    .and_then(|mut file| file.write_all(&data))
+                    .map_err(err)?;
+                Ok(Int(data.len() as i64))
+            }
             (CsvOpen | CsvCount, [Str(path), rest @ ..]) => {
                 let delimiter = match rest {
                     [] => b',',
@@ -167,7 +211,7 @@ impl Host {
             (IoClose | CsvClose, [Reader(id)]) | (Sqlite3Close, [Connection(id)]) => {
                 if !matches!(
                     (f, res.items.get(id)),
-                    (IoClose, Some(Resource::Lines(_)))
+                    (IoClose, Some(Resource::Lines(_) | Resource::Binary(_)))
                         | (CsvClose, Some(Resource::Csv(_)))
                         | (Sqlite3Close, Some(Resource::Sql(_)))
                 ) {
@@ -338,6 +382,21 @@ fn sql(
     }
 }
 
+// The chunk limit bounds the native buffer and the current per-byte VM representation.
+fn read_binary(
+    file: &mut File,
+    n: usize,
+    heap: &mut Heap,
+    left: &mut Option<u64>,
+) -> Result<Value, String> {
+    let mut data = Vec::with_capacity(n);
+    file.take(n as u64)
+        .read_to_end(&mut data)
+        .map_err(err)?;
+    charge(left, data.len())?;
+    Ok(heap.new_bytes(&data))
+}
+
 // A failed read invalidates the handle so a partial record cannot become the next row.
 fn read_batch(
     r: &mut Resource,
@@ -380,7 +439,7 @@ fn read_batch(
                 cells += row.len();
                 out.push(heap.new_list(row.iter().map(|x| Str(x.into())).collect()))
             }
-            Resource::Sql(_) => return Err("expected reader".into()),
+            Resource::Binary(_) | Resource::Sql(_) => return Err("expected text reader".into()),
         }
         if size >= CAP || cells >= 65536 {
             break;

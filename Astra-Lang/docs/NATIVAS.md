@@ -35,6 +35,8 @@ Resultado esperado `2 2 True`. Descarte cada lote antes de acumular o próximo. 
 |---|---|
 | `io.read_text(path)`, `io.write_text(path, text)`, `io.append_text(path, text)` | UTF-8. Escrita substitui o arquivo, anexação cria ou acrescenta. Ambas devolvem bytes escritos. |
 | `io.open_lines(path)`, `io.read_lines(r, n)`, `io.close(r)` | Texto por linhas sem LF ou CRLF. Linha vazia resulta em string vazia. |
+| `io.open_binary(path)`, `io.read_bytes(r, n)`, `io.close(r)` | Leitura binária por blocos de 1 a 65.536 bytes, sem decodificação UTF-8. EOF devolve bytes vazio. |
+| `io.write_bytes(path, data)`, `io.append_bytes(path, data)` | Escreve até 65.536 bytes por chamada; substitui ou anexa, respectivamente. Retorna o número de bytes escritos. |
 | `csv.loads(text)`, `csv.dumps(rows)` | Conversão em memória com vírgula. loads admite até um milhão de campos. |
 | `csv.open(path, sep)`, `csv.read_batch(r, n)`, `csv.close(r)` | Linhas de texto com quantidade consistente de colunas. Preserva quebras de linha entre aspas. |
 | `csv.count(path, sep)` | Conta registros sem manter a tabela. Inclui o cabeçalho, se houver. O separador é opcional em count e open, com vírgula por padrão. Use um byte diferente de aspas, CR ou LF. |
@@ -43,6 +45,34 @@ Resultado esperado `2 2 True`. Descarte cada lote antes de acumular o próximo. 
 A leitura integral, escrita, anexação por chamada e as conversões CSV usam 32 MiB por padrão. `--max-file-bytes N` aceita 1 a 268435456 bytes. O limite controla o conteúdo, não o consumo total de memória das listas. Os limites de concatenação, JSON e regex continuam independentes.
 
 Os leitores por lotes não impõem limite ao tamanho total do arquivo. Cada linha ou registro admite 1 MiB incluindo separadores e terminadores. Um registro CSV aceita 65.536 campos. Peça 1 a 10.000 registros. Ao atingir 1 MiB de conteúdo ou 65.536 campos no lote, a VM finaliza o registro atual e devolve o lote. Continue até receber `[]`, mesmo após um lote curto. Erro de leitura invalida o leitor. Reabra para reprocessar. `--max-steps` também contabiliza bytes lidos.
+
+### Arquivos binários (F30)
+
+Exemplo de cópia por blocos, com arquivos de origem e destino distintos:
+
+```astra
+import io
+r: reader = io.open_binary("origem.bin")
+io.write_bytes("destino.bin", bytes([]))
+bloco = io.read_bytes(r, 65536)
+while len(bloco) > 0:
+    io.append_bytes("destino.bin", bloco)
+    bloco = io.read_bytes(r, 65536)
+io.close(r)
+```
+
+As quatro funções exigem `--allow-io`. O leitor usa o limite global de 32 recursos.
+O tamanho total do arquivo não está limitado; cada chamada tem teto fixo de 64 KiB,
+independente de `--max-file-bytes`. O orçamento de passos cobra os bytes transferidos.
+`read_bytes` retorna um valor do tipo `bytes`, inclusive para NUL e UTF-8 inválido,
+e retorna vazio ao fim do arquivo. Erro de leitura invalida o recurso; parâmetros
+inválidos ou tipo de leitor incorreto são rejeitados antes de avançar o arquivo.
+Não misture os leitores de texto, CSV e binário. A representação atual de bytes
+usa um objeto VM por sequência com valores inteiros por byte, não um buffer
+compacto; mantenha apenas os blocos necessários. Escrita e anexação não são
+atômicas e podem deixar resultado parcial se o sistema operacional falhar.
+Não use o mesmo arquivo como origem e destino. A implementação não depende
+de novas bibliotecas externas. Validação da nova etapa: [registro](../validation/f30-binary/REVISAO.md).
 
 ## SQLite
 
