@@ -7,22 +7,44 @@ pub(super) struct Scope {
     pub inferred: HashMap<String, &'static str>,
     pub result: Option<String>,
 }
-fn primitive(t: &str) -> bool {
-    matches!(
-        t,
-        "None"
-            | "int"
-            | "float"
-            | "str"
-            | "bool"
-            | "list"
-            | "dict"
-            | "set"
-            | "tuple"
-            | "bytes"
-            | "range"
-            | "function"
-    )
+type Facts = HashMap<String, &'static str>;
+
+/// Each arm starts without assumptions. Keep only facts re-established by
+/// every arm, and move the first map instead of cloning the enclosing scope.
+#[derive(Default)]
+pub(super) struct Branches(Option<Facts>);
+
+impl Branches {
+    pub fn finish_arm(&mut self, scope: &mut Scope) {
+        let facts = std::mem::take(&mut scope.inferred);
+        if let Some(common) = &mut self.0 {
+            common.retain(|name, ty| facts.get(name) == Some(ty));
+        } else {
+            self.0 = Some(facts);
+        }
+    }
+
+    pub fn join(self, scope: &mut Scope) {
+        scope.inferred = self.0.unwrap_or_default();
+    }
+}
+
+fn primitive(t: &str) -> Option<&'static str> {
+    const TYPES: &[&str] = &[
+        "None", "int", "float", "str", "bool", "list", "dict", "set", "tuple", "bytes", "range",
+        "function",
+    ];
+    TYPES.iter().copied().find(|&name| name == t)
+}
+
+fn literal_type(lit: &Literal) -> &'static str {
+    match lit {
+        Literal::None => "None",
+        Literal::Bool(_) => "bool",
+        Literal::Int(_) => "int",
+        Literal::Float(_) => "float",
+        Literal::Str(_) => "str",
+    }
 }
 impl Scope {
     pub fn declare(&mut self, n: &str, t: &str, span: Span) -> Result<(), Diagnostic> {
@@ -38,14 +60,33 @@ impl Scope {
         }
         Ok(())
     }
+    pub fn parameter(
+        &mut self,
+        name: &str,
+        ty: &str,
+        default: Option<&Literal>,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        self.declare(name, ty, span)?;
+        if let Some(t) = primitive(ty) {
+            if let Some(value) = default {
+                let actual = literal_type(value);
+                if actual != t {
+                    return Err(Diagnostic::new(
+                        span,
+                        format!("default for {name}: expected {t}, inferred {actual}"),
+                    ));
+                }
+            }
+            self.inferred.insert(name.to_owned(), t);
+        }
+        Ok(())
+    }
     fn infer(&self, e: &Expr) -> Option<&'static str> {
         use ExprKind as E;
         Some(match &e.kind {
-            E::Literal(Literal::None) => "None",
-            E::Literal(Literal::Bool(_)) => "bool",
-            E::Literal(Literal::Int(_)) => "int",
-            E::Literal(Literal::Float(_)) => "float",
-            E::Literal(Literal::Str(_)) | E::Format(_) => "str",
+            E::Literal(v) => literal_type(v),
+            E::Format(_) => "str",
             E::List(_) | E::Comprehension { .. } => "list",
             E::Dict(_) => "dict",
             E::Lambda(..) => "function",
@@ -80,7 +121,7 @@ impl Scope {
         span: Span,
     ) -> Result<(), Diagnostic> {
         if let (Some(t), Some(v)) = (expected, actual) {
-            if primitive(t) && t != v {
+            if primitive(t).is_some() && t != v {
                 return Err(Diagnostic::new(span, format!("expected {t}, inferred {v}")));
             }
         }
@@ -109,7 +150,7 @@ impl Compiler {
         if t == "Any" {
             return;
         }
-        let t = if !primitive(&t) {
+        let t = if primitive(&t).is_none() {
             self.namespace
                 .as_ref()
                 .map(|ns| format!("{ns}::{t}"))

@@ -333,7 +333,7 @@ impl Compiler {
                 ));
             }
         }
-        // Flow-dependent values are checked at runtime. Keep inference local to straight-line code.
+        // Branches rebuild facts independently. Other barriers discard them on exit.
         let barrier = self.typed
             && !matches!(
                 stmt.kind,
@@ -383,6 +383,9 @@ impl Compiler {
                     self.expression(e);
                     self.store_name(name, span);
                 } else {
+                    if self.typed {
+                        self.types.inferred.remove(name);
+                    }
                     self.emit_constant(Value::None, span);
                     if let Some(slot) = self.local_slot(name) {
                         self.emit(Op::StoreLocal(slot), span);
@@ -717,6 +720,7 @@ impl Compiler {
                 self.expression(subject);
                 let mut ends = Vec::new();
                 let mut fallback = false;
+                let mut branches = types::Branches::default();
                 for (pat, block) in cases {
                     let skip = if let Some(p) = pat {
                         self.emit(Op::Dup, span);
@@ -733,6 +737,9 @@ impl Compiler {
                     for s in block {
                         self.statement(s, false)?;
                     }
+                    if self.typed {
+                        branches.finish_arm(&mut self.types);
+                    }
                     ends.push(self.emit(Op::Jump(0), span));
                     if let Some(j) = skip {
                         self.patch(j);
@@ -741,6 +748,8 @@ impl Compiler {
                 }
                 if !fallback {
                     self.emit(Op::Pop, span);
+                } else if self.typed {
+                    branches.join(&mut self.types);
                 }
                 for j in ends {
                     self.patch(j);
@@ -809,11 +818,16 @@ impl Compiler {
                 let finish = self.emit(Op::Jump(0), span);
                 self.patch(otherwise);
                 self.emit(Op::Pop, span);
+                let mut branches = types::Branches::default();
                 if self.typed {
-                    self.types.inferred.clear();
+                    branches.finish_arm(&mut self.types);
                 }
                 for child in else_body {
                     self.statement(child, false)?;
+                }
+                if self.typed {
+                    branches.finish_arm(&mut self.types);
+                    branches.join(&mut self.types);
                 }
                 self.patch(finish);
             }
@@ -953,7 +967,7 @@ impl Compiler {
                 self.emit(Op::Return, span);
             }
         }
-        if barrier {
+        if barrier && !matches!(stmt.kind, StmtKind::If { .. } | StmtKind::Match(..)) {
             self.types.inferred.clear();
         }
         Ok(())
@@ -985,7 +999,10 @@ impl Compiler {
             self.types.result = hints.result.clone();
             for (i, (param, hint)) in params.iter().zip(&hints.params).enumerate() {
                 if let Some(t) = hint {
-                    self.types.declare(param, t, span)?;
+                    let default = i
+                        .checked_sub(params.len().saturating_sub(defaults.len()))
+                        .and_then(|j| defaults.get(j));
+                    self.types.parameter(param, t, default, span)?;
                     self.emit(Op::LoadLocal(i), span);
                     self.guard_name(param, span);
                     self.emit(Op::Pop, span);
