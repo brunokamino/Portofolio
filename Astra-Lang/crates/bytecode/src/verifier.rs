@@ -27,6 +27,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     let default_location = Location { line: 1, column: 1 };
     for value in &program.constants {
         let invalid = match value {
+            Value::Float(v) if !v.is_finite() => Some("nonfinite float"),
             Value::Function(id) if *id >= program.functions.len() => {
                 Some("invalid function constant")
             }

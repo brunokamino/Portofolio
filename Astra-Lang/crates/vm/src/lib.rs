@@ -69,6 +69,7 @@ pub struct Vm<'a> {
     native_state: astra_stdlib::State,
     heap: Heap,
     module_states: Vec<u8>,
+    object_limit: Option<usize>,
     call_limit: usize,
     remaining: Option<u64>,
 }
@@ -104,6 +105,7 @@ impl<'a> Vm<'a> {
             local_pool: Vec::new(),
             host: Default::default(),
             native_state: astra_stdlib::State::default(),
+            object_limit: None,
             call_limit: DEFAULT_CALL_LIMIT,
             remaining: None,
             heap: Heap::default(),
@@ -116,6 +118,10 @@ impl<'a> Vm<'a> {
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
         self.remaining = Some(limit);
+        self
+    }
+    pub fn with_object_limit(mut self, n: usize) -> Self {
+        self.object_limit = Some(n);
         self
     }
     pub fn with_call_limit(mut self, limit: usize) -> Self {
@@ -142,7 +148,11 @@ impl<'a> Vm<'a> {
         let mut instructions = 0u64;
         let mut handlers = Vec::new();
         loop {
-            if self.heap.should_collect() {
+            if self.heap.should_collect()
+                || self
+                    .object_limit
+                    .is_some_and(|limit| self.heap.stats().live_objects > limit)
+            {
                 let roots =
                     self.stack
                         .iter()
@@ -151,6 +161,15 @@ impl<'a> Vm<'a> {
                             frame.locals.iter().flatten().chain(frame.exit.root())
                         }));
                 self.heap.collect(roots);
+                if self
+                    .object_limit
+                    .is_some_and(|limit| self.heap.stats().live_objects > limit)
+                {
+                    return Err(RuntimeError {
+                        location,
+                        message: "VM live object limit exceeded".into(),
+                    });
+                }
             }
             let frame_index = self.frames.len() - 1;
             let frame = &self.frames[frame_index];

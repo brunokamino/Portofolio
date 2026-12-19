@@ -54,3 +54,15 @@ fn packages_files_and_arguments() {
     );
     fs::remove_file(p.0.join("out")).unwrap();
 }
+#[test]
+fn bytecode_survives_source_removal() {
+    let p = Project::new("codec");
+    p.write("helper.astra", "def f(x=1):\n    return x+1");
+    p.write("entry.astra", "from helper import f\nprint(f(x=4))");
+    p.ok(&["build", "entry.astra"]);
+    fs::remove_file(p.0.join("helper.astra")).unwrap();
+    assert_eq!(p.ok(&["run", "entry.astc"]), "5\n");
+    p.write("entry.astra", "try:\n    x = [[1]]\nexcept:\n    print(1)");
+    let out = p.run(&["run", "entry.astra", "--max-objects", "1"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("live object limit"));
+}

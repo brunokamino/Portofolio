@@ -7,7 +7,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -35,12 +35,13 @@ fn launch() -> Result<(), String> {
         }
         _ => {}
     }
-    if args.len() < 2 || !matches!(args[0].as_str(), "run" | "check" | "disassemble") {
+    if args.len() < 2 || !matches!(args[0].as_str(), "build" | "run" | "check" | "disassemble") {
         return Err(format!("invalid arguments\n{HELP}"));
     }
     let command = &args[0];
     let path = &args[1];
     let mut budget = None;
+    let mut heap_limit = None;
     let mut stats = false;
     let mut allow_io = false;
     let mut gui = false;
@@ -60,6 +61,15 @@ fn launch() -> Result<(), String> {
                         .map_err(|_| "invalid step limit".to_string())?,
                 );
             }
+            "--max-objects" if heap_limit.is_none() => {
+                i += 1;
+                heap_limit = Some(
+                    args.get(i)
+                        .ok_or("missing object limit")?
+                        .parse::<usize>()
+                        .map_err(|_| "invalid object limit")?,
+                );
+            }
             "--allow-io" => allow_io = true,
             "--gui" => gui = true,
             "--" => {
@@ -71,18 +81,44 @@ fn launch() -> Result<(), String> {
         }
         i += 1;
     }
-    let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
-    let modules = load_modules(Path::new(path), &ast)?;
-    let program = compile_with_modules(&ast, &modules).map_err(|e| format!("{path}:{e}"))?;
+    let program = if path.ends_with(".astc") {
+        use std::io::Read;
+        if command == "build" {
+            return Err("expected .astra source".into());
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .and_then(|f| {
+                f.take(astra_bytecode::MAX_IMAGE as u64 + 1)
+                    .read_to_end(&mut bytes)
+            })
+            .map_err(|e| e.to_string())?;
+        astra_bytecode::decode(&bytes)?
+    } else {
+        let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
+        let modules = load_modules(Path::new(path), &ast)?;
+        compile_with_modules(&ast, &modules).map_err(|e| format!("{path}:{e}"))?
+    };
     if command != "run" {
         astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
     }
     match command.as_str() {
+        "build" => {
+            if !path.ends_with(".astra") {
+                return Err("build requires .astra source".into());
+            }
+            let target = Path::new(path).with_extension("astc");
+            fs::write(&target, astra_bytecode::encode(&program)?).map_err(|e| e.to_string())?;
+            println!("{}", target.display());
+        }
         "check" => println!("{path}: syntax and bytecode OK"),
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
             let mut vm = Vm::new(&program).with_host(allow_io, gui, argv);
+            if let Some(n) = heap_limit {
+                vm = vm.with_object_limit(n);
+            }
             if let Some(limit) = budget {
                 vm = vm.with_step_limit(limit);
             }

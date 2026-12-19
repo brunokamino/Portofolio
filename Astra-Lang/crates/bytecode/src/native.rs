@@ -1,7 +1,7 @@
 //! Immutable native module/function identities shared by compiler, verifier and VM.
 use super::{Builtin, Value};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeModule {
     Math,
     Statistics,
@@ -21,7 +21,7 @@ pub enum NativeModule {
 
 macro_rules! native_functions {
     ($( $variant:ident => ($module:ident, $name:literal) ),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(serde::Serialize,serde::Deserialize,Clone, Copy, Debug, PartialEq, Eq)]
         pub enum NativeFunction { $($variant),+ }
         impl NativeFunction {
             pub fn name(self) -> &'static str {

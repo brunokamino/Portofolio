@@ -109,3 +109,14 @@ debit estimated work from the step budget and cannot run GC mid-instruction.
 The standard-library registry extends the Value/Builtin representation, so native
 benchmarks must be repeated before claims about 0.6 performance. Host APIs and
 GUI adapters remain separate planned capabilities.
+
+## F6 native program images
+
+`astra build file.astra` writes file.astc with embedded module bytecode. The first
+eight bytes are ASTC, version byte 1 and three reserved zero bytes. A little-endian
+u32 payload length precedes tagged UTF-8 JSON. Decoding enforces an 8 MiB image
+cap, checks version, length, operands, stack states and handler joins. Heap
+handles cannot be imported as constants. Use run, check or disassemble on the image.
+Treat compiled programs as executable code. Validation does not provide a sandbox.
+The optional --max-objects limit checks live arena objects after GC at instruction
+boundaries. It does not cap bytes or transient allocations. Combine with --max-steps.

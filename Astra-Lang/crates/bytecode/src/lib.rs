@@ -1,3 +1,5 @@
+mod codec;
+pub use codec::{decode, encode, MAX_IMAGE};
 mod native;
 mod verifier;
 pub use native::{NativeFunction, NativeModule};
@@ -5,7 +7,7 @@ pub use verifier::{verify, VerificationError, Verified};
 
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     Tuple,
     Bytes,
@@ -17,7 +19,7 @@ pub enum Builtin {
     Native(NativeFunction),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeValue {
     pub start: i64,
     pub stop: i64,
@@ -33,7 +35,7 @@ impl RangeValue {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeIterator {
     pub range: RangeValue,
     pub next: Option<i64>,
@@ -61,7 +63,7 @@ impl RangeIterator {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub enum IteratorValue {
     Range(RangeIterator),
     List {
@@ -79,7 +81,7 @@ pub enum IteratorValue {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub enum Value {
     None,
     Bool(bool),
@@ -194,7 +196,7 @@ impl fmt::Display for Value {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     Constant(usize),
     LoadGlobal(usize),
@@ -239,18 +241,18 @@ pub enum Op {
     Return,
     Halt,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {
     pub line: usize,
     pub column: usize,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Instruction {
     pub op: Op,
     pub location: Location,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Function {
     pub name: String,
     pub defaults: Vec<Value>,
@@ -259,18 +261,18 @@ pub struct Function {
     pub code: Vec<Instruction>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Class {
     pub name: String,
     pub methods: Vec<(String, usize)>,
 }
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Module {
     pub name: String,
     pub init: usize,
     pub exports: Vec<(String, usize)>,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct Program {
     pub keywords: Vec<Vec<String>>,
     pub constants: Vec<Value>,
