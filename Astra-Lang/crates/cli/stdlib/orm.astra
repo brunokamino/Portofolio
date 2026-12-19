@@ -146,3 +146,26 @@ def migrate(c, version, statements):
 
 def sqlserver_request(schema, table, fields, filters, limit=100):
     return {"schema":schema, "table":table, "fields":fields, "filters":filters, "limit":limit}
+
+# A comparison builds a filter. Table.plan validates it against the mapped class.
+class Column:
+    def __init__(self, field):
+        self.field = field
+
+    def __eq__(self, value):
+        return [self.field, "=", value]
+
+    def __ne__(self, value):
+        return [self.field, "!=", value]
+
+    def __lt__(self, value):
+        return [self.field, "<", value]
+
+    def __le__(self, value):
+        return [self.field, "<=", value]
+
+    def __gt__(self, value):
+        return [self.field, ">", value]
+
+    def __ge__(self, value):
+        return [self.field, ">=", value]

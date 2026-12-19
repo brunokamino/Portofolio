@@ -399,6 +399,7 @@ print(p.k, p.v, p.sum_of(2), p.sum_of(2,3))
 #[test]
 fn migrations_relations_and_filters() {
     let src = r#"from astra.orm import migrate
+from astra.orm import Column
 from astra.orm import Table
 import sqlite3 as db
 @dataclass
@@ -424,7 +425,7 @@ children.insert(Child(1, 10))
 children.insert(Child(2, 10))
 print(len(parents.has_many(p, children, "owner")))
 print(children.belongs_to(Child(1, 10), "owner", parents).id)
-print(len(children.select([["owner","=",10],["id",">",1]])))
+print(len(children.select([Column("owner") == 10, Column("id") > 1])))
 db.close(c)"#;
     let expected = "True False\nrolled back\nTrue\n2\n10\n1\n";
     assert_eq!(run(src, true).unwrap(), expected);

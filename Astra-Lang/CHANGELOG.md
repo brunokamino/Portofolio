@@ -2,6 +2,14 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Integração F32/F35 · 19/12/2026
+
+- super cooperativo, genéricos de classe com até oito parâmetros, métodos de
+  aridades diferentes, reflexão de instâncias e registro na criação de classe.
+- Filtros Column, relações explícitas e migração sequencial SQLite. Ferramenta
+  Python opcional para SELECT via ODBC. Consulte [limites e uso](docs/OBJETOS32.md).
+- A emissão passa para ASTC 9. A VM aceita versões 1 a 9. Recompile código com super e genéricos para obter as novas regras.
+
 ### F32 · Objetos e persistência · 19/12/2026
 
 - [Classes e dados](docs/OBJETOS32.md). Herança múltipla, contratos abstratos,

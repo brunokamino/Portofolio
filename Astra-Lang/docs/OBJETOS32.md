@@ -1,6 +1,6 @@
 # Orientação a objetos e dados · F32
 
-Este recorte da Astra 0.12.0 gera ASTC 8. Recompile o fonte de aplicações novas e use a VM da mesma branch. O leitor continua aceitando ASTC 1 a 7. As anotações de tipos, inclusive T, exigem `--types` para checagem na execução.
+Este recorte da Astra 0.12.0 gera ASTC 9. Recompile o fonte de aplicações novas e use a VM da mesma branch. O leitor continua aceitando ASTC 1 a 8. As anotações de tipos, inclusive T, exigem `--types` para checagem na execução.
 
 ## Do objeto ao SQLite
 
@@ -58,7 +58,7 @@ print(Conta(50).total())
 
 Uma classe marcada com `@abstract` ou com métodos abstratos pendentes não pode ser instanciada. O corpo de `@abstractmethod` deve conter somente pass. Um contrato de interface continua sendo a forma de exigir uma assinatura detalhada. `@final` impede extensão da classe ou sobrescrita do método. Campos e métodos protegidos usam nomes internos compartilhados pela hierarquia. Como nos membros privados, isso organiza o acesso lexical e não cria uma fronteira de segurança.
 
-`class D(B, C)` aceita até 32 bases diretas. A linearização C3 rejeita bases repetidas ou ordens contraditórias. Um método herdado sem redefinição não toma a precedência de uma definição mais específica. `super()` mantém a base primária lexical, sem despacho cooperativo por toda a ordem C3. Somente um inicializador é chamado automaticamente.
+`class D(B, C)` aceita até 32 bases diretas. A linearização C3 rejeita bases repetidas ou ordens contraditórias. Um método herdado sem redefinição não toma a precedência de uma definição mais específica. `super()` segue a próxima implementação na ordem C3 do receptor em chamadas diretas dentro de métodos. Somente um inicializador é chamado automaticamente.
 
 ```astra
 class Box[T]:
@@ -76,9 +76,9 @@ a.put(2)
 print(a.get())
 ```
 
-O construtor liga T ao primeiro argumento anotado com T. O vínculo é por instância. As checagens usam o tipo externo, inclusive em listas, ou a classe concreta. Acesso direto a um campo sem setter não passa por uma assinatura. Use propriedades para impor invariantes. Não há múltiplos parâmetros de tipo ou especialização de máquina por tipo.
+O construtor liga T ao primeiro argumento anotado com T. O vínculo é por instância. As checagens usam o tipo externo, inclusive em listas, ou a classe concreta. Acesso direto a um campo sem setter não passa por uma assinatura. Use propriedades para impor invariantes. A sintaxe `class Pair[K, V]` admite até oito parâmetros distintos. Cada um precisa aparecer como tipo de argumento de __init__. Não há especialização de máquina por tipo.
 
-`@overload` escolhe entre métodos de instância com os mesmos parâmetros e tipos concretos diferentes. Use de um a oito argumentos além do receptor, sem valores padrão, até 32 variantes. Tipos aceitos incluem int, float, bool, str, bytes, list e dict. Não combine com outros decoradores. A ausência de variante compatível gera TypeError.
+`@overload` escolhe entre métodos de instância com parâmetros de nomes compatíveis, com tipos concretos ou quantidades diferentes. Use de um a oito argumentos além do receptor, sem valores padrão, até 32 variantes. Tipos aceitos incluem int, float, bool, str, bytes, list e dict. Omitir um argumento final equivale a passar None no despachante. Não combine com outros decoradores. A ausência de variante compatível gera TypeError.
 
 Os operadores binários usam o método da instância à esquerda, com dois parâmetros incluindo self. Os nomes aceitos são `__add__`, `__sub__`, `__mul__`, `__truediv__`, `__floordiv__`, `__mod__`, `__pow__`, `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__` e `__ge__`. Implemente igualdade e desigualdade separadamente. Não há operadores refletidos.
 
@@ -95,3 +95,59 @@ print(len(pares))
 ```
 
 `join` indexa a direita por uma chave de dicionário e mantém a ordem das entradas. Cada resultado tem left e right com referências às linhas de origem. Chaves None não casam. Uma linha sem par recebe right igual a None no modo left e é omitida no modo inner. Duplicatas produzem todas as combinações. O limite padrão e máximo é 100 mil pares. Faça a junção no banco quando a entrada não couber em memória.
+
+## Integração de classes com consultas
+
+```astra
+from astra.orm import Column
+filtros = [Column("owner") == 10, Column("id") > 1]
+linhas = children.select(filtros, 50)
+plano = children.plan(filtros, 50)
+```
+
+No exemplo, children é uma Table com os campos owner e id. Cada comparação
+produz uma condição, sem executar SQL. A lista é combinada com AND. O plano
+contém a instrução e seus parâmetros em separado. Use uma comparação por item,
+com a coluna à esquerda. Não use comparações encadeadas ou and da linguagem.
+A tradução cobre esses filtros e não expressões arbitrárias. Para relações,
+use `parents.has_many(p, children, "owner")` e
+`children.belongs_to(c, "owner", parents)`. O vínculo é explícito e a primeira
+chamada traz no máximo uma página. Nenhuma consulta ocorre ao ler um atributo.
+
+`migrate(c, 1, ["CREATE TABLE ..."])` recebe instruções SQL escritas pelo
+desenvolvedor, uma por elemento. Use uma conexão sem transação em andamento.
+Versões inteiras positivas são aplicadas em ordem. A função devolve True
+quando grava a versão e False se ela já foi atingida. Falhas SQLite provocam
+rollback. Não use comandos externos, não edite versões aplicadas e mantenha
+backup antes de qualquer mudança real. Não há geração de diff de esquema.
+
+## Reflexão e metaclasse
+
+`inspect_class(obj)["bindings"]` oferece métodos públicos vinculados à instância.
+A criação de `class Fatura(metaclass=Registro)` chama `Registro.prepare(cls)`
+uma vez antes de publicar o nome. Defina prepare como método estático. O
+gancho permite registro e validação. O retorno é ignorado, sem substituição
+do tipo ou controle de alocação como em uma metaclasse completa de Python.
+
+## SQL Server com ferramenta externa opcional
+
+A CLI não incorpora um driver ODBC. Em um ambiente local com Python, pyodbc,
+driver ODBC e acesso autorizado, configure ASTRA_ODBC fora do fonte para
+uma conexão de leitura. Não inclua credenciais no plano. Use o primeiro campo
+como chave de ordenação única e reserve stdout para o JSON.
+
+```astra
+import json
+from astra.orm import sqlserver_request
+from astra.orm import Column
+plano = sqlserver_request("dbo", "Pagos", ["Id", "Valor"], [Column("Valor") > 1000], 100)
+print(json.dumps(plano))
+```
+
+Salve como consulta.astra e confira o SQL sem conexão com
+`astra run consulta.astra | python tools/astra_odbc.py --check`.
+Troque --check por --allow-db somente para executar em banco autorizado.
+O utilitário externo aceita um plano JSON de até 1 MiB e produz uma linha
+JSON por registro, com Decimal e datas em texto. Use apenas planos confiáveis.
+A permissão se aplica ao processo Python. Ele não herda o isolamento da VM.
+Os testes automatizados verificam a tradução, sem validar um servidor remoto.
