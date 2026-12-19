@@ -79,6 +79,15 @@ pub enum ExprKind {
     Binary(Binary, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>, Vec<String>),
     List(Vec<Expr>),
+    Lambda(Vec<String>, Box<Expr>),
+    Comprehension {
+        item: Box<Expr>,
+        name: String,
+        source: Box<Expr>,
+        filter: Option<Box<Expr>>,
+    },
+    Format(Vec<Expr>),
+    Slice(Box<Expr>, Box<[Expr; 3]>),
     Dict(Vec<(Expr, Expr)>),
     Index(Box<Expr>, Box<Expr>),
     Attr(Box<Expr>, String),
@@ -89,8 +98,17 @@ pub struct Stmt {
     pub kind: StmtKind,
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct Catch {
+    pub name: Option<String>,
+    pub alias: Option<String>,
+    pub body: Vec<Stmt>,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
     Assign(String, Expr),
+    Update(Box<Expr>, Binary, Box<Expr>),
+    Yield(Expr),
+    Match(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     SetIndex {
         collection: Expr,
         index: Expr,
@@ -108,6 +126,7 @@ pub enum StmtKind {
     },
     Class {
         name: String,
+        parent: Option<String>,
         body: Vec<Stmt>,
     },
     Print(Vec<Expr>),
@@ -128,8 +147,7 @@ pub enum StmtKind {
     },
     Try {
         body: Vec<Stmt>,
-        alias: Option<String>,
-        handler: Vec<Stmt>,
+        handlers: Vec<Catch>,
     },
     With {
         manager: Expr,
@@ -141,6 +159,7 @@ pub enum StmtKind {
     Continue,
     Def {
         name: String,
+        decorators: Vec<String>,
         params: Vec<String>,
         defaults: Vec<Literal>,
         body: Vec<Stmt>,

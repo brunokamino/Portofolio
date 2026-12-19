@@ -1,4 +1,4 @@
-# Architecture — Astra v0.6 Development
+# Architecture — Astra v0.7 Development
 
 ## Design goals
 
@@ -112,10 +112,23 @@ benchmarks must be repeated before claims about 0.6 performance. File and deskto
 ## F6 native program images
 
 `astra build file.astra` writes file.astc with embedded module bytecode. The first
-eight bytes are ASTC, version byte 1 and three reserved zero bytes. A little-endian
+eight bytes are ASTC, version byte 2 (version 1 remains readable) and three reserved zero bytes. A little-endian
 u32 payload length precedes tagged UTF-8 JSON. Decoding enforces an 8 MiB image
 cap, checks version, length, operands, stack states and handler joins. Heap
 handles cannot be imported as constants. Use run, check or disassemble on the image.
 Treat compiled programs as executable code. Validation does not provide a sandbox.
 The optional --max-objects limit checks live arena objects after GC at instruction
 boundaries. It does not cap bytes or transient allocations. Combine with --max-steps.
+
+## F10–F12 execution changes
+
+Constant folding uses checked integer arithmetic. A failed fold leaves the
+runtime diagnostic intact. A reachability walk remaps function jumps after
+local name analysis. Module code retains stable offsets for the REPL.
+
+Captured environments and native bound receivers are traced heap objects.
+A generator owns either a suspended frame, a running marker or an exhausted
+marker. A suspended frame includes locals, the operand stack and relative
+exception handler offsets. During iteration the caller keeps the generator
+rooted while the VM restores its frame. Yield saves the frame again and
+binds the caller's target. Recursive resumption is rejected.

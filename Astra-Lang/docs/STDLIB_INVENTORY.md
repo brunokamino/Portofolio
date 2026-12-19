@@ -7,7 +7,7 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 
 - 301 total recognized names, 212 names without a leading underscore.
 - Thirteen names have partial native implementations and one has an optional Tk adapter. The other 198 non-underscore names
-  are not importable as built-in Astra modules in 0.6.0.
+  are not importable as built-in Astra modules in 0.7.0.
 - Python's private/internal names (89 leading-underscore names) are excluded
   from the list; do not implement those by default.
 - `builtins` and `gc` have related core functionality in Astra, not importable

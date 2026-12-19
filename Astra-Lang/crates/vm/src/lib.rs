@@ -32,6 +32,12 @@ impl fmt::Display for RuntimeError {
 impl std::error::Error for RuntimeError {}
 
 enum FrameExit {
+    Generator {
+        id: usize,
+        slot: usize,
+        local: bool,
+        exit: usize,
+    },
     Normal,
     Construct(Value),
     Module(usize),
@@ -89,7 +95,8 @@ impl<'a> Vm<'a> {
                     "len" => Some(Value::Builtin(Builtin::Len)),
                     "append" => Some(Value::Builtin(Builtin::Append)),
                     "keys" => Some(Value::Builtin(Builtin::Keys)),
-                    _ => None,
+                    name => astra_bytecode::exception_tag(name)
+                        .map(|tag| Value::Builtin(Builtin::Exception(tag))),
                 },
             )
             .collect();
@@ -217,6 +224,90 @@ impl<'a> Vm<'a> {
             self.frames[frame_index].ip += 1;
             instructions = instructions.saturating_add(1);
             match instruction.op {
+                Op::Dup => self.stack.push(self.stack.last().unwrap().clone()),
+                Op::DupPair => {
+                    let n = self.stack.len();
+                    self.stack.extend_from_within(n - 2..);
+                }
+                Op::Rotate2 | Op::Rotate3 => {
+                    let n = self.stack.len()
+                        - if matches!(instruction.op, Op::Rotate2) {
+                            2
+                        } else {
+                            3
+                        };
+                    self.stack[n..].rotate_right(1);
+                }
+                Op::Closure(function, n) => {
+                    let items = self.stack.split_off(self.stack.len() - n);
+                    let env = self.heap.environment(items);
+                    self.stack.push(Value::Closure { function, env });
+                }
+                Op::IsException(tag) => {
+                    let yes = matches!(self.stack.last(),Some(Value::Exception(t,_)) if tag==*t);
+                    self.stack.push(Value::Bool(yes));
+                }
+                Op::Format(n) => {
+                    let start = self.stack.len() - n;
+                    let mut out = String::new();
+                    for v in &self.stack[start..] {
+                        let part = self.heap.format(v).map_err(|e| fail(&e))?;
+                        Heap::extend_text(&mut out, &part).map_err(|e| fail(&e))?;
+                    }
+                    self.stack.truncate(start);
+                    self.stack.push(Value::Str(out));
+                }
+                Op::Slice => {
+                    let i = self.stack.len() - 4;
+                    let v = self
+                        .heap
+                        .slice(&self.stack[i..], &mut self.remaining)
+                        .map_err(|e| fail(&e))?;
+                    self.stack.truncate(i);
+                    self.stack.push(v);
+                }
+                Op::ListPush => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let Value::List(id) = self.stack[self.stack.len() - 2] else {
+                        return Err(fail("expected comprehension list"));
+                    };
+                    let a = self.heap.list_mut(id).map_err(|e| fail(&e))?;
+                    if a.len() >= astra_stdlib::MAX_SEQUENCE_ITEMS {
+                        return Err(fail("comprehension limit exceeded"));
+                    }
+                    a.push(v);
+                }
+                Op::Yield => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let frame = self.frames.pop().unwrap();
+                    let FrameExit::Generator {
+                        id, slot, local, ..
+                    } = frame.exit
+                    else {
+                        return Err(fail("yield outside generator"));
+                    };
+                    // Store relative offsets because a later loop can resume under a different caller.
+                    let cut = handlers.partition_point(|h: &Handler| h.frame < frame_index);
+                    let saved = handlers
+                        .drain(cut..)
+                        .map(|h| (h.stack_len - base, h.target))
+                        .collect();
+                    self.heap.suspend(
+                        id,
+                        Some(heap::Suspension {
+                            function: frame.function.unwrap(),
+                            ip: frame.ip,
+                            locals: frame.locals,
+                            stack: self.stack.split_off(base),
+                            handlers: saved,
+                        }),
+                    );
+                    if local {
+                        self.frames[frame_index - 1].locals[slot] = Some(v)
+                    } else {
+                        self.globals[slot] = Some(v)
+                    }
+                }
                 Op::Halt => {
                     return Ok(ExecutionStats {
                         instructions,
@@ -288,6 +379,9 @@ impl<'a> Vm<'a> {
                     };
                     // No allocation or GC between popping the payload and rooting it again.
                     for frame in self.frames.drain(handler.frame + 1..) {
+                        if let FrameExit::Generator { id, .. } = frame.exit {
+                            self.heap.suspend(id, None);
+                        }
                         if let FrameExit::Module(id) = frame.exit {
                             self.module_states[id] = 0;
                             for (_, slot) in &self.program.modules[id].exports {
@@ -367,7 +461,33 @@ impl<'a> Vm<'a> {
                         self.stack.push(callee.clone());
                         argc = 0;
                     }
+                    let mut captured = None;
                     let (id, receiver, exit) = match callee {
+                        Value::Closure { function, env } => {
+                            captured = Some(env);
+                            (function, None, FrameExit::Normal)
+                        }
+                        Value::Method { env, name } => {
+                            if !keys.is_empty() {
+                                return Err(fail("methods require positional arguments"));
+                            }
+                            let Value::Str(method) = &self.program.constants[name] else {
+                                return Err(fail("invalid method"));
+                            };
+                            let receiver = self.heap.list(env).map_err(|e| fail(&e))?[0].clone();
+                            let v = self
+                                .heap
+                                .method(
+                                    receiver,
+                                    method,
+                                    &self.stack[first + 1..],
+                                    &mut self.remaining,
+                                )
+                                .map_err(|e| fail(&e))?;
+                            self.stack.truncate(first);
+                            self.stack.push(v);
+                            continue;
+                        }
                         Value::Builtin(builtin) => {
                             if !keys.is_empty() {
                                 return Err(fail("native functions require positional arguments"));
@@ -377,6 +497,11 @@ impl<'a> Vm<'a> {
                                 Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
                                     self.heap.convert(builtin, args, &mut self.remaining)
                                 }
+                                Builtin::Exception(tag) => match args {
+                                    [] => Ok(Value::Exception(tag, String::new())),
+                                    [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
+                                    _ => Err("exception expects optional message string".into()),
+                                },
                                 Builtin::Range => build_range(args),
                                 Builtin::Len => self.heap.len(args),
                                 Builtin::Append => self.heap.append(args),
@@ -497,6 +622,21 @@ impl<'a> Vm<'a> {
                         }
                     }
                     self.stack.pop();
+                    if let Some(env) = captured {
+                        for (slot, v) in locals[function.arity..]
+                            .iter_mut()
+                            .zip(self.heap.list(env).map_err(|e| fail(&e))?)
+                        {
+                            *slot = Some(v.clone());
+                        }
+                    }
+                    if function.generator {
+                        if !matches!(exit, FrameExit::Normal) {
+                            return Err(fail("invalid generator constructor"));
+                        }
+                        self.stack.push(self.heap.generator(id, locals));
+                        continue;
+                    }
                     self.frames.push(Frame {
                         function: Some(id),
                         ip: 0,
@@ -596,6 +736,10 @@ impl<'a> Vm<'a> {
                                 fail(&format!("uninitialized module attribute '{name}'"))
                             })?
                         }
+                        v if Heap::supports(&v, name) => Value::Method {
+                            env: self.heap.environment(vec![v]),
+                            name: index,
+                        },
                         v => return Err(fail(&format!("{} has no attributes", v.type_name()))),
                     };
                     self.stack.push(value);
@@ -616,11 +760,46 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Op::GetIter => {
+                    if matches!(self.stack.last(), Some(Value::Generator(_))) {
+                        continue;
+                    }
                     let value = pop(&mut self.stack, base, location)?;
                     self.stack
                         .push(self.heap.iterator(value).map_err(|e| fail(&e))?);
                 }
                 Op::ForGlobal(slot, exit) | Op::ForLocal(slot, exit) => {
+                    if let Some(Value::Generator(id)) = self.stack.last() {
+                        let id = *id;
+                        if self.frames.len() > self.call_limit {
+                            return Err(fail("VM call depth limit exceeded"));
+                        }
+                        if let Some(s) = self.heap.resume(id).map_err(|e| fail(&e))? {
+                            let stack_base = self.stack.len();
+                            self.stack.extend(s.stack);
+                            for (offset, target) in s.handlers {
+                                handlers.push(Handler {
+                                    frame: self.frames.len(),
+                                    stack_len: stack_base + offset,
+                                    target,
+                                });
+                            }
+                            self.frames.push(Frame {
+                                function: Some(s.function),
+                                ip: s.ip,
+                                stack_base,
+                                locals: s.locals,
+                                exit: FrameExit::Generator {
+                                    id,
+                                    slot,
+                                    exit,
+                                    local: matches!(instruction.op, Op::ForLocal(..)),
+                                },
+                            });
+                        } else {
+                            self.frames[frame_index].ip = exit;
+                        }
+                        continue;
+                    }
                     let Some(Value::Iterator(it)) = self.stack.last_mut() else {
                         return Err(fail("expected loop iterator"));
                     };
@@ -749,6 +928,11 @@ impl<'a> Vm<'a> {
                         self.local_pool.push(frame.locals);
                     }
                     let result = match frame.exit {
+                        FrameExit::Generator { id, exit, .. } => {
+                            self.heap.suspend(id, None);
+                            self.frames[frame_index - 1].ip = exit;
+                            continue;
+                        }
                         FrameExit::Normal => result,
                         FrameExit::Construct(instance) => {
                             if result != Value::None {

@@ -9,6 +9,7 @@ use std::fmt;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
+    Exception(u8),
     Tuple,
     Bytes,
     Set,
@@ -89,6 +90,10 @@ pub enum Value {
     Float(f64),
     Str(String),
     Function(usize),
+    Closure { function: usize, env: usize },
+    Generator(usize),
+    Method { env: usize, name: usize },
+    Exception(u8, String),
     Builtin(Builtin),
     Range(RangeValue),
     List(usize),
@@ -111,7 +116,11 @@ impl Value {
             Self::Int(v) => *v != 0,
             Self::Float(v) => *v != 0.0,
             Self::Str(v) => !v.is_empty(),
-            Self::Function(_)
+            Self::Closure { .. }
+            | Self::Generator(_)
+            | Self::Method { .. }
+            | Self::Exception(..)
+            | Self::Function(_)
             | Self::Builtin(_)
             | Self::Iterator(_)
             | Self::Tuple(_)
@@ -134,7 +143,10 @@ impl Value {
             Self::Int(_) => "int",
             Self::Float(_) => "float",
             Self::Str(_) => "str",
-            Self::Function(_) => "function",
+            Self::Closure { .. } | Self::Function(_) => "function",
+            Self::Generator(_) => "generator",
+            Self::Method { .. } => "method",
+            Self::Exception(..) => "exception",
             Self::Builtin(_) => "builtin",
             Self::Range(_) => "range",
             Self::Tuple(_) => "tuple",
@@ -165,7 +177,12 @@ impl fmt::Display for Value {
                 }
             }
             Self::Str(v) => write!(f, "{v}"),
-            Self::Function(id) => write!(f, "<function #{id}>"),
+            Self::Generator(_) => write!(f, "<generator>"),
+            Self::Method { .. } => write!(f, "<method>"),
+            Self::Exception(_, s) => write!(f, "{s}"),
+            Self::Closure { function: id, .. } | Self::Function(id) => {
+                write!(f, "<function #{id}>")
+            }
             Self::Builtin(builtin) => write!(
                 f,
                 "<builtin {}>",
@@ -173,6 +190,7 @@ impl fmt::Display for Value {
                     Builtin::Tuple => "tuple",
                     Builtin::Bytes => "bytes",
                     Builtin::Set => "set",
+                    Builtin::Exception(_) => "Exception",
                     Builtin::Range => "range",
                     Builtin::Len => "len",
                     Builtin::Append => "append",
@@ -198,6 +216,16 @@ impl fmt::Display for Value {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
+    Dup,
+    DupPair,
+    Rotate2,
+    Rotate3,
+    Slice,
+    Format(usize),
+    IsException(u8),
+    Closure(usize, usize),
+    ListPush,
+    Yield,
     Constant(usize),
     LoadGlobal(usize),
     StoreGlobal(usize),
@@ -257,6 +285,8 @@ pub struct Instruction {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Function {
+    #[serde(default)]
+    pub generator: bool,
     pub name: String,
     pub defaults: Vec<Value>,
     pub arity: usize,
@@ -318,4 +348,19 @@ impl Program {
             );
         }
     }
+}
+
+pub fn exception_tag(name: &str) -> Option<u8> {
+    [
+        "Exception",
+        "ValueError",
+        "TypeError",
+        "IndexError",
+        "KeyError",
+        "RuntimeError",
+        "ZeroDivisionError",
+    ]
+    .iter()
+    .position(|&n| n == name)
+    .map(|i| i as u8)
 }

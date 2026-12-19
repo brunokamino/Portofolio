@@ -69,7 +69,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Calling a class allocates an instance and invokes its optional `__init__` with that instance and positional arguments. It must return None. Without an initializer, the class takes zero arguments.
 - Instance attributes may be assigned dynamically using `obj.name = value`, evaluating RHS first. Reading checks the instance fields before resolving a class method. A method accessed on an instance retains its receiver when stored or passed; a method accessed on the class requires an explicit receiver argument.
 - Instance equality is identity-based; mutable instance fields can contain arbitrary runtime values. Class and module identifiers refer to immutable compiled metadata. Instance fields and bound receivers are traced by GC, including a pending constructor's instance.
-- Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, relative imports, writable module exports.
+- Not implemented: multiple inheritance, static/class methods, method decorators, properties, class variable declarations, relative imports, writable module exports.
 
 ## Standard library (0.6 draft)
 
@@ -84,7 +84,7 @@ limits, and deliberate incompatibilities with Python. See the same reference for
 ## Explicit exceptions (F5.3b)
 
 `raise expression` transfers an Astra value to the nearest active handler, including across calls.
-A `try` suite requires one `except:`, `except Exception:` or `except Exception as name:` suite.
+A `try` suite requires at least one handler. See the F12 rules below.
 The optional name is an ordinary binding and retains the original value after the handler.
 See [exceptions.astra](../examples/exceptions.astra).
 
@@ -94,7 +94,7 @@ initializer can be retried. Completed side effects are not rolled back.
 
 Only explicit raises are catchable in this subset. VM diagnostics (including arithmetic errors),
 step and call limits, I/O failures and invalid bytecode remain fatal. There is no bare rethrow,
-exception class hierarchy, multiple handlers, finally or try-else yet.
+exception class hierarchy, finally or try-else yet.
 
 ## F5.3b additions
 
@@ -102,3 +102,27 @@ exception class hierarchy, multiple handlers, finally or try-else yet.
 - `from pkg.mod import symbol as alias` imports one export. Dotted imports load a file or package directory with __init__.astra relative to the entry. The last component is bound unless aliased. Parent initializers do not run implicitly.
 - `tuple(iterable)`, `bytes(iterable)` and `set(iterable)` are immutable snapshots, capped at 100,000 input items. Bytes require integers from 0 to 255. Sets use dictionary keys and iterate in insertion order. Tuple and bytes support indexing.
 - `with manager as name` calls __enter__() then __exit__() on normal completion, loop exits, return and explicit raises. Cleanup takes no arguments and cannot suppress exceptions. Fatal VM diagnostics abort execution.
+
+## F12 language subset in 0.7
+
+Run `astra run examples/roadmap07.astra` to see a generator feed a filtered
+comprehension, a decorator wrap a scoring function and a subclass display
+the resulting rows. The expected output is `REPORT [8, 5]` followed by `ok`.
+
+| Feature | Supported behavior and limits |
+| --- | --- |
+| List comprehensions | `[f(x) for x in xs if condition]` accepts one loop and one optional filter. The loop binding is private. Results are capped at 100,000 items. |
+| Lambda | `lambda x, y: x + y` captures referenced local values at creation. Shared collections retain their identity. Globals are read at call time. |
+| Interpolation | `f"{{count}} = {len(xs)}"` accepts single-line expressions and doubled literal braces. Nested fields and Python format specifiers are unsupported. |
+| Slices | `s[start:stop:step]` copies strings by Unicode scalar, lists, tuples and bytes. The stop is exclusive. Negative indices and steps work. A zero step fails. |
+| Classes | `class Child(Base):` inherits the methods of one earlier class in the same module. Overrides win, including for the initializer. No super() dispatch. |
+| Decorators | Stacked simple names such as `@double` apply bottom up to module functions. Method decorators and decorator factories are unsupported. |
+| Generators | A function containing `yield expression` runs on iteration by for or a comprehension. Break leaves it resumable. Completion and escaping exceptions exhaust it. No send, close or implicit finalization. |
+| Selection | `match` evaluates once. The first equal literal or final `case _:` runs. No structural destructuring or guards. |
+| Annotations | Single names in parameters, return types and initialized variables document intent. They are discarded and do not enforce types. |
+| Exceptions | Explicit raises accept ValueError, TypeError, IndexError, KeyError, RuntimeError and ZeroDivisionError with an optional message string. Handlers run in order. A bare handler or Exception matches every payload and must come last. VM failures remain fatal. |
+| Updates | `+=`, `-=` and `*=` on names, attributes and indices evaluate the receiver and key once. |
+| Methods | Strings support strip, upper, lower, split, startswith, endswith, replace and join. Lists support append, pop without arguments and reverse. Dictionaries support get with an optional default, keys and values. Method arguments are positional. |
+
+The words `yield` and `lambda` are reserved. Recompile sources with the new CLI
+to emit ASTC v2. The 0.6 CLI cannot read v2 images.

@@ -1,6 +1,6 @@
 # Validation report
 
-See the [latest native and cross-target results](#f6-f9-native-and-cross-target-checkpoint) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
+See the [latest native and cross-target results](#f11-and-f12) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
 
 | Item | Result | Evidence |
 | --- | --- | --- |
@@ -171,3 +171,11 @@ python tools/generate_matrix.py. A live method receiver survived 500 allocation
 cycles under a low heap cap. An acyclic graph with repeated aliases now reports a
 formatting work limit instead of expanding exponentially. Concatenation is capped
 at 8 MiB. CLI syntax failures show the offending source and a caret.
+
+## F11 and F12
+
+- Linux x86_64 passed 522 tests in each of debug and release on Rust 1.100.1 and Rust 1.74.0. This includes 400 generated CPython fixtures. Run `python tools/release_check.py` and repeat the locked workspace tests with the minimum Rust toolchain.
+- Rustfmt, Clippy with warnings denied, the workspace check, benchmark harness tests and seven CLI examples passed. An ASTC v1 Fibonacci image from 0.6 ran on the 0.7 VM. New images use ASTC v2.
+- Tests cover checked folding, unreachable instructions, field shadowing and promotion, low-threshold collection, suspended generator handlers, closure capture, malformed bytecode, invalid syntax, slicing and evaluation order.
+- Both Windows x64 GNU and macOS arm64 passed locked all-target checks and cross-linking. Native execution, visual Tk, live VS Code and independent review remain open. The Apple linker reported the missing local Apple SDK.
+- [Performance](PERFORMANCE.md#f12-checkpoint) records the regression found before optimizing small instances and all final comparison results. The CPython target remains open.

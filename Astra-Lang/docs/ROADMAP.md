@@ -1,6 +1,6 @@
 # Astra engineering roadmap and quality gates
 
-## Current status — 0.6.0 development
+## Current status — 0.7.0 development
 
 F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
 F5.3d has one modal Tcl/Tk button. Visual checks and a general widget API remain open.
@@ -8,6 +8,12 @@ F6 adds ASTC v1 and live object limits. F7 covers local tooling and locked singl
 F8 includes time and peak memory measurements. Startup and collection performance remain release risks.
 F9 produces experimental archives. See [release checks](RELEASE.md) for remaining gates.
 Keep the PR in draft until native validation and independent review are complete.
+
+F10–F12 are implemented as experimental subsets in 0.7. See the
+[language limits](LANGUAGE.md#f12-language-subset-in-07), [validation](VALIDATION.md#f11-and-f12)
+and [performance comparison](PERFORMANCE.md#f12-checkpoint).
+Keep native Windows and macOS runs, visual checks, independent review
+and the 80% CPython performance target as open gates.
 
 ## Principles
 

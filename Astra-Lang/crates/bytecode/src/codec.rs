@@ -1,7 +1,8 @@
-//! ASTC v1 uses a fixed eight-byte signature followed by a little-endian
+//! ASTC v2 uses a fixed eight-byte signature followed by a little-endian
 //! payload length and a UTF-8, Serde-tagged bytecode program.
 use super::{verify, Program};
-const MAGIC: &[u8; 8] = b"ASTC\x01\x00\x00\x00";
+const LEGACY: &[u8; 8] = b"ASTC\x01\x00\x00\x00";
+const MAGIC: &[u8; 8] = b"ASTC\x02\x00\x00\x00";
 pub const MAX_IMAGE: usize = 8 * 1024 * 1024;
 pub fn encode(program: &Program) -> Result<Vec<u8>, String> {
     verify(program).map_err(|e| e.to_string())?;
@@ -15,7 +16,10 @@ pub fn encode(program: &Program) -> Result<Vec<u8>, String> {
     Ok(result)
 }
 pub fn decode(data: &[u8]) -> Result<Program, String> {
-    if data.len() > MAX_IMAGE || data.len() < 12 || !data.starts_with(MAGIC) {
+    if data.len() > MAX_IMAGE
+        || data.len() < 12
+        || (!data.starts_with(MAGIC) && !data.starts_with(LEGACY))
+    {
         return Err("bad ASTC size, signature or version".into());
     }
     let size = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
@@ -43,7 +47,9 @@ mod tests {
         for n in 0..bytes.len() {
             assert!(decode(&bytes[..n]).is_err());
         }
-        bytes[4] = 2;
+        bytes[4] = 1;
+        assert!(decode(&bytes).is_ok());
+        bytes[4] = 3;
         assert!(decode(&bytes).is_err());
         bytes[4] = 1;
         bytes.push(0);

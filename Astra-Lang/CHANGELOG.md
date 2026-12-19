@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 em desenvolvimento
+
+- **F10** — diagnósticos com indicação da coluna, limites de formatação e concatenação, testes de coleta de lixo e 400 casos gerados com resultados do CPython.
+- **F11** — cálculo antecipado de expressões inteiras, remoção de instruções inalcançáveis em funções, cache de métodos e acesso otimizado por índice. O cálculo preserva erros de estouro.
+- **F12** — compreensões de lista, funções lambda, interpolação, fatias, herança simples, decoradores, geradores, seleção por literal, anotações informativas, exceções explícitas tipadas, atribuições compostas e métodos de coleções e texto.
+- **Compatibilidade** — o compilador emite ASTC v2 e a VM ainda lê v1. Os nomes yield e lambda passam a ser reservados. Consulte os limites em docs/LANGUAGE.md.
+
 ## 0.6.0 Development
 
 - F5.3b adds keyword calls, scalar defaults, from-imports, packages, context cleanup and immutable tuple, bytes and set snapshots.

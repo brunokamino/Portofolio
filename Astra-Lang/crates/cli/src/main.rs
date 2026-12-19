@@ -165,12 +165,18 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
             StmtKind::Import { module, .. } => {
                 names.insert(module.clone());
             }
-            StmtKind::Try {
-                body: then_body,
-                handler: else_body,
-                ..
+            StmtKind::Match(_, cases) => {
+                for (_, block) in cases {
+                    collect_imports(block, names);
+                }
             }
-            | StmtKind::If {
+            StmtKind::Try { body, handlers } => {
+                collect_imports(body, names);
+                for h in handlers {
+                    collect_imports(&h.body, names);
+                }
+            }
+            StmtKind::If {
                 then_body,
                 else_body,
                 ..

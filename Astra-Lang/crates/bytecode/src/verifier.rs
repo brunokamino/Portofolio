@@ -33,7 +33,11 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             }
             Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
             Value::Class(id) if *id >= program.classes.len() => Some("invalid class constant"),
-            Value::Module(_)
+            Value::Generator(_)
+            | Value::Method { .. }
+            | Value::Exception(..)
+            | Value::Closure { .. }
+            | Value::Module(_)
             | Value::Instance(_)
             | Value::BoundMethod { .. }
             | Value::Iterator(_)
@@ -65,7 +69,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
         if !program
             .functions
             .get(module.init)
-            .is_some_and(|f| f.arity == 0)
+            .is_some_and(|f| !f.generator && f.arity == 0)
             || module
                 .exports
                 .iter()
@@ -79,7 +83,8 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     }
     let mut max_stack = verify_chunk(program, &program.code, None)?;
     for function in &program.functions {
-        if function.defaults.len() > function.arity
+        if (!function.generator && function.code.iter().any(|i| matches!(i.op, Op::Yield)))
+            || function.defaults.len() > function.arity
             || function.defaults.iter().any(|v| {
                 !matches!(
                     v,
@@ -142,6 +147,15 @@ fn verify_chunk(
             Op::IndexGlobals(a, b) if a >= program.globals.len() || b >= program.globals.len() => {
                 Some("invalid indexed global slot")
             }
+            Op::Yield if local_count.is_none() => Some("yield outside function"),
+            Op::Closure(id, n)
+                if !program
+                    .functions
+                    .get(id)
+                    .is_some_and(|f| n <= f.locals.len().saturating_sub(f.arity)) =>
+            {
+                Some("invalid closure layout")
+            }
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
             Op::GetAttr(i) | Op::StoreAttr(i)
                 if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
@@ -199,6 +213,14 @@ fn verify_chunk(
             | Op::LoadGlobal(_)
             | Op::LoadLocal(_)
             | Op::ImportModule(_) => (0, 0, 1),
+            Op::Dup | Op::IsException(_) => (1, 0, 1),
+            Op::DupPair => (2, 0, 2),
+            Op::Rotate2 => (2, 2, 2),
+            Op::Rotate3 => (3, 3, 3),
+            Op::Slice => (4, 4, 1),
+            Op::Format(n) | Op::Closure(_, n) => (n, n, 1),
+            Op::ListPush => (3, 1, 0),
+            Op::Yield => (1, 1, 0),
             Op::GetAttr(_) => (1, 1, 1),
             Op::StoreAttr(_) => (2, 2, 0),
             Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
@@ -386,6 +408,7 @@ mod tests {
     fn checks_function_metadata_and_chunk_context() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            generator: false,
             defaults: vec![],
             name: "f".into(),
             arity: 0,
@@ -412,6 +435,7 @@ mod tests {
     fn iterator_and_return_cleanup_stack_effects() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            generator: false,
             defaults: vec![],
             name: "bad".into(),
             arity: 0,

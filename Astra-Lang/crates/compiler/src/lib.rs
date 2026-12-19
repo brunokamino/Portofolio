@@ -1,3 +1,4 @@
+mod expressions;
 mod optimize;
 use astra_bytecode::{
     Class, Function, Instruction, Location, Module, NativeModule, Op, Program, Value,
@@ -84,16 +85,24 @@ impl LocalScope {
                     self.collect(then_body);
                     self.collect(else_body);
                 }
-                StmtKind::Try {
-                    body,
-                    alias,
-                    handler,
-                } => {
-                    self.collect(body);
-                    if let Some(name) = alias {
-                        self.add(name);
+                StmtKind::Update(target, ..) => {
+                    if let ExprKind::Name(n) = &target.kind {
+                        self.add(n);
                     }
-                    self.collect(handler);
+                }
+                StmtKind::Match(_, cases) => {
+                    for (_, body) in cases {
+                        self.collect(body);
+                    }
+                }
+                StmtKind::Try { body, handlers } => {
+                    self.collect(body);
+                    for h in handlers {
+                        if let Some(name) = &h.alias {
+                            self.add(name);
+                        }
+                        self.collect(&h.body);
+                    }
                 }
                 StmtKind::While { body, .. } => self.collect(body),
                 StmtKind::For { name, body, .. } => {
@@ -196,6 +205,7 @@ impl Compiler {
         let code = std::mem::replace(&mut self.program.code, root);
         let init = self.program.functions.len();
         self.program.functions.push(Function {
+            generator: false,
             name: format!("<module {name}>"),
             defaults: vec![],
             arity: 0,
@@ -291,7 +301,7 @@ impl Compiler {
                 }
                 self.store_name(alias, span);
             }
-            StmtKind::Class { name, body } => {
+            StmtKind::Class { name, parent, body } => {
                 if !module_level {
                     return Err(Diagnostic::new(span, "classes must be at module level"));
                 }
@@ -300,10 +310,17 @@ impl Compiler {
                     match &stmt.kind {
                         StmtKind::Def {
                             name: method,
+                            decorators,
                             params,
                             defaults,
                             body,
                         } => {
+                            if !decorators.is_empty() {
+                                return Err(Diagnostic::new(
+                                    stmt.span,
+                                    "method decorators are unsupported",
+                                ));
+                            }
                             if params.is_empty() {
                                 return Err(Diagnostic::new(
                                     stmt.span,
@@ -331,9 +348,37 @@ impl Compiler {
                         }
                     }
                 }
+                if let Some(base) = parent {
+                    let key = self
+                        .namespace
+                        .as_ref()
+                        .map(|n| format!("{n}::{base}"))
+                        .unwrap_or_else(|| base.clone());
+                    let parent = self
+                        .program
+                        .classes
+                        .iter()
+                        .rev()
+                        .find(|c| c.name == key)
+                        .ok_or_else(|| {
+                            Diagnostic::new(
+                                span,
+                                "base class must be declared earlier in this module",
+                            )
+                        })?;
+                    for (n, id) in &parent.methods {
+                        if !methods.iter().any(|(m, _)| m == n) {
+                            methods.push((n.clone(), *id));
+                        }
+                    }
+                }
                 let id = self.program.classes.len();
                 self.program.classes.push(Class {
-                    name: name.clone(),
+                    name: self
+                        .namespace
+                        .as_ref()
+                        .map(|n| format!("{n}::{name}"))
+                        .unwrap_or_else(|| name.clone()),
                     methods,
                 });
                 self.emit_constant(Value::Class(id), span);
@@ -380,11 +425,48 @@ impl Compiler {
                 self.expression(value);
                 self.emit(Op::Raise, span);
             }
-            StmtKind::Try {
-                body,
-                alias,
-                handler,
-            } => {
+            StmtKind::Yield(expr) => {
+                if self.locals.is_none() {
+                    return Err(Diagnostic::new(span, "yield outside function"));
+                }
+                self.expression(expr);
+                self.emit(Op::Yield, span);
+            }
+            StmtKind::Update(target, op, rhs) => self.update(target, *op, rhs),
+            StmtKind::Match(subject, cases) => {
+                self.expression(subject);
+                let mut ends = Vec::new();
+                let mut fallback = false;
+                for (pat, block) in cases {
+                    let skip = if let Some(p) = pat {
+                        self.emit(Op::Dup, span);
+                        self.expression(p);
+                        self.emit(Op::Eq, span);
+                        let j = self.emit(Op::JumpIfFalse(0), span);
+                        self.emit(Op::Pop, span);
+                        Some(j)
+                    } else {
+                        fallback = true;
+                        None
+                    };
+                    self.emit(Op::Pop, span);
+                    for s in block {
+                        self.statement(s, false)?;
+                    }
+                    ends.push(self.emit(Op::Jump(0), span));
+                    if let Some(j) = skip {
+                        self.patch(j);
+                        self.emit(Op::Pop, span);
+                    }
+                }
+                if !fallback {
+                    self.emit(Op::Pop, span);
+                }
+                for j in ends {
+                    self.patch(j);
+                }
+            }
+            StmtKind::Try { body, handlers } => {
                 let catch = self.emit(Op::Try(0), span);
                 self.try_depth += 1;
                 for child in body {
@@ -392,17 +474,43 @@ impl Compiler {
                 }
                 self.try_depth -= 1;
                 self.emit(Op::EndTry, span);
-                let finish = self.emit(Op::Jump(0), span);
+                let mut finishes = vec![self.emit(Op::Jump(0), span)];
                 self.patch(catch);
-                if let Some(name) = alias {
-                    self.store_name(name, span);
-                } else {
-                    self.emit(Op::Pop, span);
+                for h in handlers {
+                    let skip =
+                        if let Some(tag) = &h.name {
+                            self.emit(
+                                Op::IsException(astra_bytecode::exception_tag(tag).ok_or_else(
+                                    || Diagnostic::new(span, "unknown exception type"),
+                                )?),
+                                span,
+                            );
+                            let j = self.emit(Op::JumpIfFalse(0), span);
+                            self.emit(Op::Pop, span);
+                            Some(j)
+                        } else {
+                            None
+                        };
+                    if let Some(n) = &h.alias {
+                        self.store_name(n, span);
+                    } else {
+                        self.emit(Op::Pop, span);
+                    }
+                    for child in &h.body {
+                        self.statement(child, false)?;
+                    }
+                    finishes.push(self.emit(Op::Jump(0), span));
+                    if let Some(j) = skip {
+                        self.patch(j);
+                        self.emit(Op::Pop, span);
+                    }
                 }
-                for child in handler {
-                    self.statement(child, false)?;
+                if handlers.last().is_some_and(|h| h.name.is_some()) {
+                    self.emit(Op::Raise, span);
                 }
-                self.patch(finish);
+                for j in finishes {
+                    self.patch(j);
+                }
             }
             StmtKind::If {
                 condition,
@@ -496,6 +604,7 @@ impl Compiler {
             }
             StmtKind::Def {
                 name,
+                decorators,
                 params,
                 defaults,
                 body,
@@ -506,7 +615,18 @@ impl Compiler {
                         "function definitions must be at module level",
                     ));
                 }
-                self.function(name, params, defaults, body, span)?;
+                for d in decorators {
+                    self.expression(&Expr {
+                        span,
+                        kind: ExprKind::Name(d.clone()),
+                    });
+                }
+                let id = self.function_body(name, params, defaults, body, span)?;
+                self.emit_constant(Value::Function(id), span);
+                for _ in decorators {
+                    self.emit(Op::Call(1), span);
+                }
+                self.store_name(name, span);
             }
             StmtKind::Return(value) => {
                 if self.locals.is_none() {
@@ -529,20 +649,6 @@ impl Compiler {
                 self.emit(Op::Return, span);
             }
         }
-        Ok(())
-    }
-    fn function(
-        &mut self,
-        name: &str,
-        params: &[String],
-        defaults: &[Literal],
-        body: &[Stmt],
-        span: Span,
-    ) -> Result<(), Diagnostic> {
-        let global = self.global_slot(name);
-        let id = self.function_body(name, params, defaults, body, span)?;
-        self.emit_constant(Value::Function(id), span);
-        self.emit(Op::StoreGlobal(global), span);
         Ok(())
     }
     fn function_body(
@@ -573,6 +679,10 @@ impl Compiler {
         self.emit_constant(Value::None, span);
         self.emit(Op::Return, span);
         let mut code = std::mem::replace(&mut self.program.code, module_code);
+        let generator = code.iter().any(|i| i.op == Op::Yield);
+        if generator && name.ends_with(".__init__") {
+            return Err(Diagnostic::new(span, "initializer cannot yield"));
+        }
         optimize::reachable(&mut code);
         let local_names = self
             .locals
@@ -581,6 +691,7 @@ impl Compiler {
             .names;
         let id = self.program.functions.len();
         self.program.functions.push(Function {
+            generator,
             name: name.to_owned(),
             defaults: defaults
                 .iter()
@@ -624,6 +735,30 @@ impl Compiler {
                     let slot = self.global_slot(name);
                     self.emit(Op::LoadGlobal(slot), span);
                 }
+            }
+            ExprKind::Lambda(params, body) => self.anonymous(params, body, None),
+            ExprKind::Comprehension {
+                source,
+                name,
+                item,
+                filter,
+            } => {
+                self.anonymous(&["$iter".into()], item, Some((name, filter.as_deref())));
+                self.expression(source);
+                self.emit(Op::Call(1), span);
+            }
+            ExprKind::Slice(obj, parts) => {
+                self.expression(obj);
+                for p in parts.iter() {
+                    self.expression(p);
+                }
+                self.emit(Op::Slice, span);
+            }
+            ExprKind::Format(parts) => {
+                for part in parts {
+                    self.expression(part);
+                }
+                self.emit(Op::Format(parts.len()), span);
             }
             ExprKind::List(items) => {
                 for item in items {

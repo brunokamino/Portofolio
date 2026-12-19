@@ -69,13 +69,57 @@ impl Dictionary {
         self.position(key).map(|i| &self.entries[i].1)
     }
 }
+mod sequences;
+pub(super) struct Suspension {
+    pub function: usize,
+    pub ip: usize,
+    pub locals: Vec<Option<Value>>,
+    pub stack: Vec<Value>,
+    pub handlers: Vec<(usize, usize)>,
+}
+enum State {
+    Ready(Box<Suspension>),
+    Running,
+    Done,
+}
+// Most instances have only a few fields. Promote once, preserving shadowing and GC roots.
+enum Fields {
+    Small(Vec<(String, Value)>),
+    Large(HashMap<String, Value>),
+}
+impl Fields {
+    fn get(&self, name: &str) -> Option<&Value> {
+        match self {
+            Self::Small(entries) => entries.iter().find(|(key, _)| key == name).map(|(_, v)| v),
+            Self::Large(map) => map.get(name),
+        }
+    }
+    fn set(&mut self, name: &str, value: Value) {
+        if let Self::Small(entries) = self {
+            if let Some((_, slot)) = entries.iter_mut().find(|(key, _)| key == name) {
+                *slot = value;
+                return;
+            }
+            if entries.len() < 4 {
+                entries.push((name.to_owned(), value));
+                return;
+            }
+            *self = Self::Large(std::mem::take(entries).into_iter().collect());
+        }
+        if let Self::Large(map) = self {
+            if let Some(slot) = map.get_mut(name) {
+                *slot = value;
+            } else {
+                map.insert(name.to_owned(), value);
+            }
+        }
+    }
+}
 enum Object {
+    Generator(State),
     List(Vec<Value>),
     Dict(Dictionary),
-    Instance {
-        class: usize,
-        fields: HashMap<String, Value>,
-    },
+    Instance { class: usize, fields: Fields },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,6 +159,9 @@ fn handle(value: &Value) -> Option<usize> {
         | Value::List(id)
         | Value::Dict(id)
         | Value::Instance(id) => Some(*id),
+        Value::Generator(id) | Value::Method { env: id, .. } | Value::Closure { env: id, .. } => {
+            Some(*id)
+        }
         Value::BoundMethod { receiver, .. } => Some(*receiver),
         Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => {
             Some(*id)
@@ -175,6 +222,40 @@ impl Heap {
     pub fn stats(&self) -> HeapStats {
         self.stats
     }
+    pub fn environment(&mut self, items: Vec<Value>) -> usize {
+        self.allocate(Object::List(items))
+    }
+    pub fn generator(&mut self, function: usize, locals: Vec<Option<Value>>) -> Value {
+        Value::Generator(
+            self.allocate(Object::Generator(State::Ready(Box::new(Suspension {
+                function,
+                locals,
+                ip: 0,
+                stack: vec![],
+                handlers: vec![],
+            })))),
+        )
+    }
+    pub fn resume(&mut self, id: usize) -> Result<Option<Box<Suspension>>, String> {
+        let Some(Object::Generator(state)) = &mut self.objects[id] else {
+            return Err("invalid generator".into());
+        };
+        match state {
+            State::Done => Ok(None),
+            State::Running => Err("generator already executing".into()),
+            State::Ready(_) => {
+                let State::Ready(s) = std::mem::replace(state, State::Running) else {
+                    unreachable!()
+                };
+                Ok(Some(s))
+            }
+        }
+    }
+    pub fn suspend(&mut self, id: usize, s: Option<Suspension>) {
+        self.objects[id] = Some(Object::Generator(
+            s.map_or(State::Done, |v| State::Ready(Box::new(v))),
+        ));
+    }
     fn allocate(&mut self, object: Object) -> usize {
         let id = if let Some(id) = self.free.pop() {
             self.objects[id] = Some(object);
@@ -202,13 +283,23 @@ impl Heap {
             if let Some(object) = &self.objects[id] {
                 marked[id] = true;
                 match object {
+                    Object::Generator(State::Ready(s)) => pending.extend(
+                        s.stack
+                            .iter()
+                            .chain(s.locals.iter().flatten())
+                            .filter_map(handle),
+                    ),
+                    Object::Generator(_) => {}
                     Object::List(items) => pending.extend(items.iter().filter_map(handle)),
                     Object::Dict(dict) => {
                         pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
                     }
-                    Object::Instance { fields, .. } => {
-                        pending.extend(fields.values().filter_map(handle))
-                    }
+                    Object::Instance { fields, .. } => match fields {
+                        Fields::Small(entries) => {
+                            pending.extend(entries.iter().filter_map(|(_, v)| handle(v)))
+                        }
+                        Fields::Large(map) => pending.extend(map.values().filter_map(handle)),
+                    },
                 }
             }
         }
@@ -229,7 +320,7 @@ impl Heap {
     pub fn new_instance(&mut self, class: usize) -> Value {
         Value::Instance(self.allocate(Object::Instance {
             class,
-            fields: HashMap::new(),
+            fields: Fields::Small(Vec::new()),
         }))
     }
     pub fn instance_attr(&self, id: usize, name: &str) -> Result<(usize, Option<Value>), String> {
@@ -243,11 +334,7 @@ impl Heap {
     pub fn set_instance_attr(&mut self, id: usize, name: &str, value: Value) -> Result<(), String> {
         match self.objects.get_mut(id) {
             Some(Some(Object::Instance { fields, .. })) => {
-                if let Some(slot) = fields.get_mut(name) {
-                    *slot = value;
-                } else {
-                    fields.insert(name.to_owned(), value);
-                }
+                fields.set(name, value);
                 Ok(())
             }
             _ => Err("invalid instance handle".into()),

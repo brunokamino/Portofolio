@@ -7,7 +7,7 @@ lists 212 non-underscore top-level names in the local CPython 3.12 snapshot
 (including platform-specific/deprecated modules). API coverage is not a percentage
 of all of Python.
 
-## Available in 0.6.0 development
+## Available in 0.7.0 development
 
 | Module | Native functions | Still missing |
 | --- | --- | --- |

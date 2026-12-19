@@ -1,4 +1,4 @@
-# Astra 0.6.0 em desenvolvimento
+# Astra 0.7.0 em desenvolvimento
 
 Os pacotes desta versão são experimentais. Extraia o ZIP antes de executar. A pasta inclui o programa, exemplos, documentação, a extensão em código-fonte e as licenças das dependências. BUILD.txt informa a plataforma e o compilador. SHA256SUMS registra o conteúdo do pacote.
 

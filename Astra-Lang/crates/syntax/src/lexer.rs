@@ -26,6 +26,14 @@ pub enum Kind {
     Continue,
     Class,
     Import,
+    Lambda,
+    Yield,
+    At,
+    Arrow,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    FString(String),
     From,
     With,
     As,
@@ -165,6 +173,8 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         "and" => Kind::And,
                         "or" => Kind::Or,
                         "not" => Kind::Not,
+                        "yield" => Kind::Yield,
+                        "lambda" => Kind::Lambda,
                         "def" => Kind::Def,
                         "return" => Kind::Return,
                         "class" => Kind::Class,
@@ -213,7 +223,32 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     if !closed {
                         return Err(Diagnostic::new(span, "unterminated string"));
                     }
-                    Kind::Str(value)
+                    if start > 0
+                        && chars[start - 1] == 'f'
+                        && matches!(tokens.last().map(|t|&t.kind),Some(Kind::Name(prefix)) if prefix=="f")
+                    {
+                        tokens.pop();
+                        Kind::FString(value)
+                    } else {
+                        Kind::Str(value)
+                    }
+                }
+                '@' => Kind::At,
+                '+' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::PlusEq
+                }
+                '-' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::MinusEq
+                }
+                '*' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::StarEq
+                }
+                '-' if chars.get(i) == Some(&'>') => {
+                    i += 1;
+                    Kind::Arrow
                 }
                 '+' => Kind::Plus,
                 '-' => Kind::Minus,

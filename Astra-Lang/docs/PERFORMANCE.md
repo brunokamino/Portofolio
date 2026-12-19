@@ -139,3 +139,32 @@ IndexGlobals tests a register-style instruction using two verified slot indices.
 The measured collection improvement includes positive-integer modulo and index
 fast paths. It does not isolate the effect of dispatch. Keep the stack VM until
 a full register design demonstrates broader gains against these workloads.
+
+## F12 checkpoint
+
+Linux x86_64, Rust 1.100.1 release, CPython 3.12.16. The table shows median
+wall time in milliseconds over 31 process launches per case, including
+startup. Negative changes indicate less time than the F9 executable built
+from 5d89b56. Peak RSS is the median of seven separate VmHWM samples in KiB.
+All six programs printed the expected output.
+
+| Program | F9 ms | F12 ms | Change | Python ms | F9 KiB | F12 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| arithmetic | 13.017 | 12.905 | -0.9% | 15.912 | 2756 | 2920 |
+| calls | 19.285 | 20.227 | +4.9% | 19.400 | 2884 | 2852 |
+| collections | 30.429 | 25.747 | -15.4% | 23.366 | 2860 | 2976 |
+| dictionaries | 20.233 | 20.912 | +3.4% | 17.187 | 2840 | 2920 |
+| objects | 22.697 | 20.191 | -11.0% | 16.416 | 2900 | 2908 |
+| startup | 1.169 | 1.157 | -1.0% | 9.547 | 2808 | 2904 |
+
+Before the field storage change, objects took 16.2% longer than F9 in a
+15-sample run and 10.7% longer in a 31-sample repeat. Instances now scan
+up to four fields directly and switch to a hash map at the fifth field.
+The final run passed the 5% regression threshold. Calls sit close to the
+threshold and need more measurements on independent hosts. Astra beat
+CPython in two of six cases, below the experimental 80% target.
+
+Run `python tools/benchmark.py --skip-build --baseline-exe /path/to/astra9 --runs 31`
+after building both releases. Measure each binary separately with
+`python tools/memory.py target/release/astra`. Peak RSS includes process
+overhead. Results on this shared host do not establish cross-platform speed.
