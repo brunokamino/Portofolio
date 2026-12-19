@@ -49,7 +49,7 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
     def edition(self, name):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "Astra teste ç"
-            installer = DIST / f"Astra-{name}-0.10.0-dev-{HOST}{EXT}"
+            installer = DIST / f"Astra-{name}-0.12.0-dev-{HOST}{EXT}"
             args = (installer, "--dest", path)
             command(temp, *args)
             command(temp, *args, "--verify")
@@ -61,6 +61,70 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
             command(temp, *args, success=False)
             self.assertEqual(sample.read_text(), "personal")
 
+    def setup_file(self, edition, previous=False):
+        folder = Path(os.environ["ASTRA_PREVIOUS_DIST"]) if previous else DIST
+        version = "0.11.0" if previous else "0.12.0"
+        return folder / f"Astra-{edition}-{version}-dev-{HOST}{EXT}"
+
+    def test_update_requires_explicit_path_and_exclusive_mode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            setup = self.setup_file("Runtime")
+            for args in [("--upgrade",), ("--rollback",), ("--upgrade", "--verify"),
+                         ("--dest", temp, "--dest", temp), ("--dest", "--verify")]:
+                command(temp, setup, *args, success=False)
+            self.assertFalse(list(Path(temp).iterdir()))
+
+    def test_unknown_directory_and_equal_version(self):
+        with tempfile.TemporaryDirectory() as temp:
+            setup = self.setup_file("Runtime")
+            path = Path(temp) / "empty"
+            path.mkdir()
+            command(temp, setup, "--dest", path, "--upgrade", success=False)
+            self.assertFalse(list(path.iterdir()))
+            path.rmdir()
+            command(temp, setup, "--dest", path)
+            command(temp, setup, "--dest", path, "--upgrade", success=False)
+            command(temp, setup, "--dest", path, "--verify")
+
+    @unittest.skipUnless(os.getenv("ASTRA_PREVIOUS_DIST"), "requires 0.11 distribution")
+    def test_upgrade_and_restore(self):
+        for edition in ("Language", "Runtime"):
+            with self.subTest(edition=edition), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "Astra ação"
+                old = self.setup_file(edition, previous=True)
+                new = self.setup_file(edition)
+                backup = path.with_name(path.name + f".Astra-{edition}-0.12.0-dev.backup")
+                command(temp, old, "--dest", path)
+                local = path / "personal.txt"
+                local.write_bytes(b"old")
+                command(temp, new, "--dest", path, "--upgrade")
+                command(temp, new, "--dest", path, "--verify")
+                self.assertFalse(local.exists())
+                self.assertEqual((backup / "previous/personal.txt").read_bytes(), b"old")
+                self.bridge(path)
+                local.write_bytes(b"new")
+                command(temp, new, "--dest", path, "--rollback")
+                command(temp, old, "--dest", path, "--verify")
+                self.assertEqual(local.read_bytes(), b"old")
+                self.assertEqual((backup / "updated/personal.txt").read_bytes(), b"new")
+                command(temp, new, "--dest", path, "--upgrade", success=False)
+                self.assertEqual(local.read_bytes(), b"old")
+
+    @unittest.skipUnless(os.getenv("ASTRA_PREVIOUS_DIST"), "requires 0.11 distribution")
+    def test_mismatched_upgrade(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "previous"
+            command(temp, self.setup_file("Runtime", True), "--dest", path)
+            command(temp, self.setup_file("Language"), "--dest", path, "--upgrade", success=False)
+            if os.name != "nt":
+                link = Path(temp) / "link"
+                link.symlink_to(path, target_is_directory=True)
+                command(temp, self.setup_file("Runtime"), "--dest", link, "--upgrade", success=False)
+            build = path / "BUILD.txt"
+            build.write_text("Astra 0.11.0 development\nTarget unsupported\n")
+            command(temp, self.setup_file("Runtime"), "--dest", path, "--upgrade", success=False)
+            self.assertEqual(len(list(path.parent.glob("*.backup"))), 0)
+
     def test_runtime(self):
         self.edition("Runtime")
 
@@ -69,7 +133,7 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
 
     def test_portable(self):
         with tempfile.TemporaryDirectory() as temp:
-            with zipfile.ZipFile(DIST / "Astra-Python-0.10.0-dev.zip") as z:
+            with zipfile.ZipFile(DIST / "Astra-Python-0.12.0-dev.zip") as z:
                 self.assertIsNone(z.testzip())
                 z.extractall(temp)
             if os.name != "nt":

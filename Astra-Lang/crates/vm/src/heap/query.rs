@@ -110,6 +110,8 @@ impl Heap {
             return Err("query limit exceeded".into());
         }
         charge(budget, rows.len() * (specs.len() + 1))?;
+        // A projection without aggregation only needs a flat row index.
+        let mut selected = Vec::new();
         let mut groups: Vec<Vec<usize>> = vec![];
         let mut positions = HashMap::new();
         if grouped && group.is_empty() {
@@ -126,7 +128,7 @@ impl Heap {
                 }
             }
             if !grouped {
-                groups.push(vec![*id]);
+                selected.push(*id);
                 continue;
             }
             let slot = if group.is_empty() {
@@ -140,29 +142,47 @@ impl Heap {
             };
             groups[slot].push(*id);
         }
-        if groups.len() * specs.len() > 1_000_000 {
+        drop(positions);
+        let count = groups.len() + selected.len();
+        if count * specs.len() > 1_000_000 {
             return Err("query output limit exceeded".into());
         }
-        let mut result = Vec::with_capacity(groups.len());
-        for ids in groups {
-            let mut row = Dictionary::default();
+        let mut result = Vec::new();
+        let mut ordered = Vec::new();
+        if !order.is_empty() {
+            ordered.reserve_exact(count);
+        } else {
+            result.reserve_exact(count);
+        }
+        for ids in groups
+            .iter()
+            .map(Vec::as_slice)
+            .chain(selected.chunks_exact(1))
+        {
+            let mut row = Dictionary {
+                entries: Vec::with_capacity(specs.len().min(Dictionary::INLINE)),
+                ..Default::default()
+            };
             for (op, key, alias) in &specs {
-                row.set(alias.clone(), self.aggregate(op, key, &ids)?);
+                row.set(alias.clone(), self.aggregate(op, key, ids)?);
             }
-            let sort = if order.is_empty() {
-                Value::None
-            } else if let Some(v) = row.get(&order_key) {
+            if order.is_empty() {
+                result.push(Value::Dict(self.allocate(Object::Dict(row))));
+                continue;
+            }
+            let sort = if let Some(v) = row.get(&order_key) {
                 v.clone()
             } else if !grouped {
                 self.field(ids[0], &order_key)?.clone()
             } else {
                 return Err("order by needs a selected alias".into());
             };
-            result.push((sort, Value::Dict(self.allocate(Object::Dict(row)))));
+            ordered.push((sort, self.allocate(Object::Dict(row))));
         }
         if !order.is_empty() {
-            sort_by_value(&mut result, |r| &r.0, desc, budget)?;
+            sort_by_value(&mut ordered, |r| &r.0, desc, budget)?;
+            result.extend(ordered.into_iter().map(|(_, id)| Value::Dict(id)));
         }
-        Ok(self.new_list(result.into_iter().map(|(_, row)| row).collect()))
+        Ok(self.new_list(result))
     }
 }

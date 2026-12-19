@@ -170,9 +170,15 @@ pub enum Value {
     Float(f64),
     Str(String),
     Function(usize),
-    Closure { function: usize, env: usize },
+    Closure {
+        function: usize,
+        env: usize,
+    },
     Generator(usize),
-    Method { env: usize, name: usize },
+    Method {
+        env: usize,
+        name: usize,
+    },
     Exception(u8, String),
     Builtin(Builtin),
     Range(RangeValue),
@@ -184,10 +190,18 @@ pub enum Value {
     Iterator(IteratorValue),
     Class(usize),
     Instance(usize),
-    ClassMethod { class: usize, function: usize },
-    BoundMethod { receiver: usize, function: usize },
+    ClassMethod {
+        class: usize,
+        function: usize,
+    },
+    BoundMethod {
+        receiver: usize,
+        function: usize,
+    },
     Module(usize),
     NativeModule(NativeModule),
+    /// Heap id and transpose flag. Views share their immutable buffer.
+    Array(usize, bool),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
@@ -207,6 +221,7 @@ impl Value {
             | Self::Tuple(_)
             | Self::Bytes(_)
             | Self::Set(_)
+            | Self::Array(..)
             | Self::List(_)
             | Self::Dict(_)
             | Self::Class(_)
@@ -234,6 +249,7 @@ impl Value {
             Self::Tuple(_) => "tuple",
             Self::Bytes(_) => "bytes",
             Self::Set(_) => "set",
+            Self::Array(..) => "array",
             Self::List(_) => "list",
             Self::Dict(_) => "dict",
             Self::Iterator(_) => "iterator",
@@ -285,6 +301,7 @@ impl fmt::Display for Value {
             Self::Tuple(id) | Self::Bytes(id) | Self::Set(id) => {
                 write!(f, "<{} #{id}>", self.type_name())
             }
+            Self::Array(id, _) => write!(f, "<array #{id}>"),
             Self::List(id) => write!(f, "<list #{id}>"),
             Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
@@ -300,6 +317,7 @@ impl fmt::Display for Value {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
+    CheckType(usize),
     Unpack(usize),
     Parallel(usize),
     Recover,
@@ -322,6 +340,8 @@ pub enum Op {
     Add,
     Sub,
     Mul,
+    Pow,
+    Fixed(u8),
     Div,
     FloorDiv,
     Mod,
@@ -372,6 +392,10 @@ pub struct Instruction {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Function {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameter_types: Vec<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_type: Option<String>,
     #[serde(default)]
     pub generator: bool,
     pub name: String,
@@ -383,6 +407,14 @@ pub struct Function {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Class {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<String>,
+    #[serde(default)]
+    pub interface: bool,
+    #[serde(default)]
+    pub contracts: Vec<usize>,
+    #[serde(default)]
+    pub properties: Vec<Property>,
     #[serde(default)]
     pub statics: Vec<usize>,
     #[serde(default)]
@@ -392,7 +424,17 @@ pub struct Class {
     pub name: String,
     pub methods: Vec<(String, usize)>,
 }
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Property {
+    pub name: String,
+    pub get: usize,
+    pub set: Option<usize>,
+}
 impl Class {
+    pub fn property(&self, n: &str) -> Option<&Property> {
+        self.properties.iter().find(|p| p.name == n)
+    }
+
     pub fn bind(&self, class: usize, receiver: usize, function: usize) -> Value {
         if self.class_methods.contains(&function) {
             Value::ClassMethod { class, function }

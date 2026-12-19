@@ -38,8 +38,8 @@ print(len(items), total)
 }
 
 
-def measure(path, binaries):
-    expected = subprocess.check_output(["python3", path], timeout=30)
+def measure(path, binaries, reference=None):
+    expected = subprocess.check_output(["python3", reference or path], timeout=30)
     data = {}
     for metric, runs in (("ms", 15), ("KiB", 7)):
         samples = {key: [] for key in binaries}

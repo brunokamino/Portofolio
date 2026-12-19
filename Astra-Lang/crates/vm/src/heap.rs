@@ -69,6 +69,7 @@ impl Dictionary {
         self.position(key).map(|i| &self.entries[i].1)
     }
 }
+pub(super) mod astranum;
 mod extras;
 mod query;
 mod sequences;
@@ -131,6 +132,7 @@ impl Fields {
     }
 }
 enum Object {
+    Array(astranum::Array),
     Generator(State),
     List(Vec<Value>),
     Dict(Dictionary),
@@ -139,6 +141,8 @@ enum Object {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeapStats {
+    pub array_bytes: usize,
+    pub peak_array_bytes: usize,
     pub allocations: usize,
     pub collections: usize,
     pub reclaimed: usize,
@@ -147,6 +151,7 @@ pub struct HeapStats {
     pub arena_slots: usize,
 }
 pub struct Heap {
+    pub(super) array_limit: usize,
     objects: Vec<Option<Object>>,
     free: Vec<usize>,
     marks: Vec<bool>,
@@ -159,6 +164,7 @@ pub struct Heap {
 impl Default for Heap {
     fn default() -> Self {
         Self {
+            array_limit: 64 * 1024 * 1024,
             objects: Vec::new(),
             free: Vec::new(),
             marks: vec![],
@@ -172,7 +178,8 @@ impl Default for Heap {
 }
 fn handle(value: &Value) -> Option<usize> {
     match value {
-        Value::Tuple(id)
+        Value::Array(id, _)
+        | Value::Tuple(id)
         | Value::Bytes(id)
         | Value::Set(id)
         | Value::List(id)
@@ -311,7 +318,7 @@ impl Heap {
                             .chain(s.locals.iter().flatten())
                             .filter_map(handle),
                     ),
-                    Object::Generator(_) => {}
+                    Object::Array(_) | Object::Generator(_) => {}
                     Object::List(items) => pending.extend(items.iter().filter_map(handle)),
                     Object::Dict(dict) => {
                         pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
@@ -328,7 +335,13 @@ impl Heap {
             }
         }
         for (id, slot) in self.objects.iter_mut().enumerate() {
-            if !marked[id] && slot.take().is_some() {
+            if marked[id] {
+                continue;
+            }
+            if let Some(object) = slot.take() {
+                if let Object::Array(a) = object {
+                    self.stats.array_bytes -= a.bytes();
+                }
                 self.free.push(id);
                 self.stats.live_objects -= 1;
                 self.stats.reclaimed = self.stats.reclaimed.saturating_add(1);
@@ -522,6 +535,7 @@ impl Heap {
             [Value::Tuple(id) | Value::Set(id) | Value::Bytes(id) | Value::List(id)] => {
                 self.list(*id)?.len() as i128
             }
+            [v @ Value::Array(..)] => self.array_len(v)? as i128,
             [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
             [Value::Str(s)] => s.chars().count() as i128,
             [Value::Range(range)] => {
@@ -688,6 +702,7 @@ impl Heap {
             return Ok("...".into());
         }
         match value {
+            v @ Value::Array(..) => self.array_display(v, remaining),
             Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
                 if !path.insert(*id) {
                     return Ok("[...]".into());
@@ -724,6 +739,51 @@ impl Heap {
             Value::Str(s) if nested => Ok(format!("{s:?}")),
             v => Ok(v.to_string()),
         }
+    }
+}
+
+impl Heap {
+    pub(super) fn check_collection(
+        &self,
+        value: &Value,
+        expected: &str,
+        budget: &mut Option<u64>,
+    ) -> Result<(), String> {
+        let check = |t: &str, actual: &str, i: usize| {
+            if t == "Any" || t == actual {
+                Ok(())
+            } else {
+                Err(format!("{expected} entry {i}: expected {t}, got {actual}"))
+            }
+        };
+        match value {
+            Value::List(id) if expected.starts_with("list[") => {
+                let items = self.list(*id)?;
+                super::native::charge(budget, items.len())?;
+                for (i, item) in items.iter().enumerate() {
+                    check(&expected[5..expected.len() - 1], item.type_name(), i)?;
+                }
+            }
+            Value::Dict(id) if expected.starts_with("dict[") => {
+                let (kt, vt) = expected[5..expected.len() - 1]
+                    .split_once(',')
+                    .ok_or("invalid dict annotation")?;
+                let entries = &self.dict(*id)?.entries;
+                super::native::charge(budget, entries.len().saturating_mul(2))?;
+                for (i, (key, item)) in entries.iter().enumerate() {
+                    let t = match key {
+                        Key::None => "None",
+                        Key::Int(_) => "int",
+                        Key::Bool(_) => "bool",
+                        Key::Str(_) => "str",
+                    };
+                    check(kt, t, i)?;
+                    check(vt, item.type_name(), i)?;
+                }
+            }
+            _ => return Err(format!("expected {expected}, got {}", value.type_name())),
+        }
+        Ok(())
     }
 }
 
