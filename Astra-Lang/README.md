@@ -6,6 +6,8 @@
 
 A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Para usar um pacote já compilado, extraia o ZIP, abra o terminal nessa pasta e execute `./astra run examples/automation.astra -- --name Bruno`. No Windows use `.\astra.exe` no lugar de `./astra`.
 
+[**Guia em português**](docs/GUIA_PT_BR.md) · [Exemplos de código](docs/GUIA_PT_BR.md#variaveis) · [Relatório por carteira](docs/GUIA_PT_BR.md#relatorio) · [Astra e Python](docs/GUIA_PT_BR.md#comparacao)
+
 ## Novidades da 0.8
 
 Agrupe declarações com `vars:`, escolha um valor padrão para `None` com `??`
@@ -185,7 +187,7 @@ O último comando compila Astra em release e compara programas equivalentes com 
 
 O checkpoint de desempenho antecipado, resultados A/B e critérios de regressão estão em [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
-## Bibliotecas padrão (0.6)
+## Biblioteca padrão da Astra 0.8
 
 ```python
 import math
@@ -199,4 +201,6 @@ print(stats.mean([12, 15, 18]))
 print(json.dumps({"resultado": math.factorial(5)}))
 ```
 
-Os cinco módulos iniciais são `math`, `statistics`, `random`, `time` e `json` (subconjuntos; não são bibliotecas Python executadas pela Astra). Confira as APIs, diferenças de compatibilidade e os oito módulos de automação e a janela opcional de `tkinter` em [docs/STDLIB.md](docs/STDLIB.md), e o inventário dos módulos em [docs/STDLIB_INVENTORY.md](docs/STDLIB_INVENTORY.md). Exemplo: `cargo run -p astra -- run examples/stdlib.astra`.
+A Astra 0.8 oferece 67 funções e três constantes em 14 módulos, incluindo o botão opcional de `tkinter`. O [guia em português](docs/GUIA_PT_BR.md) reúne as assinaturas, os limites e exemplos com as respectivas saídas. Consulte também o [roadmap da biblioteca](docs/STDLIB.md) e o [inventário de módulos](docs/STDLIB_INVENTORY.md).
+
+Para executar o exemplo, use `cargo run -p astra -- run examples/stdlib.astra`.

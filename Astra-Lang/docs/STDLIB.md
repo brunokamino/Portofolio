@@ -7,7 +7,9 @@ lists 212 non-underscore top-level names in the local CPython 3.12 snapshot
 (including platform-specific/deprecated modules). API coverage is not a percentage
 of all of Python.
 
-## Available in 0.7.0 development
+## Available in 0.8.0 development
+
+[Guia prático em português](GUIA_PT_BR.md) · 14 modules, 67 functions and three constants, including the optional Tk adapter. The first five modules appear below. See [automation](#f53c-initial-automation-apis) and [desktop](#f53d-experimental-desktop) for the remaining nine.
 
 | Module | Native functions | Still missing |
 | --- | --- | --- |
@@ -51,8 +53,7 @@ The original five modules have 49 functions and three constants. F5.3c adds 17 f
   It rejects cycles, non-string keys, unsupported objects, malformed documents,
   non-finite numbers and unrepresentable integers. Limits: 1 MiB input/output,
   nesting depth 64 and 100,000 nodes. No untrusted-code sandbox is implied.
-- Positional arguments only. Standard-library errors are currently fatal
-  diagnostics; typed catchable exceptions and keyword arguments are planned.
+- Positional arguments only. Standard-library errors are fatal diagnostics. Typed handlers currently catch only explicit raises.
 
 ## Priority order
 
