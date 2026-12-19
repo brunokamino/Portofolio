@@ -3,7 +3,7 @@ use crate::{Diagnostic, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
-    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue, Class, Import, As,
+    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue, Class, Import, As, Try, Except, Raise,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
     LParen, RParen, LBracket, RBracket, LBrace, RBrace, Comma, Colon, Dot,
@@ -78,6 +78,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     let text: String = chars[start..i].iter().collect();
                     match text.as_str() {
                         "True" => Kind::True, "False" => Kind::False, "None" => Kind::None,
+                        "try" => Kind::Try, "except" => Kind::Except, "raise" => Kind::Raise,
                         "if" => Kind::If, "else" => Kind::Else, "while" => Kind::While,
                         "print" => Kind::Print, "pass" => Kind::Pass, "and" => Kind::And,
                         "or" => Kind::Or, "not" => Kind::Not,

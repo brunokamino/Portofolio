@@ -2,6 +2,8 @@
 
 ## 0.6.0 Development
 
+- F5.3b adds explicit raise and try/except, verified handler edges, cross-frame unwinding and an exception example.
+
 - Independent native library crate and immutable module registry.
 - First subsets of math, statistics, random, time and json; bounded native sequence and JSON operations.
 - Python standard library coverage inventory and roadmap for automation, data, GUI, networking and advanced modules.

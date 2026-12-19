@@ -69,7 +69,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Calling a class allocates an instance and invokes its optional `__init__` with that instance and positional arguments. It must return None. Without an initializer, the class takes zero arguments.
 - Instance attributes may be assigned dynamically using `obj.name = value`, evaluating RHS first. Reading checks the instance fields before resolving a class method. A method accessed on an instance retains its receiver when stored or passed; a method accessed on the class requires an explicit receiver argument.
 - Instance equality is identity-based; mutable instance fields can contain arbitrary runtime values. Class and module identifiers refer to immutable compiled metadata. Instance fields and bound receivers are traced by GC, including a pending constructor's instance.
-- Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, package or relative imports, writable module exports, exception handling.
+- Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, package or relative imports, writable module exports.
 
 ## Standard library (0.6 draft)
 
@@ -81,3 +81,18 @@ references; random shuffle mutates its list. See [STDLIB.md](STDLIB.md) for the
 implemented APIs, numerical semantics, state model, explicit JSON/sequence
 limits, and deliberate incompatibilities with Python. Higher-level APIs
 including tkinter are planned, not yet available.
+
+## Explicit exceptions (F5.3b)
+
+`raise expression` transfers an Astra value to the nearest active handler, including across calls.
+A `try` suite requires one `except:`, `except Exception:` or `except Exception as name:` suite.
+The optional name is an ordinary binding and retains the original value after the handler.
+See [exceptions.astra](../examples/exceptions.astra).
+
+A successful suite skips its handler. A handler runs outside its own protected region.
+An uncaught value terminates execution with its original raise location. A failed module
+initializer can be retried. Completed side effects are not rolled back.
+
+Only explicit raises are catchable in this subset. VM diagnostics (including arithmetic errors),
+step and call limits, I/O failures and invalid bytecode remain fatal. There is no bare rethrow,
+exception class hierarchy, multiple handlers, finally or try-else yet.

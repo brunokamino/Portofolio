@@ -82,6 +82,8 @@ pub enum StmtKind {
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
     While { condition: Expr, body: Vec<Stmt> },
     For { name: String, iterable: Expr, body: Vec<Stmt> },
+    Try { body: Vec<Stmt>, alias: Option<String>, handler: Vec<Stmt> },
+    Raise(Expr),
     Break,
     Continue,
     Def { name: String, params: Vec<String>, body: Vec<Stmt> },

@@ -105,3 +105,18 @@ Keep the pull request as draft until native checks and review are complete. Cont
 - Verified native aliasing, module import without sibling files, numerical domains/overflow, sequence work budget, deterministic random state and bounded shuffle, time monotonicity, strict JSON grammar/Unicode/limits, roundtrip and cycle rejection under GC. Inventory generated from CPython 3.12.16; no claim of full Python library compatibility.
 - Offline structural validation passed for six Cargo manifests, local dependency paths, lockfile metadata and reproducible bundle. Three mocked benchmark-harness Python unit tests passed. The native stdlib code uses no third-party Cargo dependencies.
 - Native Cargo workspace, actual CLI invocation, MSRV, rustfmt/Clippy, cross-platform validation and 0.6 native performance recheck are still pending. Rust Playground is not a controlled same-host CPython performance test. Tkinter is a design/roadmap only; no GUI backend or window was implemented or tested. Keep the PR in draft.
+
+## F5.3b native checkpoint — 2026-12-18
+
+Linux x86_64. Workspace inputs retrieved from PR #1 at a3146a1 and checked against GitHub blob IDs.
+The earlier toolchain blocker above is historical. All Cargo tests used the checked-in lockfile.
+
+| Check | Result |
+| --- | --- |
+| Before changes, Rust 1.100.1 debug and release, Rust 1.74.0 debug | 84 passed per run |
+| New pipeline cases before implementation | All eight failed as expected |
+| Explicit exceptions plus verifier test, Rust 1.100.1 debug and release, Rust 1.74.0 debug | 93 passed per run |
+| Local standalone bundle, Rust 1.100.1 | 93 passed |
+| Release build and CLI smoke tests | hello, fibonacci, stdlib and exceptions passed. The last printed 2, negative input and 4 on separate lines. |
+| Initial formatting and strict Clippy | Both failed on the baseline and feature tree |
+| Initial 15-sample comparison with a3146a1, CPython 3.12.16 | Six identical outputs. Startup exceeded the 5% threshold (+10.24%). |

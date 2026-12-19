@@ -7,7 +7,7 @@ pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
 }
 
 pub fn compile_with_modules(statements: &[Stmt], sources: &BTreeMap<String, Vec<Stmt>>) -> Result<Program, Diagnostic> {
-    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new(), namespace: None, module_ids: HashMap::new() };
+    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new(), try_depth: 0, namespace: None, module_ids: HashMap::new() };
     for name in sources.keys() {
         if NativeModule::from_name(name).is_some() {
             return Err(Diagnostic::new(Span { line: 1, column: 1 }, format!("reserved standard module name '{name}'")));
@@ -46,6 +46,11 @@ impl LocalScope {
                     self.collect(then_body);
                     self.collect(else_body);
                 }
+                StmtKind::Try { body, alias, handler } => {
+                    self.collect(body);
+                    if let Some(name) = alias { self.add(name); }
+                    self.collect(handler);
+                }
                 StmtKind::While { body, .. } => self.collect(body),
                 StmtKind::For { name, body, .. } => { self.add(name); self.collect(body); }
                 _ => {}
@@ -57,6 +62,7 @@ struct LoopScope {
     continue_target: usize,
     breaks: Vec<usize>,
     owns_iterator: bool,
+    try_depth: usize,
 }
 
 struct Compiler {
@@ -64,6 +70,7 @@ struct Compiler {
     slots: HashMap<String, usize>,
     locals: Option<LocalScope>,
     loops: Vec<LoopScope>,
+    try_depth: usize,
     namespace: Option<String>,
     module_ids: HashMap<String, usize>,
 }
@@ -77,6 +84,7 @@ impl Compiler {
         let target = self.program.code.len();
         let instruction = &mut self.program.code[index];
         instruction.op = match instruction.op {
+            Op::Try(_) => Op::Try(target),
             Op::Jump(_) => Op::Jump(target),
             Op::JumpIfFalse(_) => Op::JumpIfFalse(target),
             Op::JumpIfTrue(_) => Op::JumpIfTrue(target),
@@ -140,6 +148,9 @@ impl Compiler {
         let scope = self.loops.pop().expect("loop scope active");
         for jump in scope.breaks { self.patch(jump); }
     }
+    fn leave_handlers(&mut self, depth: usize, span: Span) {
+        for _ in depth..self.try_depth { self.emit(Op::EndTry, span); }
+    }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
         match &stmt.kind {
@@ -195,6 +206,23 @@ impl Compiler {
             }
             StmtKind::Expr(expr) => { self.expression(expr); self.emit(Op::Pop, span); }
             StmtKind::Pass => {}
+            StmtKind::Raise(value) => {
+                self.expression(value);
+                self.emit(Op::Raise, span);
+            }
+            StmtKind::Try { body, alias, handler } => {
+                let catch = self.emit(Op::Try(0), span);
+                self.try_depth += 1;
+                for child in body { self.statement(child, false)?; }
+                self.try_depth -= 1;
+                self.emit(Op::EndTry, span);
+                let finish = self.emit(Op::Jump(0), span);
+                self.patch(catch);
+                if let Some(name) = alias { self.store_name(name, span); }
+                else { self.emit(Op::Pop, span); }
+                for child in handler { self.statement(child, false)?; }
+                self.patch(finish);
+            }
             StmtKind::If { condition, then_body, else_body } => {
                 self.expression(condition);
                 let otherwise = self.emit(Op::JumpIfFalse(0), span);
@@ -211,7 +239,7 @@ impl Compiler {
                 self.expression(condition);
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
-                self.loops.push(LoopScope { continue_target: begin, breaks: Vec::new(), owns_iterator: false });
+                self.loops.push(LoopScope { try_depth: self.try_depth, continue_target: begin, breaks: Vec::new(), owns_iterator: false });
                 for child in body { self.statement(child, false)?; }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
@@ -227,7 +255,7 @@ impl Compiler {
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span); // has_item
                 self.store_name(name, span); // value
-                self.loops.push(LoopScope { continue_target: begin, breaks: Vec::new(), owns_iterator: true });
+                self.loops.push(LoopScope { try_depth: self.try_depth, continue_target: begin, breaks: Vec::new(), owns_iterator: true });
                 for child in body { self.statement(child, false)?; }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
@@ -237,12 +265,15 @@ impl Compiler {
                 self.emit(Op::Pop, span); // iterator
             }
             StmtKind::Break => {
-                if self.loops.is_empty() { return Err(Diagnostic::new(span, "break outside loop")); }
+                let scope = self.loops.last().ok_or_else(|| Diagnostic::new(span, "break outside loop"))?;
+                self.leave_handlers(scope.try_depth, span);
                 let jump = self.emit(Op::Jump(0), span);
                 self.loops.last_mut().expect("loop scope active").breaks.push(jump);
             }
             StmtKind::Continue => {
-                let begin = self.loops.last().ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?.continue_target;
+                let scope = self.loops.last().ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?;
+                let begin = scope.continue_target;
+                self.leave_handlers(scope.try_depth, span);
                 self.emit(Op::Jump(begin), span);
             }
             StmtKind::Def { name, params, body } => {
@@ -257,6 +288,7 @@ impl Compiler {
                 }
                 if let Some(expr) = value { self.expression(expr); }
                 else { self.emit_constant(Value::None, span); }
+                self.leave_handlers(0, span);
                 let iterators = self.loops.iter().filter(|scope| scope.owns_iterator).count();
                 if iterators > 0 { self.emit(Op::DropBelowTop(iterators), span); }
                 self.emit(Op::Return, span);

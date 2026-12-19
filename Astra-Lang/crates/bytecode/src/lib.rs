@@ -88,6 +88,7 @@ pub enum Op {
     Constant(usize), LoadGlobal(usize), StoreGlobal(usize), LoadLocal(usize), StoreLocal(usize),
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
+    Try(usize), EndTry, Raise,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
     Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), BuildList(usize), BuildDict(usize), GetIndex, StoreIndex, GetAttr(usize), StoreAttr(usize), ImportModule(usize), Return, Halt,
 }

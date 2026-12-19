@@ -31,6 +31,11 @@ impl FrameExit {
         match self { Self::Construct(value) => Some(value), _ => None }
     }
 }
+struct Handler {
+    frame: usize,
+    stack_len: usize,
+    target: usize,
+}
 struct Frame {
     function: Option<usize>,
     ip: usize,
@@ -90,6 +95,7 @@ impl<'a> Vm<'a> {
         self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
         let mut instructions = 0u64;
+        let mut handlers = Vec::new();
         loop {
             if self.heap.should_collect() {
                 let roots = self.stack.iter()
@@ -145,6 +151,33 @@ impl<'a> Vm<'a> {
                     *self.frames[frame_index].locals.get_mut(i).ok_or_else(|| fail("invalid local index"))? = Some(value);
                 }
                 Op::Pop => { pop(&mut self.stack, base, location)?; }
+                Op::Try(target) => handlers.push(Handler {
+                    frame: frame_index,
+                    stack_len: self.stack.len(),
+                    target,
+                }),
+                Op::EndTry => {
+                    handlers.pop().ok_or_else(|| fail("missing exception handler"))?;
+                }
+                Op::Raise => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let Some(handler) = handlers.pop() else {
+                        let message = self.heap.format(&value).map_err(|e| fail(&e))?;
+                        return Err(fail(&format!("uncaught exception: {message}")));
+                    };
+                    // No allocation or GC between popping the payload and rooting it again.
+                    for frame in self.frames.drain(handler.frame + 1..) {
+                        if let FrameExit::Module(id) = frame.exit {
+                            self.module_states[id] = 0;
+                            for (_, slot) in &self.program.modules[id].exports {
+                                self.globals[*slot] = None;
+                            }
+                        }
+                    }
+                    self.stack.truncate(handler.stack_len);
+                    self.stack.push(value);
+                    self.frames[handler.frame].ip = handler.target;
+                }
                 Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
                     if self.stack.len() <= base { return Err(fail("stack underflow")); }

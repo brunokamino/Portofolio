@@ -73,7 +73,8 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
     for stmt in body {
         match &stmt.kind {
             StmtKind::Import { module, .. } => { names.insert(module.clone()); }
-            StmtKind::If { then_body, else_body, .. } => { collect_imports(then_body, names); collect_imports(else_body, names); }
+            StmtKind::Try { body: then_body, handler: else_body, .. }
+            | StmtKind::If { then_body, else_body, .. } => { collect_imports(then_body, names); collect_imports(else_body, names); }
             StmtKind::While { body, .. } | StmtKind::For { body, .. } | StmtKind::Def { body, .. } | StmtKind::Class { body, .. } => collect_imports(body, names),
             _ => {}
         }

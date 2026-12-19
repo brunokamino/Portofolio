@@ -88,6 +88,22 @@ impl Parser {
             self.expect(&Kind::RParen, "')'")?;
             let body = self.suite()?;
             return Ok(Stmt { span, kind: StmtKind::Def { name, params, body } });
+        } else if self.accept(&Kind::Try) {
+            let body = self.suite()?;
+            self.expect(&Kind::Except, "'except'")?;
+            let alias = if self.at(&Kind::Colon) {
+                None
+            } else {
+                let position = self.current().span;
+                if self.identifier("Exception")? != "Exception" {
+                    return Err(Diagnostic::new(position, "only Exception is supported"));
+                }
+                if self.accept(&Kind::As) { Some(self.identifier("exception alias")?) } else { None }
+            };
+            let handler = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::Try { body, alias, handler } });
+        } else if self.accept(&Kind::Raise) {
+            StmtKind::Raise(self.expression(0)?)
         } else if self.accept(&Kind::Return) {
             let value = if self.at(&Kind::Newline) { None } else { Some(self.expression(0)?) };
             StmtKind::Return(value)

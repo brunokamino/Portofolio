@@ -74,7 +74,7 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::GetAttr(i) | Op::StoreAttr(i) if !matches!(program.constants.get(i), Some(Value::Str(_))) => Some("invalid attribute name operand"),
             Op::ImportModule(i) if i >= program.modules.len() => Some("invalid module index"),
             Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => Some("invalid global index"),
-            Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
+            Op::Try(i) | Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
             Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
@@ -88,13 +88,15 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
     }
 
     // Visit every reachable control-flow point once, checking all incoming heights.
-    let mut heights = vec![None; code.len()];
-    heights[0] = Some(0usize);
+    // The active Try instruction links to its parent via its own entry state.
+    // This keeps nested handler verification linear without copying scope stacks.
+    let mut states: Vec<Option<(usize, Option<usize>)>> = vec![None; code.len()];
+    states[0] = Some((0, None));
     let mut work = VecDeque::from([0usize]);
     let mut max_stack = 0;
     while let Some(ip) = work.pop_front() {
         let instruction = code[ip];
-        let height = heights[ip].expect("queued instructions have a stack height");
+        let (height, active) = states[ip].expect("queued instructions have a stack height");
         let fail = |message: &str| VerificationError { location: instruction.location, message: message.to_owned() };
         // (number required, number removed, number added)
         let (required, pop, push) = match instruction.op {
@@ -114,20 +116,28 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::BuildDict(n) => (2*n, 2*n, 1),
             Op::GetIndex => (2, 2, 1),
             Op::StoreIndex => (3, 3, 0),
-            Op::Return => (1, 1, 0),
-            Op::Jump(_) | Op::Halt => (0, 0, 0),
+            Op::Raise | Op::Return => (1, 1, 0),
+            Op::Try(_) | Op::EndTry | Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
         if height < required { return Err(fail("stack underflow")); }
+        let (floor, parent) = active.map(|id| states[id].expect("verified Try")).unwrap_or((0, None));
+        if height - pop < floor { return Err(fail("operand crosses protected stack boundary")); }
+        if active.is_some() && matches!(instruction.op, Op::Halt | Op::Return) {
+            return Err(fail("unclosed exception handler"));
+        }
         let next_height = (height - pop).checked_add(push).ok_or_else(|| fail("stack height overflow"))?;
         max_stack = max_stack.max(height).max(next_height);
-        let mut visit = |target: usize| -> Result<(), VerificationError> {
+        let mut visit = |target: usize, depth: usize, handler: Option<usize>| -> Result<(), VerificationError> {
             if target >= code.len() { return Err(fail("control flow falls past end of program")); }
-            match heights[target] {
-                Some(existing) if existing != next_height => {
+            match states[target] {
+                Some((existing, _)) if existing != depth => {
                     return Err(fail("inconsistent stack height at control-flow join"));
                 }
+                Some((_, scope)) if scope != handler => {
+                    return Err(fail("inconsistent exception handlers at control-flow join"));
+                }
                 Some(_) => {}
-                None => { heights[target] = Some(next_height); work.push_back(target); }
+                None => { states[target] = Some((depth, handler)); work.push_back(target); }
             }
             Ok(())
         };
@@ -138,12 +148,22 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::Return => {
                 if height != 1 { return Err(fail("Return requires exactly one operand")); }
             }
-            Op::Jump(target) => visit(target)?,
-            Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
-                visit(target)?;
-                visit(ip + 1)?;
+            Op::Raise => {}
+            Op::Try(target) => {
+                let caught = height.checked_add(1).ok_or_else(|| fail("handler stack overflow"))?;
+                visit(target, caught, active)?;
+                visit(ip + 1, height, Some(ip))?;
             }
-            _ => visit(ip + 1)?,
+            Op::EndTry => {
+                if active.is_none() { return Err(fail("no active exception handler")); }
+                visit(ip + 1, height, parent)?;
+            }
+            Op::Jump(target) => visit(target, next_height, active)?,
+            Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
+                visit(target, next_height, active)?;
+                visit(ip + 1, next_height, active)?;
+            }
+            _ => visit(ip + 1, next_height, active)?,
         }
     }
     Ok(max_stack)
@@ -162,6 +182,19 @@ mod tests {
             classes: Vec::new(),
             modules: Vec::new(),
             code: ops.iter().copied().map(|op| Instruction { op, location: Location { line: 1, column: 1 } }).collect(),
+        }
+    }
+    #[test]
+    fn checks_exception_edges_and_protected_operands() {
+        for ops in [
+            vec![Op::Try(9), Op::Halt],
+            vec![Op::Raise],
+            vec![Op::EndTry, Op::Halt],
+            vec![Op::Try(2), Op::Halt, Op::Pop, Op::Halt],
+            vec![Op::Constant(0), Op::Try(3), Op::Pop, Op::Print(2), Op::Halt],
+            vec![Op::Try(2), Op::Constant(0), Op::Pop, Op::Halt],
+        ] {
+            assert!(verify(&program(&ops)).is_err(), "{ops:?}");
         }
     }
     #[test]

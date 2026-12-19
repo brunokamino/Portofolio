@@ -32,7 +32,7 @@
 | F5.2 Objects | Classes, constructors, fields, methods | Correct binding, arity and lifecycle; GC roots and cycle reclamation |
 | F5.P Performance checkpoint (prioritized before F5.3) | Same-host A/B, reference benchmark, hot-path optimization and performance regression gate | Semantic equivalence, release samples, repeat measurements, profile before representation changes, native baseline before stable progression |
 | F5.3a Native standard library | math, statistics, random, time, json | Registry reuse, API contracts, bounded native work, differential tests |
-| F5.3b Language ergonomics and exceptions | try/except/raise, keyword/default arguments, from-import, packages, tuple/bytes/set, context managers | Exceptions unwind across frames; resource limits remain fatal; contracts tested |
+| F5.3b Language ergonomics and exceptions | Explicit try/except/raise implemented. Next steps include keyword/default arguments, from-import, packages, tuple/bytes/set, context managers | Exceptions unwind across frames; resource limits remain fatal; contracts tested |
 | F5.3c Automation library | pathlib, io, os, csv, datetime, logging, argparse, re | File/resource lifetime, deterministic error handling, cross-platform tests |
 | F5.3d Desktop (optional) | tkinter-inspired native GUI module | Optional backend, callback rooting, main-thread event loop, visual GUI integration tests |
 | F6 Runtime | Heap/GC, serialized bytecode, verifier, safe resource limits | Cycle reclamation, malformed bytecode rejection, compatible version headers, observable failure modes |
