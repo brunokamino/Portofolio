@@ -1,0 +1,31 @@
+interface Resumivel:
+    def resumo(self) -> str:
+        pass
+
+class Conta implements Resumivel:
+    def __init__(self, inicial: int):
+        self.saldo = inicial
+
+    @property
+    def saldo(self) -> int:
+        return self.__saldo
+
+    @saldo.setter
+    def saldo(self, valor: int):
+        if valor < 0:
+            raise ValueError("Saldo negativo")
+        self.__saldo = valor
+
+    def resumo(self) -> str:
+        return f"Saldo: {self.saldo}"
+
+class ContaEspecial(Conta):
+    pass
+
+def relatorio(conta: Resumivel) -> str:
+    return conta.resumo()
+
+conta = ContaEspecial(100)
+conta.saldo += 25
+print(relatorio(conta))
+print(isinstance(conta, Resumivel))

@@ -238,7 +238,7 @@ impl Heap {
                 };
                 loop {
                     charge(budget, 1)?;
-                    if class == *parent {
+                    if class == *parent || p.classes[class].contracts.contains(parent) {
                         return Ok(Bool(true));
                     }
                     let Some(base) = p.classes[class].parent else {

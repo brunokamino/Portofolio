@@ -116,6 +116,8 @@ impl Compiler {
             .names;
         let id = self.program.functions.len();
         self.program.functions.push(Function {
+            parameter_types: vec![],
+            result_type: None,
             name: if iteration.is_some() {
                 "<listcomp>"
             } else {
@@ -146,7 +148,7 @@ impl Compiler {
             ExprKind::Attr(obj, n) => {
                 self.expression(obj);
                 self.emit(Op::Dup, span);
-                let index = self.string_constant(n);
+                let index = self.attribute(n);
                 self.emit(Op::GetAttr(index), span);
                 Some(index)
             }

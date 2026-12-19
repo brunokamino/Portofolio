@@ -137,6 +137,8 @@ pub enum StmtKind {
         alias: String,
     },
     Class {
+        interface: bool,
+        implements: Vec<String>,
         name: String,
         parent: Option<String>,
         body: Vec<Stmt>,

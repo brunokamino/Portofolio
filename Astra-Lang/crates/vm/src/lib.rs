@@ -41,6 +41,7 @@ enum FrameExit {
         exit: usize,
     },
     Normal,
+    Setter,
     Construct(Value),
     Module(usize),
 }
@@ -80,6 +81,7 @@ pub struct Vm<'a> {
     native_state: astra_stdlib::State,
     heap: Heap,
     field_keys: Vec<usize>,
+    guarded_writes: Vec<bool>,
     module_states: Vec<u8>,
     object_limit: Option<usize>,
     call_limit: usize,
@@ -130,6 +132,26 @@ impl<'a> Vm<'a> {
             specialize: true,
             heap: Heap::default(),
             // First occurrence remains stable when the REPL appends constants.
+            // A write may invoke a setter or violate a contract. Keep these names on
+            // the ordinary dispatcher even when the receiver changes at a hot site.
+            guarded_writes: {
+                let mut names = std::collections::HashSet::new();
+                for c in &program.classes {
+                    names.extend(c.properties.iter().map(|p| p.name.as_str()));
+                    if c.interface {
+                        names.extend(c.methods.iter().map(|(n, _)| n.as_str()));
+                    }
+                }
+                if names.is_empty() {
+                    vec![]
+                } else {
+                    program
+                        .constants
+                        .iter()
+                        .map(|v| matches!(v,Value::Str(s) if names.contains(s.as_str())))
+                        .collect()
+                }
+            },
             field_keys: if program.classes.is_empty() {
                 Vec::new()
             } else {
@@ -187,6 +209,33 @@ impl<'a> Vm<'a> {
     ) -> Result<ExecutionStats, RuntimeError> {
         self.specialize = false;
         self.execute(output, observer)
+    }
+    fn accessor(
+        &mut self,
+        receiver: usize,
+        function: usize,
+        arg: Option<Value>,
+    ) -> Result<(), &'static str> {
+        if self.frames.len() > self.call_limit {
+            return Err("VM call depth limit exceeded");
+        }
+        let mut locals = self.local_pool.pop().unwrap_or_default();
+        locals.resize_with(self.program.functions[function].locals.len(), || None);
+        locals[0] = Some(Value::Instance(receiver));
+        let exit = if let Some(value) = arg {
+            locals[1] = Some(value);
+            FrameExit::Setter
+        } else {
+            FrameExit::Normal
+        };
+        self.frames.push(Frame {
+            function: Some(function),
+            ip: 0,
+            stack_base: self.stack.len(),
+            locals,
+            exit,
+        });
+        Ok(())
     }
     fn execute(
         &mut self,
@@ -281,7 +330,11 @@ impl<'a> Vm<'a> {
                         actual = &self.program.classes[id].name;
                         loop {
                             let c = &self.program.classes[id];
-                            if c.name == *expected {
+                            if c.name == *expected
+                                || c.contracts
+                                    .iter()
+                                    .any(|&i| self.program.classes[i].name == *expected)
+                            {
                                 valid = true;
                                 break;
                             }
@@ -655,6 +708,9 @@ impl<'a> Vm<'a> {
                                 .classes
                                 .get(class)
                                 .ok_or_else(|| fail("invalid class index"))?;
+                            if meta.interface {
+                                return Err(fail("cannot instantiate an interface"));
+                            }
                             if let Some((_, init)) =
                                 meta.methods.iter().find(|(name, _)| name == "__init__")
                             {
@@ -820,6 +876,10 @@ impl<'a> Vm<'a> {
                                 .heap
                                 .instance_attr(receiver, self.field_keys[index])
                                 .map_err(|e| fail(&e))?;
+                            if let Some(prop) = self.program.classes[class].property(name) {
+                                self.accessor(receiver, prop.get, None).map_err(fail)?;
+                                continue;
+                            }
                             if let Some(value) = field {
                                 value
                             } else {
@@ -845,6 +905,9 @@ impl<'a> Vm<'a> {
                             }
                         }
                         Value::Class(class) => {
+                            if self.program.classes[class].interface {
+                                return Err(fail("cannot call an interface stub"));
+                            }
                             let (_, id) = self.program.classes[class]
                                 .methods
                                 .iter()
@@ -885,10 +948,32 @@ impl<'a> Vm<'a> {
                     self.stack.push(value);
                 }
                 Op::StoreAttr(index) => {
-                    debug_assert!(matches!(self.program.constants[index], Value::Str(_)));
+                    let Value::Str(name) = &self.program.constants[index] else {
+                        return Err(fail("invalid attribute name"));
+                    };
                     let object = pop(&mut self.stack, base, location)?;
                     let value = pop(&mut self.stack, base, location)?;
                     if let Value::Instance(id) = object {
+                        if self.guarded_writes.get(index) == Some(&true) {
+                            let class = self.heap.instance_class(id).map_err(|e| fail(&e))?;
+                            if self.program.classes[class].contracts.iter().any(|&i| {
+                                self.program.classes[i]
+                                    .methods
+                                    .iter()
+                                    .any(|(n, _)| n == name)
+                            }) {
+                                return Err(fail(&format!(
+                                    "cannot shadow interface method '{name}'"
+                                )));
+                            }
+                            if let Some(prop) = self.program.classes[class].property(name) {
+                                let setter = prop
+                                    .set
+                                    .ok_or_else(|| fail(&format!("read-only property '{name}'")))?;
+                                self.accessor(id, setter, Some(value)).map_err(fail)?;
+                                continue;
+                            }
+                        }
                         self.heap
                             .set_instance_attr(id, self.field_keys[index], value)
                             .map_err(|e| fail(&e))?;
@@ -1071,6 +1156,12 @@ impl<'a> Vm<'a> {
                             continue;
                         }
                         FrameExit::Normal => result,
+                        FrameExit::Setter => {
+                            if result != Value::None {
+                                return Err(fail("setter must return None"));
+                            }
+                            continue;
+                        }
                         FrameExit::Construct(instance) => {
                             if result != Value::None {
                                 return Err(fail("__init__ must return None"));

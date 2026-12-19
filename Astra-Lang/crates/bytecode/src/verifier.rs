@@ -64,6 +64,12 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             });
         }
 
+        class
+            .validate_members(program, id)
+            .map_err(|message| VerificationError {
+                location: default_location,
+                message,
+            })?;
         let mut tagged = std::collections::HashSet::new();
         let mut owned = std::collections::HashSet::new();
         for (name, id) in &class.methods {
@@ -118,6 +124,8 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     let mut max_stack = verify_chunk(program, &program.code, None)?;
     for function in &program.functions {
         if (!function.generator && function.code.iter().any(|i| matches!(i.op, Op::Yield)))
+            || (!function.parameter_types.is_empty()
+                && function.parameter_types.len() != function.arity)
             || function.defaults.len() > function.arity
             || function.defaults.iter().any(|v| {
                 !matches!(
@@ -374,6 +382,95 @@ fn verify_chunk(
     Ok(max_stack)
 }
 
+// Shared by source compilation and deserialization. Validate indices before dereferencing.
+impl crate::Class {
+    pub fn validate_members(&self, program: &Program, index: usize) -> Result<(), String> {
+        if self.interface
+            && (self.parent.is_some()
+                || !self.contracts.is_empty()
+                || !self.properties.is_empty()
+                || !self.class_methods.is_empty()
+                || !self.statics.is_empty())
+        {
+            return Err("invalid interface declaration".into());
+        }
+        if let Some(base) = self.parent {
+            let p = program.classes.get(base).ok_or("invalid parent")?;
+            if p.interface || !p.contracts.iter().all(|c| self.contracts.contains(c)) {
+                return Err("invalid inherited interface".into());
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for prop in &self.properties {
+            if !seen.insert(&prop.name)
+                || prop.name == "__init__"
+                || self.methods.iter().any(|(n, _)| n == &prop.name)
+            {
+                return Err("invalid property name".into());
+            }
+            for (id, arity) in [(Some(prop.get), 1), (prop.set, 2)] {
+                if let Some(i) = id {
+                    if !program.functions.get(i).is_some_and(|f| {
+                        !f.generator
+                            && f.arity == arity
+                            && f.defaults.is_empty()
+                            && f.locals.len() >= arity
+                    }) {
+                        return Err(format!("invalid accessor for {}", prop.name));
+                    }
+                }
+            }
+        }
+        let mut required = std::collections::HashSet::new();
+        for &id in &self.contracts {
+            let contract = program
+                .classes
+                .get(id)
+                .filter(|c| id < index && c.interface && required.insert(id))
+                .ok_or("invalid interface reference")?;
+            for (name, want) in &contract.methods {
+                let message = || {
+                    format!(
+                        "{} must implement {}.{} with compatible parameters",
+                        self.name, contract.name, name
+                    )
+                };
+                let (_, got) = self
+                    .methods
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .ok_or_else(message)?;
+                let a = program.functions.get(*want).ok_or_else(message)?;
+                let b = program.functions.get(*got).ok_or_else(message)?;
+                let compatible = |want: Option<&String>, actual: Option<&String>| {
+                    want.map_or(true, |t| t == "Any" || actual == Some(t))
+                };
+                if !compatible(a.result_type.as_ref(), b.result_type.as_ref())
+                    || a.parameter_types
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .any(|(i, want)| {
+                            !compatible(
+                                want.as_ref(),
+                                b.parameter_types.get(i).and_then(Option::as_ref),
+                            )
+                        })
+                    || self.class_methods.contains(got)
+                    || self.statics.contains(got)
+                    || b.generator
+                    || a.arity != b.arity
+                    || b.defaults.len() < a.defaults.len()
+                    || a.locals.get(1..a.arity) != b.locals.get(1..b.arity)
+                {
+                    return Err(message());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +551,8 @@ mod tests {
     fn checks_function_metadata_and_chunk_context() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            parameter_types: vec![],
+            result_type: None,
             generator: false,
             defaults: vec![],
             name: "f".into(),
@@ -481,6 +580,8 @@ mod tests {
     fn iterator_and_return_cleanup_stack_effects() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            parameter_types: vec![],
+            result_type: None,
             generator: false,
             defaults: vec![],
             name: "bad".into(),

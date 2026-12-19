@@ -188,7 +188,12 @@ impl Parser {
         }
         let mut decorators = Vec::new();
         while self.accept(&Kind::At) {
-            decorators.push(self.identifier("decorator")?);
+            let mut d = self.identifier("decorator")?;
+            if self.accept(&Kind::Dot) {
+                self.require_word("setter")?;
+                d.push_str(".setter");
+            }
+            decorators.push(d);
             self.expect(&Kind::Newline, "end of decorator")?;
         }
         if !decorators.is_empty() && !self.at(&Kind::Def) {
@@ -240,7 +245,14 @@ impl Parser {
                 span,
                 kind: StmtKind::Match(subject, cases),
             });
-        } else if self.accept(&Kind::Class) {
+        } else if self.at(&Kind::Class)
+            || (matches!(&self.current().kind,Kind::Name(n) if n=="interface")
+                && matches!(
+                    self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                    Some(Kind::Name(_))
+                ))
+        {
+            let interface = matches!(self.advance().kind, Kind::Name(_));
             let name = self.identifier("class name")?;
             let parent = if self.accept(&Kind::LParen) {
                 let n = self.identifier("base class")?;
@@ -249,10 +261,26 @@ impl Parser {
             } else {
                 None
             };
+            let mut implements = Vec::new();
+            if matches!(&self.current().kind,Kind::Name(n) if n=="implements") {
+                self.advance();
+                loop {
+                    implements.push(self.identifier("interface name")?);
+                    if !self.accept(&Kind::Comma) {
+                        break;
+                    }
+                }
+            }
             let body = self.suite()?;
             return Ok(Stmt {
                 span,
-                kind: StmtKind::Class { name, parent, body },
+                kind: StmtKind::Class {
+                    interface,
+                    implements,
+                    name,
+                    parent,
+                    body,
+                },
             });
         } else if self.accept(&Kind::With) {
             let manager = self.expression(0)?;

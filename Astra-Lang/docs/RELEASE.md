@@ -1,4 +1,4 @@
-# Astra 0.11.0 em desenvolvimento
+# Astra 0.12.0 em desenvolvimento
 
 Os pacotes desta versão são experimentais. Extraia o ZIP antes de executar. A pasta inclui o programa, exemplos, documentação, a extensão em código-fonte e as licenças das dependências. BUILD.txt informa a plataforma e o compilador. SHA256SUMS registra o conteúdo do pacote.
 
@@ -43,4 +43,4 @@ ASTRA_DIST=target/setup python installer/test_install.py -v
 
 Sem --targets a montagem requer os três arquivos de release. Instale as bibliotecas Rust dos alvos. Para compilação cruzada forneça as variáveis CARGO_TARGET_*_LINKER correspondentes. Para Windows, use --zig com o caminho do Zig para gerar o recurso de manifesto. O instalador inclui os arquivos na compilação. Os testes usam diretórios temporários e verificam a execução, a recusa de sobrescrita e a detecção de arquivos modificados. Execute os testes em cada plataforma antes de promover uma versão estável.
 
-Para incluir os testes de atualização, defina também `ASTRA_PREVIOUS_DIST` com o diretório dos instaladores Language e Runtime da versão 0.10 para o mesmo sistema. Sem esse diretório, dois testes ficam marcados como ignorados. Confira o [relatório F16](F16.md).
+Para incluir os testes de atualização, defina também `ASTRA_PREVIOUS_DIST` com o diretório dos instaladores Language e Runtime da versão 0.11 para o mesmo sistema. Sem esse diretório, dois testes ficam marcados como ignorados. Confira o [relatório atual](F17_F19.md).

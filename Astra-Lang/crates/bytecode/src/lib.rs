@@ -373,6 +373,10 @@ pub struct Instruction {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Function {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameter_types: Vec<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_type: Option<String>,
     #[serde(default)]
     pub generator: bool,
     pub name: String,
@@ -385,6 +389,12 @@ pub struct Function {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Class {
     #[serde(default)]
+    pub interface: bool,
+    #[serde(default)]
+    pub contracts: Vec<usize>,
+    #[serde(default)]
+    pub properties: Vec<Property>,
+    #[serde(default)]
     pub statics: Vec<usize>,
     #[serde(default)]
     pub class_methods: Vec<usize>,
@@ -393,7 +403,17 @@ pub struct Class {
     pub name: String,
     pub methods: Vec<(String, usize)>,
 }
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Property {
+    pub name: String,
+    pub get: usize,
+    pub set: Option<usize>,
+}
 impl Class {
+    pub fn property(&self, n: &str) -> Option<&Property> {
+        self.properties.iter().find(|p| p.name == n)
+    }
+
     pub fn bind(&self, class: usize, receiver: usize, function: usize) -> Value {
         if self.class_methods.contains(&function) {
             Value::ClassMethod { class, function }

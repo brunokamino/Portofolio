@@ -112,7 +112,7 @@ benchmarks must be repeated before claims about 0.6 performance. File and deskto
 ## F6 native program images
 
 `astra build file.astra` writes file.astc with embedded module bytecode. The first
-eight bytes are ASTC, version byte 4 (versions 1 through 3 remain readable) and three reserved zero bytes. A little-endian
+eight bytes are ASTC, version byte 5 (versions 1 through 4 remain readable) and three reserved zero bytes. A little-endian
 u32 payload length precedes tagged UTF-8 JSON. Decoding enforces an 8 MiB image
 cap, checks version, length, operands, stack states and handler joins. Heap
 handles cannot be imported as constants. Use run, check or disassemble on the image.
@@ -152,3 +152,7 @@ ASTC 3 adds unpack, recovery and parallel execution instructions. Parent indices
 ASTC 4 stores class method IDs separately from static method IDs. Older images default to an empty class method list. A bound class method captures a class ID and a function ID. Neither is a heap reference. Method lookup starts at the lexical parent for super calls, with the dynamic class passed to a class method. Instance fields always take precedence over cached methods.
 
 Field keys use the first matching string constant in the append-only program. The first field lives inside the arena slot. Two through four fields use a vector and the fifth promotes the instance to a hash map. All representations trace their values during collection. See [F15](F15.md).
+
+## 0.12
+
+ASTC 5 adds CheckType, method signature annotations, interface IDs and property accessors. The verifier validates contract references, parameter names and arity, annotations and accessor shapes before dispatch. Getter and setter frames use the VM call limit and the regular collector roots. Names that could refer to accessors or required methods fall back to ordinary dispatch on writes. Private names use the lexical class index, which stays stable in append-only sessions.
