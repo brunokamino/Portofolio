@@ -252,7 +252,7 @@ pub struct Instruction {
     pub location: Location,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Function {
     pub name: String,
     pub defaults: Vec<Value>,
@@ -261,12 +261,12 @@ pub struct Function {
     pub code: Vec<Instruction>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Class {
     pub name: String,
     pub methods: Vec<(String, usize)>,
 }
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Module {
     pub name: String,
     pub init: usize,

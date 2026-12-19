@@ -1,3 +1,6 @@
+mod developer;
+mod lsp;
+mod packages;
 use astra_compiler::compile_with_modules;
 use astra_syntax::{parse, Stmt, StmtKind};
 use astra_vm::Vm;
@@ -7,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -21,6 +24,11 @@ fn main() -> ExitCode {
 fn launch() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "repl" => return developer::repl(),
+        [cmd] if cmd == "lsp" => return lsp::serve().map_err(|e| e.to_string()),
+        [cmd] if cmd == "install" => return packages::restore(),
+        [cmd, file] if cmd == "install" => return packages::install(file),
+        [cmd, file] if cmd == "fmt" => return developer::format_file(file),
         [] => {
             println!("{HELP}");
             return Ok(());
@@ -35,7 +43,12 @@ fn launch() -> Result<(), String> {
         }
         _ => {}
     }
-    if args.len() < 2 || !matches!(args[0].as_str(), "build" | "run" | "check" | "disassemble") {
+    if args.len() < 2
+        || !matches!(
+            args[0].as_str(),
+            "debug" | "profile" | "build" | "run" | "check" | "disassemble"
+        )
+    {
         return Err(format!("invalid arguments\n{HELP}"));
     }
     let command = &args[0];
@@ -112,6 +125,7 @@ fn launch() -> Result<(), String> {
             fs::write(&target, astra_bytecode::encode(&program)?).map_err(|e| e.to_string())?;
             println!("{}", target.display());
         }
+        "debug" | "profile" => developer::observe(&program, command == "debug")?,
         "check" => println!("{path}: syntax and bytecode OK"),
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
@@ -183,7 +197,11 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
         } else {
             stem.with_extension("astra")
         };
-        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let source = if path.exists() {
+            fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
+        } else {
+            packages::load(base, &name)?
+        };
         let body = parse(&source).map_err(|e| format!("{}:{e}", path.display()))?;
         collect_imports(&body, &mut pending);
         loaded.insert(name, body);

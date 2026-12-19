@@ -66,3 +66,83 @@ fn bytecode_survives_source_removal() {
     let out = p.run(&["run", "entry.astra", "--max-objects", "1"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("live object limit"));
 }
+impl Project {
+    fn input(&self, args: &[&str], data: &str) -> Output {
+        use std::{io::Write, process::Stdio};
+        let mut child = self
+            .cmd()
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(data.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        output
+    }
+}
+#[test]
+fn repl_format_debug_profile() {
+    let p = Project::new("dev");
+    let out = p.input(
+        &["repl"],
+        "x = [1]\nappend(x,2)\nprint(x)\ndef f(a):\n    return a+2\n\nf(3)\n:quit\n",
+    );
+    assert_eq!(out.stdout, b"None\n[1, 2]\n5\n");
+    p.write("a.astra", "if True:\n  print('ok')  ");
+    p.ok(&["fmt", "a.astra"]);
+    p.ok(&["fmt", "a.astra"]);
+    assert_eq!(
+        fs::read_to_string(p.0.join("a.astra")).unwrap(),
+        "if True:\n    print('ok')\n"
+    );
+    let debug = p.input(&["debug", "a.astra"], "b 2\nc\n");
+    assert_eq!(debug.stdout, b"ok\n");
+    assert!(String::from_utf8_lossy(&debug.stderr).contains("line 2"));
+    let profile = p.run(&["profile", "a.astra"]);
+    assert!(String::from_utf8_lossy(&profile.stderr).contains("instructions="));
+}
+#[test]
+fn locked_reinstall_rejects_changed_source() {
+    let p = Project::new("local");
+    fs::create_dir(p.0.join("vendor")).unwrap();
+    p.write("vendor/demo.astra", "x = 3");
+    p.ok(&["install", "vendor/demo.astra"]);
+    p.write("entry.astra", "from demo import x\nprint(x)");
+    assert_eq!(p.ok(&["run", "entry.astra"]), "3\n");
+    fs::remove_dir_all(p.0.join(".astra-packages")).unwrap();
+    p.ok(&["install"]);
+    assert_eq!(p.ok(&["run", "entry.astra"]), "3\n");
+    p.write("vendor/demo.astra", "x = 9");
+    assert!(!p.run(&["install"]).status.success());
+}
+#[test]
+fn lsp_opens_and_clears_diagnostics() {
+    use serde_json::json;
+    let p = Project::new("lsp");
+    let mut input = String::new();
+    for msg in [
+        json!({"method":"initialize","id":1}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.astra","text":"print("}}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.astra"},"contentChanges":[{"text":"print(1)"}]}}),
+        json!({"method":"shutdown","id":2}),
+        json!({"method":"exit"}),
+    ] {
+        let body = msg.to_string();
+        input.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+    }
+    let out = String::from_utf8(p.input(&["lsp"], &input).stdout).unwrap();
+    assert!(
+        out.contains("capabilities")
+            && out.contains("severity")
+            && out.contains("\"diagnostics\":[]")
+            && out.contains("\"id\":2")
+    );
+}

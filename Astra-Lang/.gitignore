@@ -2,3 +2,4 @@
 *.astc
 
 /validation/playground.rs
+/.astra-packages/

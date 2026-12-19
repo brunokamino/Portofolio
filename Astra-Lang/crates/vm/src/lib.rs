@@ -1,4 +1,6 @@
 mod automation;
+mod session;
+pub use session::Session;
 mod heap;
 mod native;
 mod operations;
@@ -139,6 +141,20 @@ impl<'a> Vm<'a> {
         mut self,
         output: &mut impl Write,
     ) -> Result<ExecutionStats, RuntimeError> {
+        self.execute(output, |_, _, _, _| Ok(()))
+    }
+    pub fn run_observed(
+        mut self,
+        output: &mut impl Write,
+        observer: impl FnMut(Location, Op, usize, &[Value]) -> Result<(), String>,
+    ) -> Result<ExecutionStats, RuntimeError> {
+        self.execute(output, observer)
+    }
+    fn execute(
+        &mut self,
+        output: &mut impl Write,
+        mut observer: impl FnMut(Location, Op, usize, &[Value]) -> Result<(), String>,
+    ) -> Result<ExecutionStats, RuntimeError> {
         let verified = verify(self.program).map_err(|e| RuntimeError {
             location: e.location,
             message: format!("invalid bytecode: {}", e.message),
@@ -188,6 +204,8 @@ impl<'a> Vm<'a> {
                 location,
                 message: message.to_owned(),
             };
+            observer(location, instruction.op, frame_index, &self.stack[base..])
+                .map_err(|e| fail(&e))?;
             if let Some(remaining) = &mut self.remaining {
                 if *remaining == 0 {
                     return Err(fail("VM step limit exceeded"));

@@ -22,7 +22,7 @@ for name, path in by_name.items():
     spec = tomllib.loads((path / "Cargo.toml").read_text())
     for dependency, attrs in spec.get("dependencies", {}).items():
         if dependency not in by_name:
-            assert dependency in {"time", "regex", "csv", "serde", "serde_json"}, dependency
+            assert dependency in {"sha2", "time", "regex", "csv", "serde", "serde_json"}, dependency
             continue
         assert (path / attrs["path"]).resolve() == by_name[dependency], f"bad dependency path: {dependency}"
 lock = tomllib.loads((root / "Cargo.lock").read_text())
