@@ -75,7 +75,8 @@ The exact bundled test source remains at the verified checkpoint in Git. It can 
 | Final QA | Complete | 55/55 in each profile; 150 oracle cases; 1,000 fuzz inputs | Native verification pending |
 | F5.1 modules | Complete (draft) | 63/63 debug and release including new tests | Native verification pending |
 | F5.2 classes | Complete (draft) | 63/63 debug and release including new tests | Native verification pending |
-| F5.3–F9 | Planned | Not implemented | Not applicable |
+| F5.3a native stdlib | Complete (draft subset) | 84/84 debug and release, 150 additional Python-oracle cases | Native verification pending |
+| F5.3b–F9 | Planned | Not implemented | Not applicable |
 
 Keep the pull request as draft until native checks and review are complete. Continue implementation in the draft branch, with exceptions and standard library as the next F5 deliverable.
 
@@ -95,3 +96,12 @@ Keep the pull request as draft until native checks and review are complete. Cont
 - Two same-process release A/B benchmark executions, seven samples per implementation per case: calls took 17.03–18.27% less time, objects 7.88–8.43%, arithmetic 3.52–5.64%, dictionaries 1.93–3.65%; collection timings were inconclusive (-0.45% to +1.84% time reduction). Native Rust references matched outputs. See PERFORMANCE.md for actual medians and limitations.
 - All six Python reference fixtures executed locally, and Python harness unit tests cover mocked pass/fail/output-mismatch gates. These are not native Astra-versus-Python speed tests.
 - Native controlled-host A/B and Python timings, Cargo, formatting and lint gates remain pending, so the PR stays draft. No representation rewrite or new opcodes were introduced.
+
+## Astra 0.6.0 — native standard library
+
+- Initial code checkpoint: 3ff00111f247b1dc9e1ea4b4e69bcd26cf8c785a (80/80 tests passed in both profiles).
+- Final code/test checkpoint: 0b019a9121ba6a8333e2ca3699542217bda4c1d6.
+- Official Rust Playground stable, edition 2021: **84 tests passed in debug and 84 in release; zero failures**. Adds 17 tests versus the 0.5 performance checkpoint. Includes 150 new deterministic Python stdlib oracle cases (50 math, 60 statistics, 40 JSON), for a combined 300 Python-oracle programs, plus the original 1,000-input parser fuzz smoke test and six benchmark output fixtures.
+- Verified native aliasing, module import without sibling files, numerical domains/overflow, sequence work budget, deterministic random state and bounded shuffle, time monotonicity, strict JSON grammar/Unicode/limits, roundtrip and cycle rejection under GC. Inventory generated from CPython 3.12.16; no claim of full Python library compatibility.
+- Offline structural validation passed for six Cargo manifests, local dependency paths, lockfile metadata and reproducible bundle. Three mocked benchmark-harness Python unit tests passed. The native stdlib code uses no third-party Cargo dependencies.
+- Native Cargo workspace, actual CLI invocation, MSRV, rustfmt/Clippy, cross-platform validation and 0.6 native performance recheck are still pending. Rust Playground is not a controlled same-host CPython performance test. Tkinter is a design/roadmap only; no GUI backend or window was implemented or tested. Keep the PR in draft.

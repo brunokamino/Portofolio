@@ -31,7 +31,7 @@ Binary arithmetic is left-associative. and/or evaluate left-to-right and return 
 
 ## Errors
 
-Syntax errors and runtime errors report line and column. Syntax checking does not validate whether a global name will be defined on the executed path. VM step limits are optional and count instructions, not elapsed time. Source/bytecode is not sandboxed.
+Syntax errors and runtime errors report line and column. Syntax checking does not validate whether a global name will be defined on the executed path. VM step limits are optional and count instructions and estimated bounded native work, not elapsed time. Source/bytecode is not sandboxed.
 
 ## Functions (0.2 draft)
 
@@ -70,3 +70,14 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Instance attributes may be assigned dynamically using `obj.name = value`, evaluating RHS first. Reading checks the instance fields before resolving a class method. A method accessed on an instance retains its receiver when stored or passed; a method accessed on the class requires an explicit receiver argument.
 - Instance equality is identity-based; mutable instance fields can contain arbitrary runtime values. Class and module identifiers refer to immutable compiled metadata. Instance fields and bound receivers are traced by GC, including a pending constructor's instance.
 - Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, package or relative imports, writable module exports, exception handling.
+
+## Standard library (0.6 draft)
+
+Native imports use the same syntax as sibling module imports. Reserved names:
+math, statistics, random, time, json. The names resolve to immutable module
+identities without local files; named exports are accessed with dot notation
+and may be aliased as callable values. Native collections use existing
+references; random shuffle mutates its list. See [STDLIB.md](STDLIB.md) for the
+implemented APIs, numerical semantics, state model, explicit JSON/sequence
+limits, and deliberate incompatibilities with Python. Higher-level APIs
+including tkinter are planned, not yet available.
