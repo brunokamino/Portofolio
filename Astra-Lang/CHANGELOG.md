@@ -2,6 +2,12 @@
 
 ## 0.12.0 em desenvolvimento
 
+### F30 · 19/12/2026 · 16h50 de Brasília
+
+- Adicionadas `pathlib.mkdir`, `pathlib.makedirs` e `pathlib.listdir` com
+  `--allow-io`, limites de listagem e ordenação determinística. Sem dependências
+  novas. Arquivos ASTC que usam essas funções exigem a VM atualizada.
+
 ### F30 · 19/12/2026 · 16h44 de Brasília
 
 - Adicionadas quatro APIs nativas para leitura e escrita binárias por blocos: `io.open_binary`, `io.read_bytes`, `io.write_bytes` e `io.append_bytes`. O fechamento reutiliza `io.close`.

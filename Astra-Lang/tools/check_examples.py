@@ -97,6 +97,9 @@ def verify_native_docs(folder):
     verify(binary, "--allow-io", "")
     if (folder / "destino.bin").read_bytes() != payload:
         raise ValueError("binary copy differs from source")
+    verify(example("pathlib.listdir("), "--allow-io", "[]\n")
+    if not (folder / "relatorios" / "dezembro").is_dir():
+        raise ValueError("missing directory from pathlib example")
     verify(csv, "--allow-io", "2 2 True\n")
     verify(db, "--allow-db", '[["19.90"]]\n')
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -107,7 +110,7 @@ def verify_native_docs(folder):
         finally:
             server.shutdown()
             thread.join()
-    if len(blocks) != 4:
+    if len(blocks) != 5:
         raise ValueError("unexpected native guide example without verification")
     print(f"{len(blocks)} native guide examples verified locally")
 

@@ -106,3 +106,43 @@ fn binary_write_validation_precedes_truncate() {
     assert!(result.is_err());
     assert_eq!(data, [1, 2, 3]);
 }
+
+#[test]
+fn directory_roundtrip() {
+    let root = std::env::temp_dir().join(format!("astra-{}-f30-dir", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let src = format!(
+        r#"import pathlib
+p={root:?}
+print(len(pathlib.listdir(p)))
+z=pathlib.join(p,"z")
+pathlib.mkdir(z)
+a=pathlib.join(p,"a")
+child=pathlib.join(a,"child")
+pathlib.makedirs(child)
+pathlib.makedirs(child)
+names=pathlib.listdir(p)
+print(len(names),names[0],names[1],len(pathlib.listdir(a)))
+try:
+    pathlib.mkdir(z)
+except OSError:
+    print("exists")"#
+    );
+    let result = run(&src, true, None);
+    let created = root.join("a").join("child").is_dir();
+    fs::remove_dir_all(root).unwrap();
+    assert!(created);
+    assert_eq!(result.unwrap(), "0\n2 a z 1\nexists\n");
+}
+
+#[test]
+fn directory_permissions_and_invalid_paths() {
+    let root = std::env::temp_dir().join(format!("astra-{}-f30-deny", std::process::id()));
+    for method in ["mkdir", "makedirs", "listdir"] {
+        let src = format!("import pathlib\npathlib.{method}({root:?})");
+        assert!(run(&src, false, None).unwrap_err().contains("--allow-io"));
+    }
+    assert!(!root.exists());
+    let src = "import pathlib\npathlib.makedirs('')";
+    assert!(run(src, true, None).unwrap_err().contains("nonempty"));
+}

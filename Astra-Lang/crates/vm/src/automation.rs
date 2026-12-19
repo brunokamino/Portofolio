@@ -34,6 +34,9 @@ fn extended(f: F) -> bool {
             | PathlibSize
             | PathlibIsFile
             | PathlibIsDir
+            | PathlibListdir
+            | PathlibMkdir
+            | PathlibMakedirs
     )
 }
 pub fn handles(f: F) -> bool {

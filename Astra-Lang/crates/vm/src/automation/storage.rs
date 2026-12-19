@@ -97,6 +97,18 @@ impl Host {
         let res = &mut self.resources;
         let invalid = "invalid or closed resource";
         match (f, args) {
+            (PathlibListdir, [Str(path)]) => list_dir(path, heap, left),
+            (PathlibMkdir, [Str(path)]) => {
+                std::fs::create_dir(path).map_err(err)?;
+                Ok(Bool(true))
+            }
+            (PathlibMakedirs, [Str(path)]) => {
+                if path.is_empty() || Path::new(path).components().count() > 256 {
+                    return Err("expected a nonempty path with at most 256 components".into());
+                }
+                std::fs::create_dir_all(path).map_err(err)?;
+                Ok(Bool(true))
+            }
             (PathlibIsFile, [Str(path)]) => Ok(Bool(Path::new(path).is_file())),
             (PathlibIsDir, [Str(path)]) => Ok(Bool(Path::new(path).is_dir())),
             (PathlibSize, [Str(path)]) => {
@@ -444,4 +456,25 @@ fn read_batch(
         }
     }
     Ok(heap.new_list(out))
+}
+
+fn list_dir(path: &str, heap: &mut Heap, left: &mut Option<u64>) -> Result<Value, String> {
+    let mut names = Vec::new();
+    let mut size = 0;
+    for entry in std::fs::read_dir(path).map_err(err)? {
+        if names.len() == 65536 {
+            return Err("directory exceeds 65536 entries".into());
+        }
+        let name = entry
+            .map_err(err)?
+            .file_name()
+            .into_string()
+            .map_err(|_| "directory entry is not UTF-8")?;
+        charge(left, name.len() + 1)?;
+        size += name.len();
+        check(size, CAP)?;
+        names.push(name);
+    }
+    names.sort_unstable();
+    Ok(heap.new_list(names.into_iter().map(Str).collect()))
 }

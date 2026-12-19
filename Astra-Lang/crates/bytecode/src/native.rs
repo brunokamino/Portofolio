@@ -158,6 +158,9 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     IoReadBytes => (Io, "read_bytes"),
     IoWriteBytes => (Io, "write_bytes"),
     IoAppendBytes => (Io, "append_bytes"),
+    PathlibListdir => (Pathlib, "listdir"),
+    PathlibMkdir => (Pathlib, "mkdir"),
+    PathlibMakedirs => (Pathlib, "makedirs"),
 }
 
 impl NativeModule {
