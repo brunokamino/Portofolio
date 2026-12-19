@@ -8,6 +8,8 @@ A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Par
 
 [**Guia em português**](docs/GUIA_PT_BR.md) · [Exemplos de código](docs/GUIA_PT_BR.md#variaveis) · [Relatório por carteira](docs/GUIA_PT_BR.md#relatorio) · [Astra e Python](docs/GUIA_PT_BR.md#comparacao)
 
+[Instaladores e integração com Python](docs/INSTALACAO.md) · [Como compilar e testar os instaladores](docs/RELEASE.md)
+
 ## Novidades da 0.8
 
 Agrupe declarações com `vars:`, escolha um valor padrão para `None` com `??`

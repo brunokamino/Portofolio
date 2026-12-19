@@ -194,3 +194,9 @@ Rustfmt, strict Clippy, workspace checks and eight CLI examples passed.
 Windows x64 GNU and macOS arm64 passed all-target checks and cross-linking.
 Native execution on those platforms remains pending. The Apple build used
 Zig without a local Apple SDK.
+
+## F16 experimental installers on Astra 0.8
+
+The Linux x86_64 review passed 530 tests in debug and 530 in release, including 400 generated fixtures per configuration. Both installed editions and the portable Python package passed installer/test_install.py. Tests covered paths containing spaces and non-ASCII characters, REPL input, UTF-8 source, argument isolation, step limits, syntax errors, filesystem opt-in, altered payload detection and preservation of existing files. The example prints 250.0 in Astra and 250 in Python.
+
+Windows x64 and macOS arm64 installers were cross-linked. The Windows resource directory includes an asInvoker manifest. Native execution of these installers, the Windows dialog and the Tk window still require validation. No signing or notarization was performed.

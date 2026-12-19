@@ -30,3 +30,15 @@ A validação cruzada usou Rust 1.100.1 e Zig 0.13.0 no Linux. O alvo Apple usou
 - Validar os pacotes, os eventos gráficos e o editor em cada plataforma.
 - Conferir as medições em [PERFORMANCE.md](PERFORMANCE.md) e investigar a inicialização e o acesso a coleções.
 - Obter CI sem falhas, revisão independente e reprodução dos binários.
+
+## Instaladores por usuário da Astra 0.8
+
+O [guia de instalação](INSTALACAO.md) descreve as duas edições e a distribuição Python portátil. Para montar os instaladores, gere primeiro os arquivos de release com tools/package_release.py para os alvos desejados. O exemplo abaixo compila e testa no Linux x64.
+
+```sh
+python tools/package_release.py --out target/dist
+python installer/build.py --input target/dist --out target/setup --targets x86_64-unknown-linux-gnu
+ASTRA_DIST=target/setup python installer/test_install.py -v
+```
+
+Sem --targets a montagem requer os três arquivos de release. Instale as bibliotecas Rust dos alvos. Para compilação cruzada forneça as variáveis CARGO_TARGET_*_LINKER correspondentes. Para Windows, use --zig com o caminho do Zig para gerar o recurso de manifesto. O instalador inclui os arquivos na compilação. Os testes usam diretórios temporários e verificam a execução, a recusa de sobrescrita e a detecção de arquivos modificados. Execute os testes em cada plataforma antes de promover uma versão estável.

@@ -95,3 +95,7 @@ F13.1 adds multiline expressions, declaration groups, None fallback and
 pipelines. See [declarations.astra](../examples/declarations.astra) and
 [language rules](LANGUAGE.md#f131-multiline-expressions-and-declarations).
 Additional dictionary APIs and bytecode specialization remain future work.
+
+## F16 preview · per-user distribution
+
+The Astra 0.8 preview includes Language and Runtime installers and a portable Python launcher. See [installation](INSTALACAO.md) and [release checks](RELEASE.md). This standalone deliverable does not close the remaining F13–F15 work. Native Windows and macOS validation, signing and upgrade support are open.

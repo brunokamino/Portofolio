@@ -1,0 +1,5 @@
+import math
+
+pagamentos = [150, None, 0]
+total = [x ?? 100 for x in pagamentos] |> math.fsum
+print(total)
