@@ -1,6 +1,7 @@
 use super::{heap::Heap, native::charge};
 use astra_bytecode::{NativeFunction as F, Value};
 use F::*;
+mod editor;
 mod services;
 mod storage;
 fn extended(f: F) -> bool {
@@ -48,6 +49,7 @@ pub fn handles(f: F) -> bool {
                 | PathlibExists
                 | IoReadText
                 | IoWriteText
+                | OsEditor
                 | OsBridge
                 | OsGetcwd
                 | OsPlatform
@@ -77,6 +79,7 @@ pub struct Host {
     pub(super) db: bool,
     pub(super) max_file: Option<usize>,
     resources: Box<storage::Resources>,
+    editor: Option<Box<editor::Session>>,
     pub io: bool,
     pub gui: bool,
     pub args: Vec<String>,
@@ -118,6 +121,25 @@ impl Host {
                 check(s.len(), if path { CAP } else { limit })?;
                 charge(left, s.len())?;
             }
+        }
+        if let (OsEditor, [Str(message)]) = (f, args) {
+            if !self.gui || !self.io {
+                return Err("editor requires --gui and --allow-io".into());
+            }
+            if self.editor.is_none() {
+                let bin = self
+                    .python
+                    .as_deref()
+                    .ok_or("editor requires --python PATH")?;
+                self.editor = Some(Box::new(editor::Session::start(bin, self.db)?));
+            }
+            let mut session = self.editor.take().unwrap();
+            if let Some(event) = session.exchange(message)? {
+                charge(left, event.len())?;
+                self.editor = Some(session);
+                return Ok(Str(event));
+            }
+            return Ok(Value::None);
         }
         if let (OsBridge, [Str(request)]) = (f, args) {
             let bin = self.python.as_ref().ok_or("requires --python PATH")?;

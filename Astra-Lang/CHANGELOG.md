@@ -1,5 +1,11 @@
 # Changelog
 
+## AstraPad++ · experimental
+
+- Novo comando pad, biblioteca astra.editor e sessão os.editor com interface Tk. O nome astra.editor agora tem precedência sobre módulos locais.
+- Abas, arquivos, edições, callbacks persistentes, comandos SQL, prévias de dados, execução e depuração. [Instalação, permissões e limites](docs/ASTRAPAD.md).
+- O programa exige Python com Tk. Nenhuma instalação automática de bibliotecas Python.
+
 ## Próxima versão experimental
 
 - [Guia de recursos, dependências e limites](docs/NEXT.md). Sem promoção de versão estável.

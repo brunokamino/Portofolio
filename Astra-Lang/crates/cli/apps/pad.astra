@@ -1,0 +1,10 @@
+import astra.editor as pad
+
+app = pad.Editor("AstraPad++")
+app.register("Remover linhas duplicadas", pad.unique_lines)
+app.register("Ordenar linhas", pad.sort_lines)
+app.register("Converter em maiúsculas", pad.uppercase)
+app.register("Converter em minúsculas", pad.lowercase)
+app.register("SQL Server  ·  Lista IN", pad.sql_in)
+app.register("SQL Server  ·  Tabela #Lista", pad.sql_temp)
+app.run()

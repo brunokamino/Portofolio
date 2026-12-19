@@ -72,3 +72,22 @@ if sys.platform.startswith("linux"):
         native.build(binary)
         assert subprocess.check_output([binary, "3", "4"], timeout=10).strip() == b"17"
     print("ASTC numeric JIT and AOT verified")
+
+with tempfile.TemporaryDirectory() as temp:
+    invoke(temp, "check", str(repository / "crates/cli/apps/pad.astra"))
+    script = Path(temp) / "tools.astra"
+    script.write_text(r"""import astra.editor as pad
+print(pad.sql_in("001\nO'Brien"))
+print(pad.unique_lines("a\nb\na"))
+print(pad.sort_lines("b\na"))
+print(pad.sql_temp("007"))
+""", encoding="utf-8")
+    expected = "IN (N'001', N'O''Brien')\na\nb\na\nb\nCREATE TABLE #Lista (Valor nvarchar(max) NOT NULL);\nINSERT INTO #Lista (Valor) VALUES\n(N'007');\n"
+    assert invoke(temp, "run", script.name, "--types") == expected
+    try:
+        invoke(temp, "pad")
+    except RuntimeError as exc:
+        assert "--python" in str(exc), exc
+    else:
+        raise AssertionError("missing interpreter accepted")
+    print("AstraPad++ application, SQL tools and interpreter gate verified")
