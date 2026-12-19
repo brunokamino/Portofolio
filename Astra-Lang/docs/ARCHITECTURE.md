@@ -1,4 +1,4 @@
-# Architecture — Astra v0.5 Development
+# Architecture — Astra v0.6 Development
 
 ## Design goals
 
@@ -95,3 +95,17 @@ Classes use immutable metadata with method function IDs. Instances hold a class 
 ## Measured VM optimization checkpoint (F5.P)
 
 Frames now recycle bounded, cleared local-slot vectors (at most 32 retained vectors, each capacity at most 1024); arguments move directly from the operand stack into the local slots without an intermediary allocation. Recycled slots contain no values and therefore are not GC roots. Integer Add/Sub/Mul use checked in-place operations when both operand tags are integers; dynamic and overflow behavior remain unchanged. The bytecode API and verifier stack effects remain identical. See PERFORMANCE.md for timing evidence and the native measurement gate.
+
+## Native standard library (F5.3a)
+
+An immutable NativeModule/NativeFunction registry lives with bytecode metadata.
+Compiler imports native names as constant module values; local sibling loading
+skips those names. Existing GetAttr resolves native exports; Call dispatches via
+Builtin::Native. Thus no new opcodes, jumps or stack effects are required.
+The astra-stdlib crate implements pure numerical, random/time state and JSON
+operations; VM-owned collections are accessed only through the native bridge. State
+is per VM, clocks initialize lazily; native sequence and JSON operations are bounded,
+debit estimated work from the step budget and cannot run GC mid-instruction.
+The standard-library registry extends the Value/Builtin representation, so native
+benchmarks must be repeated before claims about 0.6 performance. Host APIs and
+GUI adapters remain separate planned capabilities.

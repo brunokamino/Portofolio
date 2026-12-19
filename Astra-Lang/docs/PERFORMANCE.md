@@ -57,3 +57,13 @@ The generator assumes the baseline VM has the same bytecode API. Full sample arr
 - Investigate collection indexing/dict hashing/temporary string allocations and bound-method creation with focused tests.
 - Profile data layout and interpreter dispatch. Decide whether to keep the enum/stack layout or prototype a compact representation behind a validated bytecode boundary. Do not ship a JIT or unsafe hot path based on these microbenchmarks alone.
 - Recheck GC pressure and memory retention in long-lived programs before expanding exceptions, library allocations or concurrency.
+
+
+## Compatibility note for 0.6 and later
+
+The original A/B generator requires a matching bytecode API. To reproduce the
+recorded 0.5 experiment, run it from the tested 0.5 candidate checkpoint
+(`cbf16522583206157d9d570cd8053fa1437b3c3a`) against its recorded 0.5 baseline.
+Astra 0.6 adds native module and builtin enum variants; mixing a legacy VM source
+with the new registry would not be a valid same-API comparison. Use two
+separately built native executable versions for cross-version comparison.

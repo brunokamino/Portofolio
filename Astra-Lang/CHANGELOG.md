@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 Development
+
+- Independent native library crate and immutable module registry.
+- First subsets of math, statistics, random, time and json; bounded native sequence and JSON operations.
+- Python standard library coverage inventory and roadmap for automation, data, GUI, networking and advanced modules.
+
 ## 0.5.0 Development — performance checkpoint
 
 - Bounded reusable call-local storage, direct argument movement and checked integer fast paths.

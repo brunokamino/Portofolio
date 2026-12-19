@@ -96,3 +96,15 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
     }
     Ok(loaded)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_imports_never_require_sibling_files() {
+        let ast = parse("import math\nimport statistics\nimport random\nimport time\nimport json").unwrap();
+        let modules = load_modules(Path::new("missing_native_module_test_dir/entry.astra"), &ast).unwrap();
+        assert!(modules.is_empty());
+        assert!(compile_with_modules(&ast, &modules).is_ok());
+    }
+}

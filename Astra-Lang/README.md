@@ -2,7 +2,7 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.5.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. O desempenho da VM foi medido contra a versão anterior e referências em Rust; a comparação nativa contra Python ainda não foi medida.
+Versão: **0.6.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. O desempenho da VM foi medido contra a versão anterior e referências em Rust; a comparação nativa contra Python ainda não foi medida.
 
 ## Quick start
 
@@ -89,6 +89,7 @@ cargo run -p astra -- run examples/modules_main.astra
 | `astra-syntax` | Lexer, parser Pratt, AST e diagnóstico sintático |
 | `astra-bytecode` | Valores, instruções, programa e desmontagem |
 | `astra-compiler` | Geração de bytecode, tabela de símbolos e saltos |
+| `astra-stdlib` | Implementação nativa das bibliotecas padrão, independente da VM |
 | `astra-vm` | VM de pilha, operações e erros de runtime |
 | `astra` | Interface de linha de comando e testes de integração |
 
@@ -147,3 +148,19 @@ python tools/benchmark.py --runs 7 --json benchmark-results.json
 O último comando compila Astra em release e compara programas equivalentes com o Python do mesmo computador; verifica a saída antes de medir e alterna a ordem das repetições. O tempo medido inclui o startup de cada processo. Não foram medidos ganhos de velocidade nesta versão. Os testes diferenciais usam apenas a parte da sintaxe compatível com Python.
 
 O checkpoint de desempenho antecipado, resultados A/B e critérios de regressão estão em [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Bibliotecas padrão (0.6)
+
+```python
+import math
+import statistics as stats
+import json
+import random
+
+random.seed(7)
+print(math.sqrt(144))
+print(stats.mean([12, 15, 18]))
+print(json.dumps({"resultado": math.factorial(5)}))
+```
+
+Cinco módulos nativos: `math`, `statistics`, `random`, `time` e `json` (subconjuntos; não são bibliotecas Python executadas pela Astra). Confira as APIs, diferenças de compatibilidade e a proposta de `tkinter` em [docs/STDLIB.md](docs/STDLIB.md), e o inventário dos módulos em [docs/STDLIB_INVENTORY.md](docs/STDLIB_INVENTORY.md). Exemplo: `cargo run -p astra -- run examples/stdlib.astra`.

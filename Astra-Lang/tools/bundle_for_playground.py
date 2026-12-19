@@ -52,6 +52,7 @@ def embed_example(match):
 tests = re.sub(r'include_str!\("\.\./\.\./\.\./(examples|benchmarks)/([^"]+)"\)', embed_example, tests)
 bundle += "#[cfg(test)]\n" + mod("integration_tests", qualify(tests))
 bundle += "#[cfg(test)]\n" + mod("differential_tests", qualify(read("cli/tests/differential.rs")))
+bundle += "#[cfg(test)]\n" + mod("stdlib_differential_tests", qualify(read("cli/tests/stdlib_differential.rs")))
 
 if len(sys.argv) > 2:
     print("usage: bundle_for_playground.py [output.rs]", file=sys.stderr)
