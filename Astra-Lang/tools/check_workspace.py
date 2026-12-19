@@ -21,19 +21,18 @@ for member in members:
 for name, path in by_name.items():
     spec = tomllib.loads((path / "Cargo.toml").read_text())
     for dependency, attrs in spec.get("dependencies", {}).items():
-        assert dependency in by_name and "path" in attrs, f"unexpected dependency: {dependency}"
+        if dependency not in by_name:
+            assert dependency in {"time", "regex", "csv", "serde", "serde_json"}, dependency
+            continue
         assert (path / attrs["path"]).resolve() == by_name[dependency], f"bad dependency path: {dependency}"
 lock = tomllib.loads((root / "Cargo.lock").read_text())
 locked = {p["name"]: p for p in lock["package"]}
-assert set(locked) == set(by_name), "lockfile package set differs from workspace"
+assert set(locked) >= set(by_name), "lockfile package set differs from workspace"
 for name, path in by_name.items():
     deps = tomllib.loads((path / "Cargo.toml").read_text()).get("dependencies", {})
     assert sorted(locked[name].get("dependencies", [])) == sorted(deps), f"lockfile dependencies for {name}"
     assert locked[name]["version"] == workspace["workspace"]["package"]["version"], f"lockfile version for {name}"
-bundle = subprocess.check_output([sys.executable, str(root / "tools/bundle_for_playground.py")])
-assert bundle.startswith(b"// GENERATED validation bundle")
-generated = root / "validation/playground.rs"
-if generated.exists():
-    assert generated.read_bytes() == bundle, "generated validation bundle is stale"
-print(f"PASS: UTF-8, {len(members)} Cargo manifests, local dependencies, lockfile metadata, deterministic validation bundle")
-print("NOT CHECKED: Rust compilation, tests, formatting or runtime execution")
+for package in lock["package"]:
+    if package["name"] not in by_name:
+        assert package["source"].startswith("registry+") and package["checksum"]
+print("PASS: UTF-8, manifests, dependency paths and locked packages")

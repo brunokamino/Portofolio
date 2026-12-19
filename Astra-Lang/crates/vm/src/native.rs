@@ -5,7 +5,7 @@ use astra_stdlib::json::{self, Json};
 use astra_stdlib::{self as library, State, MAX_SEQUENCE_ITEMS};
 use std::collections::HashSet;
 
-fn charge(remaining: &mut Option<u64>, work: usize) -> Result<(), String> {
+pub(super) fn charge(remaining: &mut Option<u64>, work: usize) -> Result<(), String> {
     if let Some(left) = remaining {
         let work = u64::try_from(work).map_err(|_| "native work count overflow")?;
         if *left < work {

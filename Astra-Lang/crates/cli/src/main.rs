@@ -7,7 +7,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -42,6 +42,9 @@ fn launch() -> Result<(), String> {
     let path = &args[1];
     let mut budget = None;
     let mut stats = false;
+    let mut allow_io = false;
+    let mut gui = false;
+    let mut argv = Vec::new();
     let mut i = 2;
     while i < args.len() {
         if command != "run" {
@@ -56,6 +59,12 @@ fn launch() -> Result<(), String> {
                         .parse::<u64>()
                         .map_err(|_| "invalid step limit".to_string())?,
                 );
+            }
+            "--allow-io" => allow_io = true,
+            "--gui" => gui = true,
+            "--" => {
+                argv = args[i + 1..].to_vec();
+                break;
             }
             "--stats" if !stats => stats = true,
             _ => return Err(format!("invalid arguments\n{HELP}")),
@@ -73,7 +82,7 @@ fn launch() -> Result<(), String> {
         "check" => println!("{path}: syntax and bytecode OK"),
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
-            let mut vm = Vm::new(&program);
+            let mut vm = Vm::new(&program).with_host(allow_io, gui, argv);
             if let Some(limit) = budget {
                 vm = vm.with_step_limit(limit);
             }

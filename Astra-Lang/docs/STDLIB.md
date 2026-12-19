@@ -133,3 +133,22 @@ throughput, validating outputs before timing. Avoid per-element VM callbacks
 inside native loops; keep libraries separate so performance work does not require
 rewriting the VM. Prefer vetted Rust crates for mature complex domains after
 native Cargo dependency, license and cross-platform checks are available.
+
+## F5.3c initial automation APIs
+
+| Module | Calls |
+| --- | --- |
+| pathlib | join(a,b), name(path), exists(path) |
+| io | read_text(path), write_text(path,text) returning UTF-8 byte count |
+| os | getcwd(), platform() |
+| csv | loads(text) and dumps(rows) with equal-width string rows, header included as data |
+| datetime | now(), fromtimestamp(seconds) returning UTC RFC 3339 strings |
+| logging | info(text), warning(text) to stderr |
+| argparse | flag(key) and get(key) using arguments after the CLI separator -- |
+| re | search(pattern,text) returns bool, findall(pattern,text) returns full matches using Rust regex syntax |
+
+Use --allow-io only with trusted programs. It grants access with the current user's permissions, including overwriting files. Handles close on each operation. Text input is capped at 1 MiB, regex patterns at 4096 bytes and results at 10,000 matches. The CSV parser follows the Rust csv crate, including permissive handling of quoting.
+
+## F5.3d experimental desktop
+
+Run `astra run examples/button.astra --gui` with Python 3 and Tk installed. tkinter.button(title,label,callback) runs a modal Tk event loop on a helper process's main thread. A click invokes a zero-argument Astra function or bound method once after the window closes. Closing without clicking returns None. A Python helper is required only for this optional UI. No general widget tree or native Rust renderer is provided.

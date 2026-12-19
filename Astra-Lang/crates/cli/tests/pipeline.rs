@@ -860,3 +860,33 @@ fn context_cleanup_and_immutable_collections() {
     assert!(run("t = tuple([1])\nt[0] = 2").is_err());
     assert!(run("bytes([256])").is_err());
 }
+
+#[test]
+fn automation_checks_limits_and_contracts() {
+    let src = r#"import csv
+import datetime
+import re
+import pathlib
+import os
+import argparse
+import logging
+data = [["a,b", "c"], ["ü", "3"]]
+print(csv.loads(csv.dumps(data)) == data)
+print(pathlib.name(pathlib.join("folder", "test.txt")))
+print(datetime.fromtimestamp(0))
+print(re.search("[0-9]+","123"),len(re.findall("[0-9]+","4 6")))
+print(len(os.platform()) > 0, argparse.flag("--x"))
+logging.info("ok")"#;
+    assert_eq!(
+        run_modules(src, &[]).unwrap(),
+        "True\ntest.txt\n1970-01-01T00:00:00Z\nTrue 2\nTrue False\n"
+    );
+    for src in [
+        "import re\nre.search('[','')",
+        "import csv\ncsv.loads('a,b\\nc')",
+        "import io\nio.read_text('x')",
+        "import tkinter\ntkinter.button('a','b',None)",
+    ] {
+        assert!(run(src).is_err());
+    }
+}

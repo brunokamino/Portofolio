@@ -145,3 +145,7 @@ Positive numbers indicate slower execution. All six stdout comparisons matched C
 
 Both final runs passed the 5% gate. Startup varied too much to infer a speedup.
 Windows, macOS, independent review and remote CI remain separate release checks.
+
+## F5.3b–d continuation
+
+Native Linux debug tests covered named arguments, context unwinding, GC, packages, command arguments, denied file access, CSV, UTC and regex. Both new F5.3b pipeline cases failed before implementation. The Tk entry point was tested with GUI disabled. No display was available for an interactive window check. Cargo.lock now pins external crates. The legacy single-file Playground and A/B bundlers target the earlier dependency-free snapshot at 184d197 and are superseded by Cargo workspace tests and the executable comparison.

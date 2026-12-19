@@ -1,3 +1,4 @@
+mod automation;
 mod heap;
 mod native;
 mod operations;
@@ -64,6 +65,7 @@ pub struct Vm<'a> {
     globals: Vec<Option<Value>>,
     frames: Vec<Frame>,
     local_pool: Vec<Vec<Option<Value>>>,
+    host: automation::Host,
     native_state: astra_stdlib::State,
     heap: Heap,
     module_states: Vec<u8>,
@@ -100,12 +102,17 @@ impl<'a> Vm<'a> {
                 exit: FrameExit::Normal,
             }],
             local_pool: Vec::new(),
+            host: Default::default(),
             native_state: astra_stdlib::State::default(),
             call_limit: DEFAULT_CALL_LIMIT,
             remaining: None,
             heap: Heap::default(),
             module_states: vec![0; program.modules.len()],
         }
+    }
+    pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
+        self.host = automation::Host { io, gui, args };
+        self
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
         self.remaining = Some(limit);
@@ -297,7 +304,30 @@ impl<'a> Vm<'a> {
                         .checked_sub(count)
                         .filter(|n| *n >= base)
                         .ok_or_else(|| fail("stack underflow"))?;
-                    let callee = self.stack[first].clone();
+                    let mut callee = self.stack[first].clone();
+                    let mut argc = argc;
+                    if matches!(
+                        callee,
+                        Value::Builtin(Builtin::Native(
+                            astra_bytecode::NativeFunction::TkinterButton
+                        ))
+                    ) {
+                        if !keys.is_empty() {
+                            return Err(fail("button expects positional arguments"));
+                        }
+                        let callback = self
+                            .host
+                            .button(&self.stack[first + 1..])
+                            .map_err(|e| fail(&e))?;
+                        self.stack.truncate(first);
+                        let Some(cb) = callback else {
+                            self.stack.push(Value::None);
+                            continue;
+                        };
+                        callee = cb;
+                        self.stack.push(callee.clone());
+                        argc = 0;
+                    }
                     let (id, receiver, exit) = match callee {
                         Value::Builtin(builtin) => {
                             if !keys.is_empty() {
@@ -312,6 +342,9 @@ impl<'a> Vm<'a> {
                                 Builtin::Len => self.heap.len(args),
                                 Builtin::Append => self.heap.append(args),
                                 Builtin::Keys => self.heap.keys(args),
+                                Builtin::Native(function) if automation::handles(function) => self
+                                    .host
+                                    .call(function, args, &mut self.heap, &mut self.remaining),
                                 Builtin::Native(function) => native::call(
                                     function,
                                     args,
