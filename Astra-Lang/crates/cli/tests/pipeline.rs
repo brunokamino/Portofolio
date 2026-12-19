@@ -835,3 +835,28 @@ fn exceptions_require_complete_syntax() {
         assert!(parse(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn argument_binding_and_imports() {
+    assert_eq!(run("from math import sqrt as root\ndef f(a,b=4,c=3):\n    return a + b * c\nprint(f(1,c=2),f(c=1,a=5),root(16))").unwrap(),"9 9 4.0\n");
+    for call in ["f(1,a=2)", "f(b=1)", "f(x=3)", "f(a=1,2)", "f(a=1,a=2)"] {
+        assert!(run(&format!("def f(a,b=0):\n    return a\n{call}")).is_err());
+    }
+    assert!(run("def f(a=0,b):\n    pass").is_err());
+    assert_eq!(
+        run("class A:\n    def f(self,n=4):\n        return n\nprint(A().f(),A().f(n=2))").unwrap(),
+        "4 2\n"
+    );
+}
+#[test]
+fn context_cleanup_and_immutable_collections() {
+    let class="class C:\n    def __enter__(self):\n        return 8\n    def __exit__(self):\n        print('exit')\n";
+    let body="def f():\n    with C() as c:\n        return c\nprint(f())\ntry:\n    with C() as c:\n        raise c\nexcept Exception as e:\n    print(e)";
+    assert_eq!(
+        run_modules(&format!("{class}{body}"), &[]).unwrap(),
+        "exit\n8\nexit\n8\n"
+    );
+    assert_eq!(run_modules("t = tuple([[2],3])\ns = set([3,1,3])\nb = bytes([0,255])\nprint(t[0][0],len(s),b[-1],s == set([1,3]))",&[]).unwrap(),"2 2 255 True\n");
+    assert!(run("t = tuple([1])\nt[0] = 2").is_err());
+    assert!(run("bytes([256])").is_err());
+}

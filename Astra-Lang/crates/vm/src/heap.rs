@@ -1,6 +1,6 @@
 //! VM-owned collection heap with stable handles and iterative mark/sweep.
 use super::operations;
-use astra_bytecode::{IteratorValue, RangeIterator, Value};
+use astra_bytecode::{Builtin, IteratorValue, RangeIterator, Value};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -90,7 +90,12 @@ impl Default for Heap {
 }
 fn handle(value: &Value) -> Option<usize> {
     match value {
-        Value::List(id) | Value::Dict(id) | Value::Instance(id) => Some(*id),
+        Value::Tuple(id)
+        | Value::Bytes(id)
+        | Value::Set(id)
+        | Value::List(id)
+        | Value::Dict(id)
+        | Value::Instance(id) => Some(*id),
         Value::BoundMethod { receiver, .. } => Some(*receiver),
         Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => {
             Some(*id)
@@ -225,6 +230,48 @@ impl Heap {
             _ => Err("invalid instance handle".into()),
         }
     }
+    pub fn convert(
+        &mut self,
+        kind: Builtin,
+        args: &[Value],
+        remaining: &mut Option<u64>,
+    ) -> Result<Value, String> {
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        match args {
+            [] => {}
+            [source] => {
+                let Value::Iterator(mut iter) = self.iterator(source.clone())? else {
+                    unreachable!()
+                };
+                let mut count = 0;
+                while let Some(v) = self.next_item(&mut iter)? {
+                    count += 1;
+                    if count > astra_stdlib::MAX_SEQUENCE_ITEMS {
+                        return Err("sequence item limit exceeded".into());
+                    }
+                    if let Some(left) = remaining {
+                        *left = left.checked_sub(1).ok_or("VM step limit exceeded")?;
+                    }
+                    match kind {
+                        Builtin::Bytes if !matches!(v, Value::Int(0..=255)) => {
+                            return Err("bytes expects integers in 0..255".into())
+                        }
+                        Builtin::Set if !seen.insert(Key::new(v.clone())?) => continue,
+                        _ => items.push(v),
+                    }
+                }
+            }
+            _ => return Err("expected zero or one iterable".into()),
+        }
+        let id = self.allocate(Object::List(items));
+        Ok(match kind {
+            Builtin::Tuple => Value::Tuple(id),
+            Builtin::Bytes => Value::Bytes(id),
+            Builtin::Set => Value::Set(id),
+            _ => unreachable!(),
+        })
+    }
     pub fn new_list(&mut self, items: Vec<Value>) -> Value {
         Value::List(self.allocate(Object::List(items)))
     }
@@ -244,14 +291,16 @@ impl Heap {
     }
     pub fn truthy(&self, value: &Value) -> Result<bool, String> {
         match value {
-            Value::List(id) => Ok(!self.list(*id)?.is_empty()),
+            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
+                Ok(!self.list(*id)?.is_empty())
+            }
             Value::Dict(id) => Ok(!self.dict(*id)?.entries.is_empty()),
             v => Ok(v.truthy()),
         }
     }
     pub fn get_index(&self, value: Value, key: Value) -> Result<Value, String> {
         match value {
-            Value::List(id) => {
+            Value::Tuple(id) | Value::Bytes(id) | Value::List(id) => {
                 let items = self.list(id)?;
                 Ok(items[index(&key, items.len())?].clone())
             }
@@ -302,7 +351,9 @@ impl Heap {
     }
     pub fn len(&self, args: &[Value]) -> Result<Value, String> {
         let n: i128 = match args {
-            [Value::List(id)] => self.list(*id)?.len() as i128,
+            [Value::Tuple(id) | Value::Set(id) | Value::Bytes(id) | Value::List(id)] => {
+                self.list(*id)?.len() as i128
+            }
             [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
             [Value::Str(s)] => s.chars().count() as i128,
             [Value::Range(range)] => {
@@ -341,7 +392,7 @@ impl Heap {
             Value::Range(range) if range.step != 0 => {
                 IteratorValue::Range(RangeIterator::new(range))
             }
-            Value::List(id) => {
+            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
                 self.list(id)?;
                 IteratorValue::List { id, index: 0 }
             }
@@ -398,7 +449,21 @@ impl Heap {
         let mut seen = HashSet::new();
         while let Some((a, b)) = pending.pop() {
             match (a, b) {
-                (Value::List(a), Value::List(b)) => {
+                (Value::Set(a), Value::Set(b)) => {
+                    let keys = |id| {
+                        self.list(id)?
+                            .iter()
+                            .cloned()
+                            .map(Key::new)
+                            .collect::<Result<HashSet<_>, String>>()
+                    };
+                    if keys(a)? != keys(b)? {
+                        return Ok(false);
+                    }
+                }
+                (Value::Tuple(a), Value::Tuple(b))
+                | (Value::Bytes(a), Value::Bytes(b))
+                | (Value::List(a), Value::List(b)) => {
                     let left = self.list(a)?;
                     let right = self.list(b)?;
                     if a == b || !seen.insert((a, b)) {
@@ -446,7 +511,7 @@ impl Heap {
             return Ok("...".into());
         }
         match value {
-            Value::List(id) => {
+            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
                 if !path.insert(*id) {
                     return Ok("[...]".into());
                 }
@@ -455,7 +520,16 @@ impl Heap {
                     items.push(self.format_value(item, true, depth + 1, path)?);
                 }
                 path.remove(id);
-                Ok(format!("[{}]", items.join(", ")))
+                let content = items.join(", ");
+                Ok(match value {
+                    Value::Tuple(_) => {
+                        format!("({content}{})", if items.len() == 1 { "," } else { "" })
+                    }
+                    Value::Set(_) if items.is_empty() => "set()".into(),
+                    Value::Set(_) => format!("{{{content}}}"),
+                    Value::Bytes(_) => format!("bytes([{content}])"),
+                    _ => format!("[{content}]"),
+                })
             }
             Value::Dict(id) => {
                 if !path.insert(*id) {

@@ -36,6 +36,9 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             | Value::Instance(_)
             | Value::BoundMethod { .. }
             | Value::Iterator(_)
+            | Value::Tuple(_)
+            | Value::Bytes(_)
+            | Value::Set(_)
             | Value::List(_)
             | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
@@ -75,7 +78,15 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     }
     let mut max_stack = verify_chunk(program, &program.code, None)?;
     for function in &program.functions {
-        if function.arity > function.locals.len() {
+        if function.defaults.len() > function.arity
+            || function.defaults.iter().any(|v| {
+                !matches!(
+                    v,
+                    Value::Bool(_) | Value::None | Value::Str(_) | Value::Int(_) | Value::Float(_)
+                )
+            })
+            || function.arity > function.locals.len()
+        {
             return Err(VerificationError {
                 location: function
                     .code
@@ -109,6 +120,14 @@ fn verify_chunk(
     for instruction in code {
         let op = instruction.op;
         let message = match op {
+            Op::CallKw(n, i)
+                if !program
+                    .keywords
+                    .get(i)
+                    .is_some_and(|k| !k.is_empty() && k.len() <= n) =>
+            {
+                Some("invalid keyword arguments")
+            }
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
             Op::GetAttr(i) | Op::StoreAttr(i)
                 if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
@@ -131,7 +150,9 @@ fn verify_chunk(
             }
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
-            Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => Some("operand count overflow"),
+            Op::CallKw(n, _) | Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => {
+                Some("operand count overflow")
+            }
             Op::BuildDict(n) if n > usize::MAX / 2 => Some("dictionary operand count overflow"),
             _ => None,
         };
@@ -180,7 +201,7 @@ fn verify_chunk(
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
-            Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
+            Op::CallKw(n, _) | Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
             Op::GetIter => (1, 1, 1),
             Op::IterNext => (1, 0, 2),
             Op::BuildList(n) => (n, n, 1),
@@ -271,6 +292,7 @@ mod tests {
 
     fn program(ops: &[Op]) -> Program {
         Program {
+            keywords: vec![],
             constants: vec![Value::Int(1)],
             globals: vec!["x".into()],
             functions: Vec::new(),
@@ -340,6 +362,7 @@ mod tests {
     fn checks_function_metadata_and_chunk_context() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            defaults: vec![],
             name: "f".into(),
             arity: 0,
             locals: Vec::new(),
@@ -365,6 +388,7 @@ mod tests {
     fn iterator_and_return_cleanup_stack_effects() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            defaults: vec![],
             name: "bad".into(),
             arity: 0,
             locals: vec![],

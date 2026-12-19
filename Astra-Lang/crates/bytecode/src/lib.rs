@@ -7,6 +7,9 @@ use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
+    Tuple,
+    Bytes,
+    Set,
     Range,
     Len,
     Append,
@@ -87,6 +90,9 @@ pub enum Value {
     Builtin(Builtin),
     Range(RangeValue),
     List(usize),
+    Tuple(usize),
+    Bytes(usize),
+    Set(usize),
     Dict(usize),
     Iterator(IteratorValue),
     Class(usize),
@@ -106,6 +112,9 @@ impl Value {
             Self::Function(_)
             | Self::Builtin(_)
             | Self::Iterator(_)
+            | Self::Tuple(_)
+            | Self::Bytes(_)
+            | Self::Set(_)
             | Self::List(_)
             | Self::Dict(_)
             | Self::Class(_)
@@ -126,6 +135,9 @@ impl Value {
             Self::Function(_) => "function",
             Self::Builtin(_) => "builtin",
             Self::Range(_) => "range",
+            Self::Tuple(_) => "tuple",
+            Self::Bytes(_) => "bytes",
+            Self::Set(_) => "set",
             Self::List(_) => "list",
             Self::Dict(_) => "dict",
             Self::Iterator(_) => "iterator",
@@ -156,6 +168,9 @@ impl fmt::Display for Value {
                 f,
                 "<builtin {}>",
                 match builtin {
+                    Builtin::Tuple => "tuple",
+                    Builtin::Bytes => "bytes",
+                    Builtin::Set => "set",
                     Builtin::Range => "range",
                     Builtin::Len => "len",
                     Builtin::Append => "append",
@@ -164,6 +179,9 @@ impl fmt::Display for Value {
                 }
             ),
             Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
+            Self::Tuple(id) | Self::Bytes(id) | Self::Set(id) => {
+                write!(f, "<{} #{id}>", self.type_name())
+            }
             Self::List(id) => write!(f, "<list #{id}>"),
             Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
@@ -207,6 +225,7 @@ pub enum Op {
     JumpIfTrue(usize),
     Print(usize),
     Call(usize),
+    CallKw(usize, usize),
     GetIter,
     IterNext,
     DropBelowTop(usize),
@@ -234,6 +253,7 @@ pub struct Instruction {
 #[derive(Clone, Debug)]
 pub struct Function {
     pub name: String,
+    pub defaults: Vec<Value>,
     pub arity: usize,
     pub locals: Vec<String>,
     pub code: Vec<Instruction>,
@@ -252,6 +272,7 @@ pub struct Module {
 }
 #[derive(Clone, Debug, Default)]
 pub struct Program {
+    pub keywords: Vec<Vec<String>>,
     pub constants: Vec<Value>,
     pub globals: Vec<String>,
     pub code: Vec<Instruction>,

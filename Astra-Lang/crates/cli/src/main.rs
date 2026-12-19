@@ -110,7 +110,8 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
                 collect_imports(then_body, names);
                 collect_imports(else_body, names);
             }
-            StmtKind::While { body, .. }
+            StmtKind::With { body, .. }
+            | StmtKind::While { body, .. }
             | StmtKind::For { body, .. }
             | StmtKind::Def { body, .. }
             | StmtKind::Class { body, .. } => collect_imports(body, names),
@@ -131,7 +132,12 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
         if loaded.len() >= 128 {
             return Err("module count limit exceeded".into());
         }
-        let path = base.join(format!("{name}.astra"));
+        let stem = base.join(name.split('.').collect::<std::path::PathBuf>());
+        let path = if stem.is_dir() {
+            stem.join("__init__.astra")
+        } else {
+            stem.with_extension("astra")
+        };
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let body = parse(&source).map_err(|e| format!("{}:{e}", path.display()))?;
         collect_imports(&body, &mut pending);

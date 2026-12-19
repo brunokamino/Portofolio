@@ -96,3 +96,10 @@ initializer can be retried. Completed side effects are not rolled back.
 Only explicit raises are catchable in this subset. VM diagnostics (including arithmetic errors),
 step and call limits, I/O failures and invalid bytecode remain fatal. There is no bare rethrow,
 exception class hierarchy, multiple handlers, finally or try-else yet.
+
+## F5.3b additions
+
+- User functions, bound methods and constructors accept positional arguments followed by named arguments. Trailing defaults are scalar literals. Missing, repeated and unknown parameters are diagnosed. Native calls remain positional.
+- `from pkg.mod import symbol as alias` imports one export. Dotted imports load a file or package directory with __init__.astra relative to the entry. The last component is bound unless aliased. Parent initializers do not run implicitly.
+- `tuple(iterable)`, `bytes(iterable)` and `set(iterable)` are immutable snapshots, capped at 100,000 input items. Bytes require integers from 0 to 255. Sets use dictionary keys and iterate in insertion order. Tuple and bytes support indexing.
+- `with manager as name` calls __enter__() then __exit__() on normal completion, loop exits, return and explicit raises. Cleanup takes no arguments and cannot suppress exceptions. Fatal VM diagnostics abort execution.

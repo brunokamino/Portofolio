@@ -107,21 +107,78 @@ impl Parser {
                 span,
                 kind: StmtKind::Class { name, body },
             });
-        } else if self.accept(&Kind::Import) {
-            let module = self.identifier("module name")?;
+        } else if self.accept(&Kind::With) {
+            let manager = self.expression(0)?;
+            self.expect(&Kind::As, "as")?;
+            let alias = self.identifier("context name")?;
+            let body = self.suite()?;
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::With {
+                    manager,
+                    alias,
+                    body,
+                },
+            });
+        } else if self.at(&Kind::Import) || self.at(&Kind::From) {
+            let from = matches!(self.advance().kind, Kind::From);
+            let mut module = self.identifier("module name")?;
+            while self.accept(&Kind::Dot) {
+                module.push('.');
+                module.push_str(&self.identifier("package component")?);
+            }
+            let member = if from {
+                self.expect(&Kind::Import, "import")?;
+                Some(self.identifier("export name")?)
+            } else {
+                None
+            };
             let alias = if self.accept(&Kind::As) {
                 self.identifier("module alias")?
             } else {
-                module.clone()
+                member
+                    .clone()
+                    .unwrap_or_else(|| module.rsplit('.').next().unwrap().to_owned())
             };
-            StmtKind::Import { module, alias }
+            StmtKind::Import {
+                module,
+                alias,
+                member,
+            }
         } else if self.accept(&Kind::Def) {
             let name = self.identifier("function name")?;
             self.expect(&Kind::LParen, "'('")?;
             let mut params = Vec::new();
+            let mut defaults = Vec::new();
             if !self.at(&Kind::RParen) {
                 loop {
                     params.push(self.identifier("parameter name")?);
+                    if self.accept(&Kind::Equal) {
+                        let expr = self.expression(0)?;
+                        defaults.push(match expr.kind {
+                            ExprKind::Literal(v) => v,
+                            ExprKind::Unary(Unary::Neg, inner) => match inner.kind {
+                                ExprKind::Literal(Literal::Int(n)) if n != i64::MIN => {
+                                    Literal::Int(-n)
+                                }
+                                ExprKind::Literal(Literal::Float(n)) => Literal::Float(-n),
+                                _ => {
+                                    return Err(Diagnostic::new(
+                                        expr.span,
+                                        "expected numeric literal",
+                                    ))
+                                }
+                            },
+                            _ => {
+                                return Err(Diagnostic::new(
+                                    expr.span,
+                                    "default must be a scalar literal",
+                                ))
+                            }
+                        });
+                    } else if !defaults.is_empty() {
+                        return Err(Diagnostic::new(span, "required parameter follows default"));
+                    }
                     if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
                         break;
                     }
@@ -131,7 +188,12 @@ impl Parser {
             let body = self.suite()?;
             return Ok(Stmt {
                 span,
-                kind: StmtKind::Def { name, params, body },
+                kind: StmtKind::Def {
+                    name,
+                    params,
+                    defaults,
+                    body,
+                },
             });
         } else if self.accept(&Kind::Try) {
             let body = self.suite()?;
@@ -401,9 +463,28 @@ impl Parser {
             if min_prec <= 8 && self.at(&Kind::LParen) {
                 self.count_expr_node()?;
                 let call_span = self.advance().span;
+                let mut keywords = Vec::new();
                 let mut args = Vec::new();
                 if !self.at(&Kind::RParen) {
                     loop {
+                        if matches!(self.current().kind, Kind::Name(_))
+                            && matches!(
+                                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                                Some(Kind::Equal)
+                            )
+                        {
+                            let key = self.identifier("keyword")?;
+                            self.advance();
+                            if keywords.contains(&key) {
+                                return Err(Diagnostic::new(call_span, "repeated keyword"));
+                            }
+                            keywords.push(key);
+                        } else if !keywords.is_empty() {
+                            return Err(Diagnostic::new(
+                                call_span,
+                                "positional argument after keyword",
+                            ));
+                        }
                         args.push(self.expression(0)?);
                         if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
                             break;
@@ -413,7 +494,7 @@ impl Parser {
                 self.expect(&Kind::RParen, "')'")?;
                 lhs = Expr {
                     span: call_span,
-                    kind: ExprKind::Call(Box::new(lhs), args),
+                    kind: ExprKind::Call(Box::new(lhs), args, keywords),
                 };
                 continue;
             }

@@ -77,7 +77,7 @@ pub enum ExprKind {
     Name(String),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
-    Call(Box<Expr>, Vec<Expr>),
+    Call(Box<Expr>, Vec<Expr>, Vec<String>),
     List(Vec<Expr>),
     Dict(Vec<(Expr, Expr)>),
     Index(Box<Expr>, Box<Expr>),
@@ -103,6 +103,7 @@ pub enum StmtKind {
     },
     Import {
         module: String,
+        member: Option<String>,
         alias: String,
     },
     Class {
@@ -130,12 +131,18 @@ pub enum StmtKind {
         alias: Option<String>,
         handler: Vec<Stmt>,
     },
+    With {
+        manager: Expr,
+        alias: String,
+        body: Vec<Stmt>,
+    },
     Raise(Expr),
     Break,
     Continue,
     Def {
         name: String,
         params: Vec<String>,
+        defaults: Vec<Literal>,
         body: Vec<Stmt>,
     },
     Return(Option<Expr>),

@@ -16,7 +16,7 @@
 - Run the focused tests, then the entire workspace test suite in debug and release.
 - Run formatter and Clippy; execute CLI examples and compare expected output.
 - Recheck the diff for regressions and update specification plus changelog.
-- Publish a reviewable commit and record gate results. Open PR; merge only when required gates are green (or leave explicitly unverified).
+- Use [the summary checklist](PR_TEMPLATE.md) in each new or updated pull request. Publish a reviewable commit and record gate results. Open PR; merge only when required gates are green (or leave explicitly unverified).
 
 ## Milestones
 

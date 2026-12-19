@@ -77,6 +77,9 @@ impl<'a> Vm<'a> {
             .iter()
             .map(
                 |name| match name.rsplit("::").next().unwrap_or(name.as_str()) {
+                    "tuple" => Some(Value::Builtin(Builtin::Tuple)),
+                    "bytes" => Some(Value::Builtin(Builtin::Bytes)),
+                    "set" => Some(Value::Builtin(Builtin::Set)),
                     "range" => Some(Value::Builtin(Builtin::Range)),
                     "len" => Some(Value::Builtin(Builtin::Len)),
                     "append" => Some(Value::Builtin(Builtin::Append)),
@@ -280,7 +283,11 @@ impl<'a> Vm<'a> {
                     writeln!(output).map_err(|e| fail(&e.to_string()))?;
                     self.stack.truncate(first);
                 }
-                Op::Call(argc) => {
+                Op::Call(argc) | Op::CallKw(argc, _) => {
+                    let keys: &[String] = match instruction.op {
+                        Op::CallKw(_, id) => &self.program.keywords[id],
+                        _ => &[],
+                    };
                     let count = argc
                         .checked_add(1)
                         .ok_or_else(|| fail("call arity overflow"))?;
@@ -293,8 +300,14 @@ impl<'a> Vm<'a> {
                     let callee = self.stack[first].clone();
                     let (id, receiver, exit) = match callee {
                         Value::Builtin(builtin) => {
+                            if !keys.is_empty() {
+                                return Err(fail("native functions require positional arguments"));
+                            }
                             let args = &self.stack[first + 1..];
                             let value = match builtin {
+                                Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
+                                    self.heap.convert(builtin, args, &mut self.remaining)
+                                }
                                 Builtin::Range => build_range(args),
                                 Builtin::Len => self.heap.len(args),
                                 Builtin::Append => self.heap.append(args),
@@ -351,7 +364,9 @@ impl<'a> Vm<'a> {
                         .get(id)
                         .ok_or_else(|| fail("invalid function index"))?;
                     let offset = usize::from(receiver.is_some());
-                    if argc.checked_add(offset) != Some(function.arity) {
+                    if argc + offset > function.arity
+                        || argc + offset + function.defaults.len() < function.arity
+                    {
                         return Err(fail(&format!(
                             "{} expects {} arguments, got {argc}",
                             function.name,
@@ -365,11 +380,47 @@ impl<'a> Vm<'a> {
                     // slots. Never allocate an intermediate argument Vec.
                     let mut locals = self.local_pool.pop().unwrap_or_default();
                     locals.resize_with(function.locals.len(), || None);
-                    for (slot, value) in locals
-                        .iter_mut()
-                        .zip(receiver.into_iter().chain(self.stack.drain(first + 1..)))
-                    {
-                        *slot = Some(value);
+                    if keys.is_empty() {
+                        for (slot, value) in locals
+                            .iter_mut()
+                            .zip(receiver.into_iter().chain(self.stack.drain(first + 1..)))
+                        {
+                            *slot = Some(value);
+                        }
+                    } else {
+                        let positional = argc + offset - keys.len();
+                        for (i, v) in receiver
+                            .into_iter()
+                            .chain(self.stack.drain(first + 1..))
+                            .enumerate()
+                        {
+                            let slot = if i < positional {
+                                i
+                            } else {
+                                let key = &keys[i - positional];
+                                function.locals[..function.arity]
+                                    .iter()
+                                    .position(|s| s == key)
+                                    .ok_or_else(|| fail(&format!("unknown keyword '{key}'")))?
+                            };
+                            if locals[slot].replace(v).is_some() {
+                                return Err(fail("multiple values for parameter"));
+                            }
+                        }
+                    }
+                    if argc + offset < function.arity {
+                        let required = function.arity - function.defaults.len();
+                        for (i, slot) in locals[..function.arity].iter_mut().enumerate() {
+                            if slot.is_none() {
+                                if i < required {
+                                    return Err(fail(&format!(
+                                        "missing argument '{}'",
+                                        function.locals[i]
+                                    )));
+                                }
+                                *slot = Some(function.defaults[i - required].clone());
+                            }
+                        }
                     }
                     self.stack.pop();
                     self.frames.push(Frame {

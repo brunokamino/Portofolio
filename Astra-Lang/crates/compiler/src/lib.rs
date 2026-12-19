@@ -18,6 +18,7 @@ pub fn compile_with_modules(
         locals: None,
         loops: Vec::new(),
         try_depth: 0,
+        contexts: BTreeMap::new(),
         namespace: None,
         module_ids: HashMap::new(),
     };
@@ -67,6 +68,11 @@ impl LocalScope {
         for stmt in body {
             match &stmt.kind {
                 StmtKind::Assign(name, _) => self.add(name),
+                StmtKind::With { alias, body, .. } => {
+                    self.add(alias);
+                    self.add(&format!("$ctx{}:{}", stmt.span.line, stmt.span.column));
+                    self.collect(body);
+                }
                 StmtKind::Import { alias, .. } => self.add(alias),
                 StmtKind::Class { name, .. } | StmtKind::Def { name, .. } => self.add(name),
                 StmtKind::If {
@@ -111,6 +117,7 @@ struct Compiler {
     locals: Option<LocalScope>,
     loops: Vec<LoopScope>,
     try_depth: usize,
+    contexts: BTreeMap<usize, String>,
     namespace: Option<String>,
     module_ids: HashMap<String, usize>,
 }
@@ -187,6 +194,7 @@ impl Compiler {
         let init = self.program.functions.len();
         self.program.functions.push(Function {
             name: format!("<module {name}>"),
+            defaults: vec![],
             arity: 0,
             locals: vec![],
             code,
@@ -211,9 +219,26 @@ impl Compiler {
             self.patch(jump);
         }
     }
+    fn context_call(&mut self, key: &str, method: &str, span: Span) {
+        self.expression(&Expr {
+            kind: ExprKind::Name(key.to_owned()),
+            span,
+        });
+        let attr = self.constant(Value::Str(method.to_owned()));
+        self.emit(Op::GetAttr(attr), span);
+        self.emit(Op::Call(0), span);
+        if method == "__exit__" {
+            self.emit(Op::Pop, span);
+            self.emit_constant(Value::None, span);
+            self.store_name(key, span);
+        }
+    }
     fn leave_handlers(&mut self, depth: usize, span: Span) {
-        for _ in depth..self.try_depth {
+        for level in (depth..self.try_depth).rev() {
             self.emit(Op::EndTry, span);
+            if let Some(key) = self.contexts.get(&level).cloned() {
+                self.context_call(&key, "__exit__", span);
+            }
         }
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
@@ -244,7 +269,11 @@ impl Compiler {
                 let attr = self.constant(Value::Str(name.clone()));
                 self.emit(Op::StoreAttr(attr), span);
             }
-            StmtKind::Import { module, alias } => {
+            StmtKind::Import {
+                module,
+                alias,
+                member,
+            } => {
                 if let Some(module) = NativeModule::from_name(module) {
                     self.emit_constant(Value::NativeModule(module), span);
                 } else {
@@ -252,6 +281,10 @@ impl Compiler {
                         Diagnostic::new(span, format!("module '{module}' not found"))
                     })?;
                     self.emit(Op::ImportModule(id), span);
+                }
+                if let Some(name) = member {
+                    let id = self.constant(Value::Str(name.clone()));
+                    self.emit(Op::GetAttr(id), span);
                 }
                 self.store_name(alias, span);
             }
@@ -265,6 +298,7 @@ impl Compiler {
                         StmtKind::Def {
                             name: method,
                             params,
+                            defaults,
                             body,
                         } => {
                             if params.is_empty() {
@@ -279,6 +313,7 @@ impl Compiler {
                             let id = self.function_body(
                                 &format!("{name}.{method}"),
                                 params,
+                                defaults,
                                 body,
                                 stmt.span,
                             )?;
@@ -312,6 +347,32 @@ impl Compiler {
                 self.emit(Op::Pop, span);
             }
             StmtKind::Pass => {}
+            StmtKind::With {
+                manager,
+                alias,
+                body,
+            } => {
+                let key = format!("$ctx{}:{}", span.line, span.column);
+                self.expression(manager);
+                self.store_name(&key, span);
+                self.context_call(&key, "__enter__", span);
+                self.store_name(alias, span);
+                let catch = self.emit(Op::Try(0), span);
+                self.contexts.insert(self.try_depth, key.clone());
+                self.try_depth += 1;
+                for child in body {
+                    self.statement(child, false)?;
+                }
+                self.try_depth -= 1;
+                self.contexts.remove(&self.try_depth);
+                self.emit(Op::EndTry, span);
+                self.context_call(&key, "__exit__", span);
+                let finish = self.emit(Op::Jump(0), span);
+                self.patch(catch);
+                self.context_call(&key, "__exit__", span);
+                self.emit(Op::Raise, span);
+                self.patch(finish);
+            }
             StmtKind::Raise(value) => {
                 self.expression(value);
                 self.emit(Op::Raise, span);
@@ -429,14 +490,19 @@ impl Compiler {
                 self.leave_handlers(scope.try_depth, span);
                 self.emit(Op::Jump(begin), span);
             }
-            StmtKind::Def { name, params, body } => {
+            StmtKind::Def {
+                name,
+                params,
+                defaults,
+                body,
+            } => {
                 if !module_level || self.locals.is_some() {
                     return Err(Diagnostic::new(
                         span,
                         "function definitions must be at module level",
                     ));
                 }
-                self.function(name, params, body, span)?;
+                self.function(name, params, defaults, body, span)?;
             }
             StmtKind::Return(value) => {
                 if self.locals.is_none() {
@@ -465,11 +531,12 @@ impl Compiler {
         &mut self,
         name: &str,
         params: &[String],
+        defaults: &[Literal],
         body: &[Stmt],
         span: Span,
     ) -> Result<(), Diagnostic> {
         let global = self.global_slot(name);
-        let id = self.function_body(name, params, body, span)?;
+        let id = self.function_body(name, params, defaults, body, span)?;
         self.emit_constant(Value::Function(id), span);
         self.emit(Op::StoreGlobal(global), span);
         Ok(())
@@ -478,6 +545,7 @@ impl Compiler {
         &mut self,
         name: &str,
         params: &[String],
+        defaults: &[Literal],
         body: &[Stmt],
         span: Span,
     ) -> Result<usize, Diagnostic> {
@@ -509,6 +577,16 @@ impl Compiler {
         let id = self.program.functions.len();
         self.program.functions.push(Function {
             name: name.to_owned(),
+            defaults: defaults
+                .iter()
+                .map(|v| match v {
+                    Literal::None => Value::None,
+                    Literal::Bool(x) => Value::Bool(*x),
+                    Literal::Int(x) => Value::Int(*x),
+                    Literal::Float(x) => Value::Float(*x),
+                    Literal::Str(x) => Value::Str(x.clone()),
+                })
+                .collect(),
             arity: params.len(),
             locals: local_names,
             code,
@@ -559,12 +637,18 @@ impl Compiler {
                 let attr = self.constant(Value::Str(name.clone()));
                 self.emit(Op::GetAttr(attr), span);
             }
-            ExprKind::Call(callee, args) => {
+            ExprKind::Call(callee, args, keywords) => {
                 self.expression(callee);
                 for arg in args {
                     self.expression(arg);
                 }
-                self.emit(Op::Call(args.len()), span);
+                if keywords.is_empty() {
+                    self.emit(Op::Call(args.len()), span);
+                } else {
+                    let id = self.program.keywords.len();
+                    self.program.keywords.push(keywords.clone());
+                    self.emit(Op::CallKw(args.len(), id), span);
+                }
             }
             ExprKind::Unary(operator, value) => {
                 self.expression(value);
