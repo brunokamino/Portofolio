@@ -1,5 +1,7 @@
 # Validation report
 
+[Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
+
 [Astra 0.11 · F16 — atualização, regressões e medições de consultas](F16.md)
 
 [Astra 0.10 · F15 — fábricas herdadas, memória, testes e desempenho](F15.md)

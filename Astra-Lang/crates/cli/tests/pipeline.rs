@@ -131,7 +131,7 @@ fn parser_limits_large_expressions_and_blocks() {
 fn examples_match_expected_output() {
     assert_eq!(
         run(include_str!("../../../examples/hello.astra")).unwrap(),
-        "Olá, Astra\nVersão: 0.1\n"
+        "Olá, Astra\nVersão: 0.12.0\n"
     );
     assert_eq!(
         run(include_str!("../../../examples/fibonacci.astra")).unwrap(),

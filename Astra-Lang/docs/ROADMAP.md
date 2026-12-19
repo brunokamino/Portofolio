@@ -1,6 +1,6 @@
 # Astra engineering roadmap and quality gates
 
-## Current status — 0.8.0 development
+## Current status — 0.12.0 development
 
 F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
 F5.3d has one modal Tcl/Tk button. Visual checks and a general widget API remain open.
@@ -117,3 +117,50 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 - Implemented explicit upgrade, rollback and streamed verification for both installer editions. [Installation guide](INSTALACAO.md).
 - Revisited F14 query allocations and F15 class method dispatch in isolated workers. [Benchmarks and validation](F16.md).
 - Open work includes native Windows and macOS installation tests, signing and macOS notarization.
+
+## Astra 0.12 · F17–F19
+
+- F17 — reduce lexer and parser allocation, reuse compiler strings, measure end-to-end checks and ASTC size.
+- F18 — opt-in local inference and runtime contracts in source builds.
+- F19 — nominal interfaces, inherited accessors, lexical private fields and methods.
+- [Examples, compatibility and review](F17_F19.md). Native Windows and macOS installer runs and signing from F16 are still pending.
+
+## Astra 0.12 · F20 · gradual type checking
+
+- [Branch inference and parameter checks](F20.md) under the existing --types flag.
+- Track common assignments across if/else and exhaustive match. Keep dynamic checks for incomplete or divergent paths.
+- Follow-up candidates include direct calls with known signatures, isolated loop analysis and diagnostic locations for individual default values. Native validation and independent review remain open.
+
+## Astra 0.12 · F21–F25 · 19/12/2026
+
+| Stage | Implemented scope | Remaining work |
+|---|---|---|
+| F21 | Borrowed min/max and range endpoints, checked dictionary updates | More collection shapes and longer workloads |
+| F22 | Direct call checks, list and dict element contracts | Nested types, tracking mutations through aliases |
+| F23 | Generic functions and methods with one T, string enums, simple attribute patterns | Generic classes, multiple type variables and exhaustive matching |
+| F24 | Range partitions and moving scalar inputs to isolated workers | Larger data sources and reductions |
+| F25 | Seven math/statistics functions, streaming, median selection, regex reuse and CSV record reuse | Broader workload coverage and native validation on other hosts |
+
+[Portuguese guide](F21_F25.md) · [Dated review and performance evidence](../validation/f21-f25/REVISAO.md). This remains a development build.
+
+## F26 e F27 · Revisão de 19/12/2026
+
+- F26 prioriza confiabilidade, especificação e validação dos exemplos. A promoção depende de CI e testes nativos nas três plataformas.
+- F27 cobre semântica de fluxo e operações numéricas com [limites documentados](F26_F27.md).
+- O perfil de objetos antecipa parte da F29. A [avaliação de matrizes](../validation/f26-f27/REVISAO.md) propõe uma biblioteca numérica separada. O protótipo Rust continua isolado do runtime.
+
+## F28 · Biblioteca numérica AstraNum · 19/12/2026
+
+A [referência](ASTRANUM.md) descreve a primeira versão. O [diário](../validation/f28/REVISAO.md) separa medidas da VM, memória residente e validação de resultados.
+
+| Etapa | Entrega | Escopo verificado |
+|---|---|---|
+| F28.1 | dot sem lista de produtos | Listas e vetores emprestados, comprimentos e estouro |
+| F28.2 | Arrays homogêneos | int64, float64, vetores, matrizes e transposição sem cópia |
+| F28.3 | matmul nativo | Formatos retangulares, blocos, dimensões vazias e resultados finitos |
+| F28.4 | Orçamento de memória | Limite em bytes dos buffers e recuperação via coletor |
+| F28.5 | Broadcasting | Escalar, vetor e matriz, expansão de eixos unitários |
+| F28.6 | SIMD e threads | Vetorização automática confirmada em Linux x64, partição por linhas de 1 a 8 threads |
+| F28.7 | Ensaios | NumPy, CPython, Astra vetorial e Rust isolado, amostras brutas e testes de regressão |
+
+Próxima avaliação sugerida — reduzir conversões de listas, medir reaproveitamento seguro da saída e testar blocos por colunas para diminuir a diferença em relação ao NumPy. O escopo atual mantém arrays imutáveis de uma ou duas dimensões.

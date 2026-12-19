@@ -12,18 +12,30 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: Astra-Lang
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
-      - run: rustc --version && cargo --version && python3 --version
-      - run: python3 tools/check_workspace.py
-      - run: python3 tools/generate_differential.py && git diff --exit-code -- crates/cli/tests/differential.rs
-      - run: cargo test --locked --workspace
-      - run: cargo test --locked --workspace --release
-      - run: cargo build --locked --workspace --release
-      - run: cargo run --locked -p astra -- run examples/fibonacci.astra
-      - run: cargo run --locked -p astra -- run examples/collections.astra --stats
-      - run: python3 tools/benchmark.py --reference-only
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup component add rustfmt clippy
+      - run: rustc --version
+      - run: cargo --version
+      - name: Reproduce differential cases
+        if: runner.os == 'Linux'
+        run: |
+          python tools/generate_differential.py
+          git diff --exit-code -- crates/cli/tests/differential.rs
+      - name: Validate build, tests, examples and manual
+        run: python tools/release_check.py

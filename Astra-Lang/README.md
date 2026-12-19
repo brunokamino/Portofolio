@@ -2,13 +2,29 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-**0.11.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
+**0.12.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
 
 A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Para usar um pacote já compilado, extraia o ZIP, abra o terminal nessa pasta e execute `./astra run examples/automation.astra -- --name Bruno`. No Windows use `.\astra.exe` no lugar de `./astra`.
 
 [**Guia em português**](docs/GUIA_PT_BR.md) · [Exemplos de código](docs/GUIA_PT_BR.md#variaveis) · [Relatório por carteira](docs/GUIA_PT_BR.md#relatorio) · [Astra e Python](docs/GUIA_PT_BR.md#comparacao)
 
 [Instaladores e integração com Python](docs/INSTALACAO.md) · [Como compilar e testar os instaladores](docs/RELEASE.md)
+
+## Novidades da 0.12
+
+[F28 · AstraNum em Rust](docs/ASTRANUM.md) · [Exemplo executável](examples/astranum28.astra) · [Desempenho e memória](validation/f28/REVISAO.md)
+
+[F21–F25 — VM, tipos, objetos, paralelismo e bibliotecas](docs/F21_F25.md) · [Diário de revisão](validation/f21-f25/REVISAO.md) · [Exemplo integrado](examples/bibliotecas25.astra)
+
+[F26 e F27 · Confiabilidade, semântica e desempenho](docs/F26_F27.md) · [Matrizes e memória](validation/f26-f27/REVISAO.md)
+
+Use a VM atual para imagens ASTC 7. Execute `astra run examples/bibliotecas25.astra --types` para verificar contratos de coleções, enumerações e métodos genéricos.
+
+[F20 — Tipos em decisões e parâmetros](docs/F20.md) · [Exemplo de fluxo](examples/fluxo20.astra)
+
+[Guia F17–F19](docs/F17_F19.md) · [Exemplo de tipagem](examples/tipos18.astra) · [Interfaces e propriedades](examples/contas19.astra)
+
+Experimente `astra run examples/contas19.astra --types`. Para manter as anotações informativas, execute sem essa opção.
 
 ## Novidades da 0.11
 
