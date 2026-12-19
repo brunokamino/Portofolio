@@ -946,3 +946,89 @@ fn polymorphic_method_cache_observes_shadowing() {
     let src="class A:\n    def f(self):\n        return 1\nclass B:\n    def f(self):\n        return 2\ndef call(x):\n    return x.f()\na = A()\nb = B()\nprint(call(a),call(b),call(a))\na.f = b.f\nprint(call(a))";
     assert_eq!(run_modules(src, &[]).unwrap(), "1 2 1\n2\n");
 }
+#[test]
+fn multiline_literals_and_operator_continuation() {
+    assert_eq!(
+        run(r#"if True:
+    values = [
+        {"a": 1}, # ] } ignored
+
+        {
+            "a": 4,
+        },
+    ]
+    values[0]["a"] +=
+        2 +
+        3
+    print(
+        values[0]["a"],
+        values[1]["a"],
+        "([#",
+    )
+print(9)"#)
+        .unwrap(),
+        "6 4 ([#\n9\n"
+    );
+}
+#[test]
+fn vars_scope_and_soft_keyword() {
+    assert_eq!(run("vars = 8\nx = 9\ndef read():\n    vars:\n        x: int\n        y = x ?? vars\n        z = y + 1\n    print(x,y,z)\nread()\nprint(x,vars)").unwrap(),"None 8 9\n9 8\n");
+}
+#[test]
+fn pipeline_calls_and_defaults() {
+    assert_eq!(run("def add(x,n=1):\n    return x+n\nprint(None ?? 2+3 |> add |> add(n=4))\nprint(0 ?? missing(), False ?? missing(), None ?? None ?? 7)\nprint([1,2] |> len)").unwrap(),"10\n0 False 7\n2\n");
+}
+#[test]
+fn pipeline_order_and_short_circuit() {
+    assert_eq!(run("def trace(n):\n    print(n)\n    return n\ndef add(a,b):\n    return a+b\nprint(trace(0) ?? trace(1) |> add(trace(2)))").unwrap(),"0\n2\n2\n");
+}
+#[test]
+fn multiline_errors() {
+    for (src, msg) in [
+        ("a = [\n    1,\n}", "3:1"),
+        ("a = (\n    1", "1:5"),
+        ("x =\ny = 1", "indent"),
+        ("vars:\n    a\n    a = 2", "duplicate"),
+        ("vars:\n    a[0] = 1", "expected"),
+        ("n = 1 |> 2", "pipeline"),
+        ("x =\n    2 +", "continuation"),
+    ] {
+        let err = run(src).unwrap_err();
+        assert!(err.contains(msg), "{src}: {err}");
+    }
+}
+#[test]
+fn multiline_module_exports_and_defaults() {
+    let config = "vars:\r\n    rate =\r\n        3\r\n    note\r\n";
+    assert_eq!(
+        run_modules(
+            "import cfg\nprint(cfg.rate, cfg.note ?? 'ok')",
+            &[("cfg", config)]
+        )
+        .unwrap(),
+        "3 ok\n"
+    );
+}
+#[test]
+fn multiline_signature_and_method_stage() {
+    assert_eq!(
+        run(r#"def transform(
+    xs,
+    factor: int = 2,
+):
+    return [
+        n * factor
+        for n in xs
+        if n > 0
+    ]
+values = (
+    [0,1,2]
+    |> transform(factor=4)
+)
+print(values)
+print(["a","b"] |> "-".join)
+print("" ?? "fallback", [] ?? [1], {} ?? {"a": 1})"#)
+        .unwrap(),
+        "[4, 8]\na-b\n [] {}\n"
+    );
+}

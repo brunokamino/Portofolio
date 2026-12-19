@@ -1,6 +1,6 @@
 # Astra engineering roadmap and quality gates
 
-## Current status — 0.7.0 development
+## Current status — 0.8.0 development
 
 F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
 F5.3d has one modal Tcl/Tk button. Visual checks and a general widget API remain open.
@@ -88,3 +88,10 @@ See [STDLIB.md](STDLIB.md) for the prioritized library roadmap and [STDLIB_INVEN
 | F10 | Diagnostics, bounded work, GC roots and 500+ tests | Rust stable and MSRV, native and cross-platform status, baseline comparison |
 | F11 | Checked folding, unreachable code, dispatch caches, calls, allocations and register-VM evaluation | Same-host output, time and memory comparisons against 0.6 and CPython |
 | F12 | Comprehensions, lambdas, f-strings, slices, inheritance, decorators, generators, match, type hints, exceptions, augmented assignments and methods | Executable examples, negative tests, ASTC round trips and scope checks |
+
+## Astra 0.8 development cycle
+
+F13.1 adds multiline expressions, declaration groups, None fallback and
+pipelines. See [declarations.astra](../examples/declarations.astra) and
+[language rules](LANGUAGE.md#f131-multiline-expressions-and-declarations).
+Additional dictionary APIs and bytecode specialization remain future work.

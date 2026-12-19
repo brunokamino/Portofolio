@@ -59,7 +59,7 @@ impl Parser {
     fn program(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         let mut body = Vec::new();
         while !self.at(&Kind::Eof) {
-            body.push(self.statement()?);
+            self.append_statement(&mut body)?;
         }
         Ok(body)
     }
@@ -81,7 +81,7 @@ impl Parser {
         self.expect(&Kind::Indent, "an indented block")?;
         let mut body = Vec::new();
         while !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
-            body.push(self.statement()?);
+            self.append_statement(&mut body)?;
         }
         self.expect(&Kind::Dedent, "end of block")?;
         if body.is_empty() {
@@ -103,6 +103,50 @@ impl Parser {
         if !self.accept(&Kind::None) {
             self.identifier("type name")?;
         }
+        Ok(())
+    }
+    // Expand a declaration group in place so locals and exports use normal assignment rules.
+    fn append_statement(&mut self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+        if !matches!(&self.current().kind,Kind::Name(n) if n=="vars")
+            || !matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(Kind::Colon)
+            )
+            || !matches!(
+                self.tokens.get(self.pos + 2).map(|t| &t.kind),
+                Some(Kind::Newline)
+            )
+        {
+            body.push(self.statement()?);
+            return Ok(());
+        }
+        self.pos += 3;
+        self.expect(&Kind::Indent, "an indented declaration")?;
+        let mut seen = std::collections::HashSet::new();
+        while !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
+            let span = self.current().span;
+            let name = self.identifier("variable name")?;
+            if !seen.insert(name.clone()) {
+                return Err(Diagnostic::new(span, "duplicate name in vars block"));
+            }
+            if self.accept(&Kind::Colon) {
+                self.annotation()?;
+            }
+            let value = if self.accept(&Kind::Equal) {
+                self.expression(0)?
+            } else {
+                Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::None),
+                }
+            };
+            self.expect(&Kind::Newline, "end of declaration")?;
+            body.push(Stmt {
+                span,
+                kind: StmtKind::Assign(name, value),
+            });
+        }
+        self.expect(&Kind::Dedent, "end of vars block")?;
         Ok(())
     }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
@@ -497,7 +541,7 @@ impl Parser {
                     kind: ExprKind::Literal(Literal::Int(i64::MIN)),
                 }
             }
-            Kind::Not if min_prec > 3 => {
+            Kind::Not if min_prec > 4 => {
                 return Err(Diagnostic::new(span, "'not' must be parenthesized here"))
             }
             Kind::Float(v) => Expr {
@@ -590,9 +634,9 @@ impl Parser {
             }
             Kind::Minus | Kind::Plus | Kind::Not => {
                 let (op, prec) = match t.kind {
-                    Kind::Minus => (Unary::Neg, 7),
-                    Kind::Plus => (Unary::Pos, 7),
-                    _ => (Unary::Not, 3),
+                    Kind::Minus => (Unary::Neg, 8),
+                    Kind::Plus => (Unary::Pos, 8),
+                    _ => (Unary::Not, 4),
                 };
                 Expr {
                     span,
@@ -603,7 +647,7 @@ impl Parser {
         };
         let mut compared = false;
         loop {
-            if min_prec <= 8 && self.at(&Kind::Dot) {
+            if min_prec <= 9 && self.at(&Kind::Dot) {
                 self.count_expr_node()?;
                 let attr_span = self.advance().span;
                 let name = self.identifier("attribute name")?;
@@ -613,7 +657,7 @@ impl Parser {
                 };
                 continue;
             }
-            if min_prec <= 8 && self.at(&Kind::LBracket) {
+            if min_prec <= 9 && self.at(&Kind::LBracket) {
                 self.count_expr_node()?;
                 let index_span = self.advance().span;
                 let omitted = || Expr {
@@ -651,7 +695,7 @@ impl Parser {
                 continue;
             }
             // Call binds more tightly than unary operators.
-            if min_prec <= 8 && self.at(&Kind::LParen) {
+            if min_prec <= 9 && self.at(&Kind::LParen) {
                 self.count_expr_node()?;
                 let call_span = self.advance().span;
                 let mut keywords = Vec::new();
@@ -690,37 +734,53 @@ impl Parser {
                 continue;
             }
             let (op, prec) = match self.current().kind {
-                Kind::Or => (Binary::Or, 1),
-                Kind::And => (Binary::And, 2),
-                Kind::EqEq => (Binary::Eq, 4),
-                Kind::Ne => (Binary::Ne, 4),
-                Kind::Lt => (Binary::Lt, 4),
-                Kind::Le => (Binary::Le, 4),
-                Kind::Gt => (Binary::Gt, 4),
-                Kind::Ge => (Binary::Ge, 4),
-                Kind::Plus => (Binary::Add, 5),
-                Kind::Minus => (Binary::Sub, 5),
-                Kind::Star => (Binary::Mul, 6),
-                Kind::Slash => (Binary::Div, 6),
-                Kind::FloorDiv => (Binary::FloorDiv, 6),
-                Kind::Percent => (Binary::Mod, 6),
+                Kind::Pipe => (Binary::Pipe, 0),
+                Kind::Coalesce => (Binary::Coalesce, 1),
+                Kind::Or => (Binary::Or, 2),
+                Kind::And => (Binary::And, 3),
+                Kind::EqEq => (Binary::Eq, 5),
+                Kind::Ne => (Binary::Ne, 5),
+                Kind::Lt => (Binary::Lt, 5),
+                Kind::Le => (Binary::Le, 5),
+                Kind::Gt => (Binary::Gt, 5),
+                Kind::Ge => (Binary::Ge, 5),
+                Kind::Plus => (Binary::Add, 6),
+                Kind::Minus => (Binary::Sub, 6),
+                Kind::Star => (Binary::Mul, 7),
+                Kind::Slash => (Binary::Div, 7),
+                Kind::FloorDiv => (Binary::FloorDiv, 7),
+                Kind::Percent => (Binary::Mod, 7),
                 _ => break,
             };
             if prec < min_prec {
                 break;
             }
-            if prec == 4 && compared {
+            if prec == 5 && compared {
                 return Err(Diagnostic::new(
                     self.current().span,
                     "chained comparisons are not supported yet",
                 ));
             }
-            if prec == 4 {
+            if prec == 5 {
                 compared = true;
             }
             self.count_expr_node()?;
             let operator = self.advance().span;
             let rhs = self.expression(prec + 1)?;
+            if op == Binary::Pipe
+                && !matches!(
+                    rhs.kind,
+                    ExprKind::Name(_)
+                        | ExprKind::Attr(..)
+                        | ExprKind::Call(..)
+                        | ExprKind::Lambda(..)
+                )
+            {
+                return Err(Diagnostic::new(
+                    rhs.span,
+                    "expected a function or call after pipeline operator",
+                ));
+            }
             lhs = Expr {
                 span: operator,
                 kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)),

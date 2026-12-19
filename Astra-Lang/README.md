@@ -2,9 +2,37 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-**0.7.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
+**0.8.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
 
 A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Para usar um pacote já compilado, extraia o ZIP, abra o terminal nessa pasta e execute `./astra run examples/automation.astra -- --name Bruno`. No Windows use `.\astra.exe` no lugar de `./astra`.
+
+## Novidades da 0.8
+
+Agrupe declarações com `vars:`, escolha um valor padrão para `None` com `??`
+e passe o resultado como primeiro argumento de uma função com `|>`.
+A atribuição pode continuar na linha seguinte com recuo.
+
+```astra
+def ajustar(valor, acrescimo):
+    return valor + acrescimo
+
+vars:
+    carteira = "ADM"
+    bonus: int
+    risco =
+        {
+            "ADM": 1500,
+            "BPG": 900,
+        }
+    total =
+        risco.get(carteira) ?? 0 |>
+        ajustar(bonus ?? 250)
+
+print(f"{carteira} = {total}")
+```
+
+Execute `./astra run examples/declarations.astra` para obter `ADM = 1750`.
+Consulte as [regras de continuação e precedência](docs/LANGUAGE.md#f131-multiline-expressions-and-declarations).
 
 ## Novidades da 0.7
 

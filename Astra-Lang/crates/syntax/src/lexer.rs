@@ -30,6 +30,8 @@ pub enum Kind {
     Yield,
     At,
     Arrow,
+    Pipe,
+    Coalesce,
     PlusEq,
     MinusEq,
     StarEq,
@@ -74,6 +76,27 @@ pub struct Token {
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
+    let (tokens, incomplete) = scan(source)?;
+    if let Some(e) = incomplete {
+        return Err(e);
+    }
+    Ok(tokens)
+}
+
+// A blank line submits a suite, but never an open expression.
+pub fn needs_more_input(source: &str, blank: bool) -> bool {
+    let Ok((tokens, incomplete)) = scan(source) else {
+        return false;
+    };
+    incomplete.is_some()
+        || (!blank
+            && tokens
+                .windows(2)
+                .any(|pair| pair[0].kind == Kind::Colon && pair[1].kind == Kind::Newline))
+}
+fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
+    let mut delimiters: Vec<(char, Span)> = Vec::new();
+    let mut continuation = None;
     let mut tokens = Vec::new();
     let mut levels = vec![0usize];
     for (li, line) in source.lines().enumerate() {
@@ -98,7 +121,16 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             ));
         }
         let level = *levels.last().unwrap();
-        if i > level {
+        if !delimiters.is_empty() {
+            // A physical line inside delimiters never changes the enclosing suite.
+        } else if continuation.take().is_some() {
+            if i <= level {
+                return Err(Diagnostic::new(
+                    make(i + 1),
+                    "indent the continuation after an operator",
+                ));
+            }
+        } else if i > level {
             levels.push(i);
             tokens.push(Token {
                 kind: Kind::Indent,
@@ -233,6 +265,14 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         Kind::Str(value)
                     }
                 }
+                '|' if chars.get(i) == Some(&'>') => {
+                    i += 1;
+                    Kind::Pipe
+                }
+                '?' if chars.get(i) == Some(&'?') => {
+                    i += 1;
+                    Kind::Coalesce
+                }
                 '@' => Kind::At,
                 '+' if chars.get(i) == Some(&'=') => {
                     i += 1;
@@ -294,7 +334,62 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     ))
                 }
             };
+            match kind {
+                Kind::LParen => delimiters.push((')', span)),
+                Kind::LBracket => delimiters.push((']', span)),
+                Kind::LBrace => delimiters.push(('}', span)),
+                Kind::RParen | Kind::RBracket | Kind::RBrace => match delimiters.pop() {
+                    Some((expected, _)) if expected == ch => {}
+                    Some((expected, open)) => {
+                        return Err(Diagnostic::new(
+                            span,
+                            format!(
+                                "expected '{expected}' for delimiter at {}:{}, found '{ch}'",
+                                open.line, open.column
+                            ),
+                        ))
+                    }
+                    None => {
+                        return Err(Diagnostic::new(
+                            span,
+                            format!("unexpected closing delimiter '{ch}'"),
+                        ))
+                    }
+                },
+                _ => {}
+            }
             tokens.push(Token { kind, span });
+        }
+        if !delimiters.is_empty() {
+            continue;
+        }
+        if let Some(t) = tokens.last() {
+            if matches!(
+                t.kind,
+                Kind::Equal
+                    | Kind::PlusEq
+                    | Kind::MinusEq
+                    | Kind::StarEq
+                    | Kind::Pipe
+                    | Kind::Coalesce
+                    | Kind::Plus
+                    | Kind::Minus
+                    | Kind::Star
+                    | Kind::Slash
+                    | Kind::FloorDiv
+                    | Kind::Percent
+                    | Kind::And
+                    | Kind::Or
+                    | Kind::EqEq
+                    | Kind::Ne
+                    | Kind::Lt
+                    | Kind::Le
+                    | Kind::Gt
+                    | Kind::Ge
+            ) {
+                continuation = Some(t.span);
+                continue;
+            }
         }
         tokens.push(Token {
             kind: Kind::Newline,
@@ -316,7 +411,15 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         kind: Kind::Eof,
         span: end,
     });
-    Ok(tokens)
+    let incomplete = if let Some((expected, open)) = delimiters.pop() {
+        Some(Diagnostic::new(
+            open,
+            format!("unclosed delimiter, expected '{expected}'"),
+        ))
+    } else {
+        continuation.map(|s| Diagnostic::new(s, "expected continuation after operator"))
+    };
+    Ok((tokens, incomplete))
 }
 
 #[cfg(test)]

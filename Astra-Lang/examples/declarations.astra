@@ -1,0 +1,16 @@
+def ajustar(valor, acrescimo):
+    return valor + acrescimo
+
+vars:
+    carteira = "ADM"
+    bonus: int
+    risco =
+        {
+            "ADM": 1500,
+            "BPG": 900,
+        }
+    total =
+        risco.get(carteira) ?? 0 |>
+        ajustar(bonus ?? 250)
+
+print(f"{carteira} = {total}")

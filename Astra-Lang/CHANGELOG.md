@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 em desenvolvimento
+
+- **F13.1** — declarações em grupo com `vars:`, valor padrão com `??` e encadeamento com `|>`. Listas, dicionários, chamadas, assinaturas e atribuições aceitam múltiplas linhas.
+- **Correções** — o analisador preserva a posição dos delimitadores e distingue os recuos de continuação dos blocos. O REPL espera a expressão completa. O formatador mantém os recuos de expressões aninhadas.
+- **Compatibilidade** — `vars` continua sendo um identificador válido fora do cabeçalho do bloco. O formato ASTC permanece na versão 2.
+
 ## 0.7.0 em desenvolvimento
 
 - **F10** — diagnósticos com indicação da coluna, limites de formatação e concatenação, testes de coleta de lixo e 400 casos gerados com resultados do CPython.

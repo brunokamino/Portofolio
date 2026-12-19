@@ -1,7 +1,7 @@
 mod lexer;
 mod parser;
 
-pub use lexer::{lex, Kind, Token};
+pub use lexer::{lex, needs_more_input, Kind, Token};
 pub use parser::parse;
 use std::fmt;
 
@@ -65,6 +65,8 @@ pub enum Binary {
     Ge,
     And,
     Or,
+    Pipe,
+    Coalesce,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {

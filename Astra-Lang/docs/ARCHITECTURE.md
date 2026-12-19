@@ -1,4 +1,4 @@
-# Architecture — Astra v0.7 Development
+# Architecture — Astra v0.8 Development
 
 ## Design goals
 
@@ -132,3 +132,13 @@ marker. A suspended frame includes locals, the operand stack and relative
 exception handler offsets. During iteration the caller keeps the generator
 rooted while the VM restores its frame. Yield saves the frame again and
 binds the caller's target. Recursive resumption is rejected.
+
+## F13.1 logical lines and expressions
+
+The lexer tracks expected closing delimiters with source spans. Physical
+line breaks inside delimiters and after continuation operators do not emit
+indentation changes. The REPL uses the same scanner for incomplete input.
+The parser expands a vars group into ordinary assignments, retaining the
+location of each name. A pipeline emits its input before the callee, then
+Rotate2 and the usual Call or CallKw. Coalescing uses a conditional jump
+after comparison with None. Both expressions use verified ASTC v2 instructions.

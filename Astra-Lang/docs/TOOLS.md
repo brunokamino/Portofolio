@@ -1,4 +1,4 @@
-# Ferramentas da Astra 0.6
+# Ferramentas da Astra 0.8
 
 | Comando | Uso |
 | --- | --- |
@@ -10,8 +10,10 @@
 | `astra install vendor/calculos.astra` | Instala um módulo local na pasta .astra-packages e registra caminho e SHA-256 em astra.lock. |
 | `astra install` | Reconstitui os módulos com os arquivos locais indicados em astra.lock. Recusa conteúdo diferente. |
 
+No REPL, continue uma expressão depois de um operador ou dentro de delimitadores abertos. O fechamento da expressão envia uma atribuição simples. Para terminar um bloco como `vars:`, envie uma linha vazia depois da última declaração.
+
 No REPL, erros de execução reiniciam a sessão. Cada envio recompila o histórico e executa apenas o trecho novo. Há limite de um milhão de instruções e cem mil objetos por envio. Imports nativos funcionam. Para importar arquivos locais use o comando run.
 
 Mantenha o arquivo de entrada, o lock e a pasta de instalação no mesmo diretório. Módulos nativos e arquivos locais têm prioridade. O instalador aceita módulos individuais e não executa scripts de instalação.
 
-Para experimentar a extensão no VS Code, copie a pasta editors/vscode para a pasta de extensões do usuário, renomeie para brunokamino.astra-language-0.7.0 e reinicie o editor. Configure astra.executable com o caminho do binário se necessário. Ative apenas em espaços de trabalho confiáveis. A extensão oferece diagnósticos durante a edição.
+Para experimentar a extensão no VS Code, copie a pasta editors/vscode para a pasta de extensões do usuário, renomeie para brunokamino.astra-language-0.8.0 e reinicie o editor. Configure astra.executable com o caminho do binário se necessário. Ative apenas em espaços de trabalho confiáveis. A extensão oferece diagnósticos durante a edição.

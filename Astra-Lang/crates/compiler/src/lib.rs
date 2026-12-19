@@ -709,6 +709,24 @@ impl Compiler {
         });
         Ok(id)
     }
+    fn call(&mut self, callee: &Expr, args: &[Expr], keywords: &[String], piped: bool, span: Span) {
+        self.expression(callee);
+        // The incoming value was evaluated before the stage and becomes argument zero.
+        if piped {
+            self.emit(Op::Rotate2, span);
+        }
+        for arg in args {
+            self.expression(arg);
+        }
+        let count = args.len() + usize::from(piped);
+        if keywords.is_empty() {
+            self.emit(Op::Call(count), span);
+        } else {
+            let id = self.program.keywords.len();
+            self.program.keywords.push(keywords.to_vec());
+            self.emit(Op::CallKw(count, id), span);
+        }
+    }
     fn expression(&mut self, expr: &Expr) {
         let span = expr.span;
         if matches!(expr.kind, ExprKind::Binary(..) | ExprKind::Unary(..)) {
@@ -792,17 +810,7 @@ impl Compiler {
                 self.emit(Op::GetAttr(attr), span);
             }
             ExprKind::Call(callee, args, keywords) => {
-                self.expression(callee);
-                for arg in args {
-                    self.expression(arg);
-                }
-                if keywords.is_empty() {
-                    self.emit(Op::Call(args.len()), span);
-                } else {
-                    let id = self.program.keywords.len();
-                    self.program.keywords.push(keywords.clone());
-                    self.emit(Op::CallKw(args.len(), id), span);
-                }
+                self.call(callee, args, keywords, false, span);
             }
             ExprKind::Unary(operator, value) => {
                 self.expression(value);
@@ -817,7 +825,26 @@ impl Compiler {
             }
             ExprKind::Binary(operator, left, right) => {
                 self.expression(left);
-                if matches!(operator, Binary::And | Binary::Or) {
+                if *operator == Binary::Pipe {
+                    if let ExprKind::Call(callee, args, keywords) = &right.kind {
+                        self.call(callee, args, keywords, true, span);
+                    } else {
+                        self.call(right, &[], &[], true, span);
+                    }
+                } else if *operator == Binary::Coalesce {
+                    // Preserve the original operand and test only for None.
+                    self.emit(Op::Dup, span);
+                    self.emit_constant(Value::None, span);
+                    self.emit(Op::Eq, span);
+                    let keep = self.emit(Op::JumpIfFalse(0), span);
+                    self.emit(Op::Pop, span);
+                    self.emit(Op::Pop, span);
+                    self.expression(right);
+                    let done = self.emit(Op::Jump(0), span);
+                    self.patch(keep);
+                    self.emit(Op::Pop, span);
+                    self.patch(done);
+                } else if matches!(operator, Binary::And | Binary::Or) {
                     let jump = self.emit(
                         if *operator == Binary::And {
                             Op::JumpIfFalse(0)
@@ -845,7 +872,9 @@ impl Compiler {
                             Binary::Le => Op::Le,
                             Binary::Gt => Op::Gt,
                             Binary::Ge => Op::Ge,
-                            Binary::And | Binary::Or => unreachable!(),
+                            Binary::And | Binary::Or | Binary::Pipe | Binary::Coalesce => {
+                                unreachable!()
+                            }
                         },
                         span,
                     );

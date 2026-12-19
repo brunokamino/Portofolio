@@ -160,3 +160,25 @@ fn parser_reports_source_position() {
         "{message}"
     );
 }
+#[test]
+fn multiline_tools_and_image() {
+    let p = Project::new("multiline");
+    let src = include_str!("../../../examples/declarations.astra");
+    p.write("vars.astra", src);
+    p.ok(&["check", "vars.astra"]);
+    p.ok(&["fmt", "vars.astra"]);
+    p.ok(&["fmt", "vars.astra"]);
+    assert_eq!(fs::read_to_string(p.0.join("vars.astra")).unwrap(), src);
+    p.ok(&["build", "vars.astra"]);
+    assert_eq!(p.ok(&["run", "vars.astc"]), "ADM = 1750\n");
+    let out = p.input(
+        &["repl"],
+        "x =\n    [\n\n        1, 2,\n    ]\nx |> len\nvars:\n    a\n    b = a ?? 3\n\nb\n:quit\n",
+    );
+    assert_eq!(
+        out.stdout,
+        b"2\n3\n",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

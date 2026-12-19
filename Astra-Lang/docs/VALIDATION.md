@@ -1,6 +1,6 @@
 # Validation report
 
-See the [latest native and cross-target results](#f11-and-f12) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
+See the [latest native and cross-target results](#f131-multiline-syntax) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
 
 | Item | Result | Evidence |
 | --- | --- | --- |
@@ -179,3 +179,18 @@ at 8 MiB. CLI syntax failures show the offending source and a caret.
 - Tests cover checked folding, unreachable instructions, field shadowing and promotion, low-threshold collection, suspended generator handlers, closure capture, malformed bytecode, invalid syntax, slicing and evaluation order.
 - Both Windows x64 GNU and macOS arm64 passed locked all-target checks and cross-linking. Native execution, visual Tk, live VS Code and independent review remain open. The Apple linker reported the missing local Apple SDK.
 - [Performance](PERFORMANCE.md#f12-checkpoint) records the regression found before optimizing small instances and all final comparison results. The CPython target remains open.
+
+## F13.1 multiline syntax
+
+Linux x86_64 passed 530 tests in each debug and release configuration on
+Rust 1.100.1 and 1.74.0. The eight new tests cover nested collections,
+operator continuations, local scope, module exports, diagnostics, pipeline
+ordering, short-circuit fallback, method stages and CLI integration.
+The formatter was applied twice to the new example. The REPL handled a
+blank line inside a list. The 0.7 binary also ran the ASTC v2 image compiled
+from declarations.astra by 0.8, printing `ADM = 1750`.
+
+Rustfmt, strict Clippy, workspace checks and eight CLI examples passed.
+Windows x64 GNU and macOS arm64 passed all-target checks and cross-linking.
+Native execution on those platforms remains pending. The Apple build used
+Zig without a local Apple SDK.

@@ -28,9 +28,8 @@ pub fn repl() -> Result<(), String> {
             session = Session::default();
             continue;
         }
-        let multiline = !block.is_empty() || line.trim_end().ends_with(':');
         block.push_str(&line);
-        if multiline && !line.trim().is_empty() {
+        if !eof && astra_syntax::needs_more_input(&block, line.trim().is_empty()) {
             continue;
         }
         let source = std::mem::take(&mut block);
@@ -72,12 +71,34 @@ pub fn formatted(s: &str) -> Result<String, String> {
     let tokens = lex(s).map_err(err)?;
     let mut levels = vec![0usize; s.lines().count() + 1];
     let mut depth = 0;
+    let mut brackets = 0usize;
+    let mut previous = None;
+    let mut continued = false;
     for t in &tokens {
         match t.kind {
             Kind::Indent => depth += 1,
             Kind::Dedent => depth -= 1,
             Kind::Eof => {}
-            _ => levels[t.span.line] = depth,
+            Kind::Newline => {
+                previous = None;
+                continued = false;
+            }
+            _ => {
+                let line = t.span.line;
+                let close = matches!(t.kind, Kind::RBrace | Kind::RBracket | Kind::RParen);
+                if previous != Some(line) {
+                    if previous.is_some() && brackets == 0 {
+                        continued = true;
+                    }
+                    levels[line] = depth + usize::from(continued) + brackets - usize::from(close);
+                    previous = Some(line);
+                }
+                if close {
+                    brackets -= 1;
+                } else if matches!(t.kind, Kind::LBrace | Kind::LBracket | Kind::LParen) {
+                    brackets += 1;
+                }
+            }
         }
     }
     let mut out = String::new();

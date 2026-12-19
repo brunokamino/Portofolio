@@ -2,8 +2,8 @@
 
 ## Source and statements
 - UTF-8 source, identifiers restricted to ASCII letters, digits and underscores (first character cannot be a digit).
-- One statement per physical line. Blank and comment-only lines are ignored.
-- Blocks start after a colon and newline and use consistent spaces; tabs and multiline expressions are not implemented.
+- One statement per logical line. Blank and comment-only lines are ignored.
+- Blocks start after a colon and newline and use consistent spaces; tabs are unsupported. See the continuation rules below.
 - `#` begins a comment outside strings.
 - `name = expression`, `print(expression, ...)`, `if expression:`, optional `else:`, `while expression:` `pass`, module-level `def name(params):` and `return [expression]`.
 - Bare expressions are evaluated, then discarded. No interactive expression echo.
@@ -26,6 +26,8 @@
 6. not
 7. and
 8. or
+9. `??`
+10. `|>`
 
 Binary arithmetic is left-associative. and/or evaluate left-to-right and return one of their operands, skipping the right side when possible. Integer floor division/remainder use Python-like sign conventions; float floor division uses floor(a/b) and remainder uses sign adjustment. Floating edge rounding may differ from Python. Division by zero is an error. String addition concatenates; other string arithmetic is unsupported.
 
@@ -57,7 +59,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Dictionaries are mutable and keep insertion order. Keys are int, bool, str and None (bool and int are distinct); assigning a key updates or inserts it. Duplicate literal keys retain the last value. Missing keys report an error.
 - Use `len` for str (Unicode scalar count), list, dict or range; `keys(dict)` creates a list snapshot of keys in insertion order. Strings can be indexed by Unicode scalar position but are immutable.
 - Assignment and function arguments preserve collection handles. Equality is structural and cycle-aware; dict order is ignored for equality. Display is cycle-aware and bounded in nesting depth. Collection ordering is unsupported.
-- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. No deletion, slicing, comprehensions or collection methods yet.
+- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. Dictionary deletion and dictionary comprehensions are unsupported. See F12 for methods and list comprehensions.
 - On indexed assignment, evaluate the RHS, then collection and index. Empty collections are false in truth testing.
 - The VM heap periodically reclaims unreachable collection graphs using mark/sweep at instruction boundaries. GC preserves live globals, operand stack slots and frame locals, including iterators. Memory use still depends on the live set and is not capped; do not run untrusted programs as a sandbox.
 
@@ -126,3 +128,42 @@ the resulting rows. The expected output is `REPORT [8, 5]` followed by `ok`.
 
 The words `yield` and `lambda` are reserved. Recompile sources with the new CLI
 to emit ASTC v2. The 0.6 CLI cannot read v2 images.
+
+## F13.1 multiline expressions and declarations
+
+Inside `()`, `[]` and `{}` physical newlines, blank lines and comments are
+allowed. Each closing delimiter must match the most recent opener.
+Outside delimiters, end a line with `=`, `+=`, `-=`, `*=`, a binary arithmetic
+or comparison operator, `and`, `or`, `??` or `|>` to continue. Indent each
+continuation beyond the enclosing block. A leading operator alone does
+not join lines. Quoted strings and f-string fields remain single-line.
+
+```astra
+vars:
+    config = {
+        "bonus": 0,
+    }
+    amount: int
+    total =
+        (amount ?? 100) +
+        (config.get("bonus") ?? 25)
+
+print(total)
+```
+
+This prints 100 because the configured zero is preserved.
+
+- A `vars:` header starts an indented group of simple names with optional type
+  annotations and initializers. A missing initializer assigns None. Names
+  are assigned in order in the surrounding scope. Rebinding is allowed,
+  but repeating a name within one group is an error. Annotations remain
+  informational. The name vars is otherwise available to programs.
+- `a ?? b` evaluates a once. It evaluates b only when a is None. Use
+  `d.get(key) ?? fallback` for optional keys. A failing index lookup still
+  raises a VM diagnostic.
+- `x |> f |> g(n=2)` passes the result of f(x) as the first positional
+  argument of g. Each stage accepts a function name, bound method, lambda
+  or call. The input runs before the callee and its other arguments.
+  Both new operators associate to the left. The precedence from strongest
+  to weakest here is `or`, `??`, then `|>`. To default the result of a
+  pipeline, write `(x |> f) ?? fallback`.

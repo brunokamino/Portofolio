@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.7.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.8.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {

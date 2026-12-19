@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "astra"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "astra-bytecode",
  "astra-compiler",
@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "astra-bytecode"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "astra-compiler"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "astra-bytecode",
  "astra-syntax",
@@ -42,18 +42,18 @@ dependencies = [
 
 [[package]]
 name = "astra-stdlib"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "astra-bytecode",
 ]
 
 [[package]]
 name = "astra-syntax"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "astra-vm"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "astra-bytecode",
  "astra-stdlib",
