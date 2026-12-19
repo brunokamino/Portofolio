@@ -7,7 +7,8 @@ fn reads(expr: &Expr, name: &str) -> bool {
     match &expr.kind {
         Name(n) => n == name,
         Literal(_) => false,
-        Unary(_, x) | Attr(x, _) => has(x),
+        Chain(x, rest) => has(x) || rest.iter().any(|(_, e)| has(e)),
+        Fixed(x, _) | Unary(_, x) | Attr(x, _) => has(x),
         Index(x, y) | Binary(_, x, y) => has(x) || has(y),
         Lambda(params, body) => !params.iter().any(|n| n == name) && has(body),
         Comprehension {

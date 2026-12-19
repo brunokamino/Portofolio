@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--stats] [--no-specialize] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -65,6 +65,7 @@ fn launch() -> Result<(), String> {
     let mut typed = false;
     let mut budget = None;
     let mut heap_limit = None;
+    let mut array_limit = None;
     let mut stats = false;
     let mut specialize = true;
     let mut allow_io = false;
@@ -91,6 +92,15 @@ fn launch() -> Result<(), String> {
                         .ok_or_else(|| "missing step limit".to_string())?
                         .parse::<u64>()
                         .map_err(|_| "invalid step limit".to_string())?,
+                );
+            }
+            "--max-array-bytes" if array_limit.is_none() => {
+                i += 1;
+                array_limit = Some(
+                    args.get(i)
+                        .ok_or("missing array byte limit")?
+                        .parse::<usize>()
+                        .map_err(|_| "invalid array byte limit")?,
                 );
             }
             "--max-objects" if heap_limit.is_none() => {
@@ -157,6 +167,9 @@ fn launch() -> Result<(), String> {
             let mut vm = Vm::new(&program)
                 .with_specialization(specialize)
                 .with_host(allow_io, gui, argv);
+            if let Some(n) = array_limit {
+                vm = vm.with_array_limit(n);
+            }
             if let Some(n) = heap_limit {
                 vm = vm.with_object_limit(n);
             }
@@ -167,9 +180,9 @@ fn launch() -> Result<(), String> {
                 .run_with_stats(&mut io::stdout().lock())
                 .map_err(|e| format!("{path}:{e}"))?;
             if stats {
-                eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={} specialized={}",
+                eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={} specialized={} array_bytes={} peak_array_bytes={}",
                     result.instructions, result.heap.allocations, result.heap.collections,
-                    result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots,result.specialized);
+                    result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots,result.specialized,result.heap.array_bytes,result.heap.peak_array_bytes);
             }
         }
         _ => unreachable!(),
@@ -187,6 +200,10 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
                 for (_, block) in cases {
                     collect_imports(block, names);
                 }
+            }
+            StmtKind::Finally { body, cleanup } => {
+                collect_imports(body, names);
+                collect_imports(cleanup, names);
             }
             StmtKind::Try { body, handlers } => {
                 collect_imports(body, names);

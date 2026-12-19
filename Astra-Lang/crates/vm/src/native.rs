@@ -39,20 +39,93 @@ pub fn call(
     remaining: &mut Option<u64>,
 ) -> Result<Value, String> {
     use F::*;
+    if function.module() == astra_bytecode::NativeModule::AstraNum {
+        return heap.astranum(function, args, remaining);
+    }
     match function {
-        Fsum | Mean | Fmean | Median | Variance | Pvariance | Stdev | Pstdev => {
+        Prod | Fsum | Mean | Fmean => {
             let [value] = args else {
                 return Err(format!("{} expects one argument", function.name()));
             };
             let n = length(heap, value)?;
-            // Account for conversion/scanning passes and sorting. This is an
+            charge(remaining, n.saturating_mul(4))?;
+            if n == 0 && matches!(function, Mean | Fmean) {
+                return Err("statistics requires nonempty data".into());
+            }
+            if function == Prod {
+                let mut product = Value::Int(1);
+                let mut multiply = |v: Value| -> Result<(), String> {
+                    library::number(&v)?;
+                    product =
+                        super::operations::binary(astra_bytecode::Op::Mul, product.clone(), v)?;
+                    Ok(())
+                };
+                match value {
+                    Value::List(id) => {
+                        for v in heap.list(*id)? {
+                            multiply(v.clone())?;
+                        }
+                    }
+                    Value::Range(r) => {
+                        let mut it = RangeIterator::new(*r);
+                        while let Some(i) = it.next_item() {
+                            multiply(Value::Int(i))?;
+                        }
+                    }
+                    _ => return Err("expected list or range".into()),
+                }
+                return Ok(product);
+            }
+            // Convert each number once, keeping range iteration in native integers.
+            let mut acc = library::Compensated::default();
+            let divisor = if function == Fsum { 1.0 } else { n as f64 };
+            match value {
+                Value::List(id) => {
+                    for v in heap.list(*id)? {
+                        acc.push(library::number(v)? / divisor);
+                    }
+                }
+                Value::Range(r) => {
+                    let mut x = r.start;
+                    for _ in 0..n {
+                        acc.push(x as f64 / divisor);
+                        // length() bounds the number of iterations. The unused
+                        // successor of the last representable value may wrap.
+                        x = x.wrapping_add(r.step);
+                    }
+                }
+                _ => return Err("native operation expects a list or range".into()),
+            }
+            acc.finish()
+        }
+        MedianLow | MedianHigh | Median | Variance | Pvariance | Stdev | Pstdev => {
+            let [value] = args else {
+                return Err(format!("{} expects one argument", function.name()));
+            };
+            let n = length(heap, value)?;
+            // Account for conversion and selection, retaining the old sorting budget. This is an
             // estimated native-work budget, not a bytecode instruction count.
-            let passes = if function == Median {
+            let passes = if matches!(function, Median | MedianLow | MedianHigh) {
                 2 + (usize::BITS - n.leading_zeros()) as usize
             } else {
                 4
             };
             charge(remaining, n.saturating_mul(passes))?;
+            if let Value::Range(r) = value {
+                if n > 0 && matches!(function, Median | MedianLow | MedianHigh) {
+                    let at = |rank: usize| {
+                        let i = if r.step > 0 { rank } else { n - 1 - rank };
+                        (r.start as i128 + i as i128 * r.step as i128) as f64
+                    };
+                    let lo = at((n - 1) / 2);
+                    let hi = at(n / 2);
+                    return Ok(Value::Float(match function {
+                        MedianLow => lo,
+                        MedianHigh => hi,
+                        _ => lo / 2.0 + hi / 2.0,
+                    }));
+                }
+            }
             let mut numbers = Vec::with_capacity(n);
             match value {
                 Value::List(id) => {

@@ -54,6 +54,7 @@ pub enum Binary {
     Add,
     Sub,
     Mul,
+    Pow,
     Div,
     FloorDiv,
     Mod,
@@ -85,6 +86,8 @@ pub enum ExprKind {
     Literal(Literal),
     Name(String),
     Unary(Unary, Box<Expr>),
+    Fixed(Box<Expr>, u8),
+    Chain(Box<Expr>, Vec<(Binary, Expr)>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>, Vec<String>),
     List(Vec<Expr>),
@@ -137,6 +140,7 @@ pub enum StmtKind {
         alias: String,
     },
     Class {
+        variants: Vec<String>,
         interface: bool,
         implements: Vec<String>,
         name: String,
@@ -158,6 +162,10 @@ pub enum StmtKind {
         name: String,
         iterable: Expr,
         body: Vec<Stmt>,
+    },
+    Finally {
+        body: Vec<Stmt>,
+        cleanup: Vec<Stmt>,
     },
     Try {
         body: Vec<Stmt>,

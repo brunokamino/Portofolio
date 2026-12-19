@@ -11,6 +11,9 @@ pub enum Kind {
     False,
     None,
     If,
+    Elif,
+    Finally,
+    Power,
     Else,
     While,
     Print,
@@ -196,9 +199,23 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     while i < len && chars[i].is_ascii_digit() {
                         i += 1;
                     }
-                    let is_float = i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
+                    let mut is_float =
+                        i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
                     if is_float {
                         i += 1;
+                        while i < len && chars[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    }
+                    if matches!(chars.get(i), Some('e' | 'E')) {
+                        is_float = true;
+                        i += 1;
+                        if matches!(chars.get(i), Some('+' | '-')) {
+                            i += 1;
+                        }
+                        if !chars.get(i).is_some_and(char::is_ascii_digit) {
+                            return Err(Diagnostic::new(span, "missing exponent digits"));
+                        }
                         while i < len && chars[i].is_ascii_digit() {
                             i += 1;
                         }
@@ -233,6 +250,8 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         "except" => Kind::Except,
                         "raise" => Kind::Raise,
                         "if" => Kind::If,
+                        "elif" => Kind::Elif,
+                        "finally" => Kind::Finally,
                         "else" => Kind::Else,
                         "while" => Kind::While,
                         "print" => Kind::Print,
@@ -327,6 +346,10 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 }
                 '+' => Kind::Plus,
                 '-' => Kind::Minus,
+                '*' if chars.get(i) == Some(&'*') => {
+                    i += 1;
+                    Kind::Power
+                }
                 '*' => Kind::Star,
                 '%' => Kind::Percent,
                 '(' => Kind::LParen,
@@ -438,6 +461,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         | Kind::Plus
                         | Kind::Minus
                         | Kind::Star
+                        | Kind::Power
                         | Kind::Slash
                         | Kind::FloorDiv
                         | Kind::Percent

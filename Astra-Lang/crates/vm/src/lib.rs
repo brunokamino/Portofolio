@@ -170,7 +170,12 @@ impl<'a> Vm<'a> {
         }
     }
     pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
-        self.host = automation::Host { io, gui, args };
+        self.host = automation::Host {
+            io,
+            gui,
+            args,
+            ..Default::default()
+        };
         self
     }
     pub fn with_specialization(mut self, enabled: bool) -> Self {
@@ -179,6 +184,10 @@ impl<'a> Vm<'a> {
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
         self.remaining = Some(limit);
+        self
+    }
+    pub fn with_array_limit(mut self, n: usize) -> Self {
+        self.heap.array_limit = n;
         self
     }
     pub fn with_object_limit(mut self, n: usize) -> Self {
@@ -193,6 +202,59 @@ impl<'a> Vm<'a> {
         self.heap.set_threshold(threshold);
         self
     }
+    // Keep attempt/fallback restricted to its documented failures.
+    #[cold]
+    fn recover(&mut self, handlers: &mut Vec<Handler>, message: &str) -> bool {
+        let name = match message {
+            "division by zero" => "ZeroDivisionError",
+            "dictionary key not found" => "KeyError",
+            "sequence index out of bounds" => "IndexError",
+            _ => return false,
+        };
+        while let Some(h) = handlers.pop() {
+            let code = self.frames[h.frame]
+                .function
+                .map_or(&self.program.code, |id| &self.program.functions[id].code);
+            if code[h.target].op != Op::Recover {
+                self.unwind(
+                    h,
+                    Value::Exception(astra_bytecode::exception_tag(name).unwrap(), message.into()),
+                );
+                return true;
+            }
+        }
+        false
+    }
+    fn unwind(&mut self, handler: Handler, value: Value) {
+        // No allocation or GC between popping the payload and rooting it again.
+        for frame in self.frames.drain(handler.frame + 1..) {
+            if let FrameExit::Generator { id, .. } = frame.exit {
+                self.heap.suspend(id, None);
+            }
+            if let FrameExit::Module(id) = frame.exit {
+                self.module_states[id] = 0;
+                for (_, slot) in &self.program.modules[id].exports {
+                    self.globals[*slot] = None;
+                }
+            }
+        }
+        self.stack.truncate(handler.stack_len);
+        self.stack.push(value);
+        self.frames[handler.frame].ip = handler.target;
+    }
+    fn trace(&self, mut error: RuntimeError) -> RuntimeError {
+        for frame in self.frames.iter().rev().take(16) {
+            if let Some(f) = frame.function.and_then(|id| self.program.functions.get(id)) {
+                if let Some(ins) = f.code.get(frame.ip.saturating_sub(1)) {
+                    error.message.push_str(&format!(
+                        "\n  at {} ({}:{})",
+                        f.name, ins.location.line, ins.location.column
+                    ));
+                }
+            }
+        }
+        error
+    }
     pub fn run(self, output: &mut impl Write) -> Result<(), RuntimeError> {
         self.run_with_stats(output).map(|_| ())
     }
@@ -201,6 +263,7 @@ impl<'a> Vm<'a> {
         output: &mut impl Write,
     ) -> Result<ExecutionStats, RuntimeError> {
         self.execute(output, |_, _, _, _| Ok(()))
+            .map_err(|e| self.trace(e))
     }
     pub fn run_observed(
         mut self,
@@ -208,7 +271,7 @@ impl<'a> Vm<'a> {
         observer: impl FnMut(Location, Op, usize, &[Value]) -> Result<(), String>,
     ) -> Result<ExecutionStats, RuntimeError> {
         self.specialize = false;
-        self.execute(output, observer)
+        self.execute(output, observer).map_err(|e| self.trace(e))
     }
     fn accessor(
         &mut self,
@@ -237,6 +300,18 @@ impl<'a> Vm<'a> {
         });
         Ok(())
     }
+    fn collect_roots(&mut self) {
+        let roots = self
+            .stack
+            .iter()
+            .chain(self.globals.iter().flatten())
+            .chain(
+                self.frames
+                    .iter()
+                    .flat_map(|frame| frame.locals.iter().flatten().chain(frame.exit.root())),
+            );
+        self.heap.collect(roots);
+    }
     fn execute(
         &mut self,
         output: &mut impl Write,
@@ -264,14 +339,7 @@ impl<'a> Vm<'a> {
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
             {
-                let roots =
-                    self.stack
-                        .iter()
-                        .chain(self.globals.iter().flatten())
-                        .chain(self.frames.iter().flat_map(|frame| {
-                            frame.locals.iter().flatten().chain(frame.exit.root())
-                        }));
-                self.heap.collect(roots);
+                self.collect_roots();
                 if self
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
@@ -323,7 +391,47 @@ impl<'a> Vm<'a> {
                         .stack
                         .last()
                         .ok_or_else(|| fail("missing typed value"))?;
+                    if expected.ends_with(']')
+                        && (expected.starts_with("list[") || expected.starts_with("dict["))
+                    {
+                        self.heap
+                            .check_collection(v, expected, &mut self.remaining)
+                            .map_err(|e| fail(&e))?;
+                        continue;
+                    }
+                    if expected == "$T" {
+                        let frame = &self.frames[frame_index];
+                        let id = frame
+                            .function
+                            .ok_or_else(|| fail("missing generic function"))?;
+                        let original = frame
+                            .locals
+                            .get(self.program.functions[id].arity)
+                            .and_then(Option::as_ref)
+                            .ok_or_else(|| fail("missing type binding"))?;
+                        let same = match (original, v) {
+                            (Value::Instance(a), Value::Instance(b)) => {
+                                self.heap.instance_class(*a).map_err(|e| fail(&e))?
+                                    == self.heap.instance_class(*b).map_err(|e| fail(&e))?
+                            }
+                            _ => original.type_name() == v.type_name(),
+                        };
+                        if !same {
+                            return Err(fail("generic T mismatch"));
+                        }
+                        continue;
+                    }
                     let mut valid = v.type_name() == expected;
+                    if !valid {
+                        if let Value::Str(tag) = v {
+                            if let Some((class, member)) = tag.rsplit_once('.') {
+                                valid = class == expected
+                                    && self.program.classes.iter().any(|c| {
+                                        c.name == class && c.variants.iter().any(|m| m == member)
+                                    });
+                            }
+                        }
+                    }
                     let mut actual = v.type_name();
                     if let Value::Instance(i) = v {
                         let mut id = self.heap.instance_class(*i).map_err(|e| fail(&e))?;
@@ -518,21 +626,7 @@ impl<'a> Vm<'a> {
                         let message = self.heap.format(&value).map_err(|e| fail(&e))?;
                         return Err(fail(&format!("uncaught exception: {message}")));
                     };
-                    // No allocation or GC between popping the payload and rooting it again.
-                    for frame in self.frames.drain(handler.frame + 1..) {
-                        if let FrameExit::Generator { id, .. } = frame.exit {
-                            self.heap.suspend(id, None);
-                        }
-                        if let FrameExit::Module(id) = frame.exit {
-                            self.module_states[id] = 0;
-                            for (_, slot) in &self.program.modules[id].exports {
-                                self.globals[*slot] = None;
-                            }
-                        }
-                    }
-                    self.stack.truncate(handler.stack_len);
-                    self.stack.push(value);
-                    self.frames[handler.frame].ip = handler.target;
+                    self.unwind(handler, value);
                 }
                 Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
@@ -633,34 +727,57 @@ impl<'a> Vm<'a> {
                             if !keys.is_empty() {
                                 return Err(fail("native functions require positional arguments"));
                             }
-                            let args = &self.stack[first + 1..];
-                            let result = match builtin {
-                                Builtin::Utility(op) => {
-                                    self.heap
-                                        .utility(op, args, &mut self.remaining, self.program)
+                            let original = self.remaining;
+                            let mut retried = false;
+                            let result = loop {
+                                let args = &self.stack[first + 1..];
+                                let result = match builtin {
+                                    Builtin::Utility(op) => self.heap.utility(
+                                        op,
+                                        args,
+                                        &mut self.remaining,
+                                        self.program,
+                                    ),
+                                    Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
+                                        self.heap.convert(builtin, args, &mut self.remaining)
+                                    }
+                                    Builtin::Exception(tag) => match args {
+                                        [] => Ok(Value::Exception(tag, String::new())),
+                                        [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
+                                        _ => {
+                                            Err("exception expects optional message string".into())
+                                        }
+                                    },
+                                    Builtin::Range => build_range(args),
+                                    Builtin::Len => self.heap.len(args),
+                                    Builtin::Append => self.heap.append(args),
+                                    Builtin::Keys => self.heap.keys(args),
+                                    Builtin::Native(function) if automation::handles(function) => {
+                                        self.host.call(
+                                            function,
+                                            args,
+                                            &mut self.heap,
+                                            &mut self.remaining,
+                                        )
+                                    }
+                                    Builtin::Native(function) => native::call(
+                                        function,
+                                        args,
+                                        &mut self.heap,
+                                        &mut self.native_state,
+                                        &mut self.remaining,
+                                    ),
+                                };
+                                // A byte-budget miss occurs before publishing a buffer. Keep arguments
+                                // on the stack and retry once after tracing every live view.
+                                if !retried && matches!(&result,Err(e) if e==heap::astranum::MEMORY)
+                                {
+                                    self.collect_roots();
+                                    self.remaining = original;
+                                    retried = true;
+                                    continue;
                                 }
-                                Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
-                                    self.heap.convert(builtin, args, &mut self.remaining)
-                                }
-                                Builtin::Exception(tag) => match args {
-                                    [] => Ok(Value::Exception(tag, String::new())),
-                                    [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
-                                    _ => Err("exception expects optional message string".into()),
-                                },
-                                Builtin::Range => build_range(args),
-                                Builtin::Len => self.heap.len(args),
-                                Builtin::Append => self.heap.append(args),
-                                Builtin::Keys => self.heap.keys(args),
-                                Builtin::Native(function) if automation::handles(function) => self
-                                    .host
-                                    .call(function, args, &mut self.heap, &mut self.remaining),
-                                Builtin::Native(function) => native::call(
-                                    function,
-                                    args,
-                                    &mut self.heap,
-                                    &mut self.native_state,
-                                    &mut self.remaining,
-                                ),
+                                break result;
                             };
                             let value = match result {
                                 Ok(v) => v,
@@ -708,6 +825,9 @@ impl<'a> Vm<'a> {
                                 .classes
                                 .get(class)
                                 .ok_or_else(|| fail("invalid class index"))?;
+                            if !meta.variants.is_empty() {
+                                return Err(fail("cannot instantiate enum"));
+                            }
                             if meta.interface {
                                 return Err(fail("cannot instantiate an interface"));
                             }
@@ -751,6 +871,27 @@ impl<'a> Vm<'a> {
                     }
                     if self.frames.len() > self.call_limit {
                         return Err(fail("VM call depth limit exceeded"));
+                    }
+                    // Allocation stays in the main dispatcher so GC and live-object
+                    // limits are checked again at the very next safe point.
+                    if argc == 1 && keys.is_empty() && self.object_limit.is_none() {
+                        if let (FrameExit::Construct(Value::Instance(receiver)), Some(cache)) =
+                            (&exit, fast.as_mut())
+                        {
+                            if let Some(k) = cache.init_field(id) {
+                                if self.guarded_writes.get(k) != Some(&true) {
+                                    let value = self.stack.pop().unwrap();
+                                    self.heap
+                                        .set_instance_attr(*receiver, self.field_keys[k], value)
+                                        .map_err(|e| fail(&e))?;
+                                    self.stack[first] = Value::Instance(*receiver);
+                                    let cost = function.code.len() as u64;
+                                    instructions += cost;
+                                    cache.hits += cost;
+                                    continue;
+                                }
+                            }
+                        }
                     }
                     // Move arguments directly from the caller stack into recycled
                     // slots. Never allocate an intermediate argument Vec.
@@ -905,23 +1046,31 @@ impl<'a> Vm<'a> {
                             }
                         }
                         Value::Class(class) => {
-                            if self.program.classes[class].interface {
-                                return Err(fail("cannot call an interface stub"));
-                            }
-                            let (_, id) = self.program.classes[class]
-                                .methods
-                                .iter()
-                                .find(|(n, _)| n == name)
-                                .ok_or_else(|| {
-                                    fail(&format!("unknown class attribute '{name}'"))
-                                })?;
-                            if self.program.classes[class].class_methods.contains(id) {
-                                Value::ClassMethod {
-                                    class,
-                                    function: *id,
+                            let meta = &self.program.classes[class];
+                            if !meta.variants.is_empty() {
+                                if !meta.variants.contains(name) {
+                                    return Err(fail("unknown enum member"));
                                 }
+                                Value::Str(format!("{}.{name}", meta.name))
                             } else {
-                                Value::Function(*id)
+                                if self.program.classes[class].interface {
+                                    return Err(fail("cannot call an interface stub"));
+                                }
+                                let (_, id) = self.program.classes[class]
+                                    .methods
+                                    .iter()
+                                    .find(|(n, _)| n == name)
+                                    .ok_or_else(|| {
+                                        fail(&format!("unknown class attribute '{name}'"))
+                                    })?;
+                                if self.program.classes[class].class_methods.contains(id) {
+                                    Value::ClassMethod {
+                                        class,
+                                        function: *id,
+                                    }
+                                } else {
+                                    Value::Function(*id)
+                                }
                             }
                         }
                         Value::NativeModule(module) => module.attribute(name).ok_or_else(|| {
@@ -1095,20 +1244,20 @@ impl<'a> Vm<'a> {
                         })
                     };
                     let (object, key) = (read(a)?, read(b)?);
-                    let value = self
-                        .heap
-                        .get_index(object.clone(), key.clone())
-                        .map_err(|e| fail(&e))?;
-                    self.stack.push(value);
+                    match self.heap.get_index(object.clone(), key.clone()) {
+                        Ok(v) => self.stack.push(v),
+                        Err(e) if self.recover(&mut handlers, &e) => {}
+                        Err(e) => return Err(fail(&e)),
+                    }
                 }
                 Op::GetIndex => {
                     let index = pop(&mut self.stack, base, location)?;
                     let collection = pop(&mut self.stack, base, location)?;
-                    self.stack.push(
-                        self.heap
-                            .get_index(collection, index)
-                            .map_err(|e| fail(&e))?,
-                    );
+                    match self.heap.get_index(collection, index) {
+                        Ok(v) => self.stack.push(v),
+                        Err(e) if self.recover(&mut handlers, &e) => {}
+                        Err(e) => return Err(fail(&e)),
+                    }
                 }
                 Op::StoreIndex => {
                     let index = pop(&mut self.stack, base, location)?;
@@ -1175,6 +1324,16 @@ impl<'a> Vm<'a> {
                     };
                     self.stack.push(result);
                 }
+                Op::Fixed(n) => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let text = match v {
+                        Value::Float(x) => format!("{:.*}", n as usize, x),
+                        Value::Int(x) if n == 0 => x.to_string(),
+                        Value::Int(x) => format!("{x}.{}", "0".repeat(n as usize)),
+                        _ => return Err(fail("fixed format requires a number")),
+                    };
+                    self.stack.push(Value::Str(text));
+                }
                 Op::Neg | Op::Pos => {
                     let value = pop(&mut self.stack, base, location)?;
                     self.stack
@@ -1205,9 +1364,11 @@ impl<'a> Vm<'a> {
                     }
                     let right = pop(&mut self.stack, base, location)?;
                     let left = pop(&mut self.stack, base, location)?;
-                    self.stack.push(
-                        operations::binary(instruction.op, left, right).map_err(|e| fail(&e))?,
-                    );
+                    match operations::binary(instruction.op, left, right) {
+                        Ok(value) => self.stack.push(value),
+                        Err(e) if self.recover(&mut handlers, &e) => {}
+                        Err(e) => return Err(fail(&e)),
+                    }
                 }
             }
         }

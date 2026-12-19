@@ -24,3 +24,6 @@ run("cargo", "build", "--locked", "--workspace", "--release")
 for case in ["hello", "fibonacci", "stdlib", "exceptions", "automation", "collections", "roadmap07", "declarations", "total", "relatorio09", "contas09", "paralelo09", "fabrica15", "tipos18", "contas19"]:
     run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", f"examples/{case}.astra")
 run(sys.executable, "tools/benchmark.py", "--reference-only")
+run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/fluxo20.astra", "--types")
+run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/bibliotecas25.astra", "--types")
+run(sys.executable, "tools/check_examples.py")

@@ -3,11 +3,51 @@
 use super::*;
 use astra_bytecode::{Instruction, IteratorValue};
 
+// Plans are indexed by the resolved function, never by spelling or receiver.
+// Only exact verified bytecode without user callbacks is eligible.
+#[derive(Clone, Copy)]
+enum Method {
+    Read(usize),
+    Arithmetic(usize, Op, bool),
+    Init(usize),
+}
+fn plan(f: &astra_bytecode::Function, p: &Program) -> Option<Method> {
+    use Op::*;
+    if f.generator
+        || !f.defaults.is_empty()
+        || !f.parameter_types.is_empty()
+        || f.result_type.is_some()
+        || f.code.len() > 9
+    {
+        return None;
+    }
+    let mut ops = [Return; 9];
+    for (slot, ins) in ops.iter_mut().zip(&f.code) {
+        *slot = ins.op;
+    }
+    match (f.arity, &ops[..f.code.len()]) {
+        (1, [LoadLocal(0), GetAttr(k), Return]) => Some(Method::Read(*k)),
+        (2, [LoadLocal(0), GetAttr(k), LoadLocal(1), op @ (Add | Sub | Mul | Mod), Return]) => {
+            Some(Method::Arithmetic(*k, *op, false))
+        }
+        (
+            2,
+            [LoadLocal(0), GetAttr(k), LoadLocal(1), op @ (Add | Sub | Mul | Mod), LoadLocal(0), StoreAttr(w), LoadLocal(0), GetAttr(r), Return],
+        ) if k == w && k == r => Some(Method::Arithmetic(*k, *op, true)),
+        (2, [LoadLocal(1), LoadLocal(0), StoreAttr(k), Constant(c), Return])
+            if matches!(p.constants[*c], Value::None) =>
+        {
+            Some(Method::Init(*k))
+        }
+        _ => None,
+    }
+}
 #[derive(Default)]
 pub(super) struct Cache {
     // Only offsets and integer expressions, never live heap handles.
     fields: Vec<Option<usize>>,
     functions: Vec<Option<Vec<(Op, i64)>>>,
+    plans: Vec<Option<Method>>,
     pub hits: u64,
 }
 fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
@@ -19,6 +59,32 @@ fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
         _ => None,
     }
 }
+// Fuse d[k] = d[k] op literal only for the same global receiver and key.
+// Unsupported operations and overflow fall back to the source-level dispatcher.
+#[inline]
+fn writeback(
+    tail: &[Instruction],
+    constants: &[Value],
+    receiver: usize,
+    key: usize,
+    slot: &Value,
+) -> Option<i64> {
+    let Value::Int(lhs) = slot else { return None };
+    let ops = tail.get(..5)?;
+    let (Op::Constant(rhs), Op::LoadGlobal(dst), Op::Constant(key2), Op::StoreIndex) =
+        (ops[0].op, ops[2].op, ops[3].op, ops[4].op)
+    else {
+        return None;
+    };
+    if dst != receiver || key2 != key {
+        return None;
+    }
+    let Value::Int(n) = constants[rhs] else {
+        return None;
+    };
+    calc(ops[1].op, *lhs, n)
+}
+
 impl Cache {
     pub fn warm(p: &Program) -> Self {
         let functions = p
@@ -56,10 +122,21 @@ impl Cache {
         Self {
             fields: vec![None; p.constants.len().min(2048)],
             functions,
+            plans: if p.classes.is_empty() {
+                vec![]
+            } else {
+                p.functions.iter().take(1024).map(|f| plan(f, p)).collect()
+            },
             hits: 0,
         }
     }
 
+    pub fn init_field(&self, id: usize) -> Option<usize> {
+        match self.plans.get(id)? {
+            Some(Method::Init(k)) => Some(*k),
+            _ => None,
+        }
+    }
     // No heap allocation, frame transfer or observable host work inside a batch.
     // A bounded batch returns regularly to the ordinary VM safe point.
     #[inline(never)]
@@ -142,6 +219,18 @@ impl Cache {
                                         break;
                                     };
                                     if next.op == Op::GetIndex {
+                                        if let Some(n) = writeback(
+                                            &code[ip + 3..],
+                                            &vm.program.constants,
+                                            i,
+                                            *k,
+                                            slot,
+                                        ) {
+                                            *slot = Value::Int(n);
+                                            cost += 8;
+                                            ip += 8;
+                                            continue;
+                                        }
                                         stack.push(slot.clone())
                                     } else {
                                         *slot = stack.pop().unwrap();
@@ -153,12 +242,43 @@ impl Cache {
                             }
                         }
                         stack.push(v.clone());
+                    } else if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
+                        if vm.guarded_writes.get(k) == Some(&true) {
+                            break;
+                        }
+                        let Ok((class, field)) = vm.heap.instance_attr(*id, vm.field_keys[k])
+                        else {
+                            break;
+                        };
+                        // Resolve the current receiver on every hit, including shadowing fields.
+                        if let Some(value) = field {
+                            stack.push(value);
+                        } else {
+                            let Some(Some((owner, function))) = methods.get(k) else {
+                                break;
+                            };
+                            if *owner != class {
+                                break;
+                            }
+                            stack.push(vm.program.classes[class].bind(class, *id, *function));
+                        }
+                        ip += 2;
+                        cost += 2;
+                        continue;
                     } else {
                         stack.push(v.clone());
                     }
                 }
                 Op::LoadLocal(i) => {
                     let Some(v) = &frame.locals[i] else { break };
+                    if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
+                        if let Ok((_, Some(value))) = vm.heap.instance_attr(*id, vm.field_keys[k]) {
+                            stack.push(value);
+                            ip += 2;
+                            cost += 2;
+                            continue;
+                        }
+                    }
                     stack.push(v.clone());
                 }
                 Op::StoreGlobal(i) => vm.globals[i] = stack.pop(),
@@ -260,6 +380,48 @@ impl Cache {
                     vm.heap
                         .set_instance_attr(id, vm.field_keys[k], stack.pop().unwrap())
                         .expect("live instance");
+                }
+                Op::Call(argc @ (0 | 1))
+                    if can_call && matches!(stack[len - argc - 1], Value::BoundMethod { .. }) =>
+                {
+                    let first = len - argc - 1;
+                    let Value::BoundMethod { receiver, function } = stack[first] else {
+                        unreachable!()
+                    };
+                    let (k, action) = match (argc, self.plans.get(function)) {
+                        (0, Some(Some(Method::Read(k)))) => (*k, None),
+                        (1, Some(Some(Method::Arithmetic(k, op, update)))) => {
+                            (*k, Some((*op, *update)))
+                        }
+                        _ => break,
+                    };
+                    if vm.guarded_writes.get(k) == Some(&true) {
+                        break;
+                    }
+                    let key = vm.field_keys[k];
+                    let Ok((_, Some(field))) = vm.heap.instance_attr(receiver, key) else {
+                        break;
+                    };
+                    let result = if let Some((op, update)) = action {
+                        let (Value::Int(a), Value::Int(b)) = (field, &stack[first + 1]) else {
+                            break;
+                        };
+                        let Some(n) = calc(op, a, *b) else {
+                            break;
+                        };
+                        // All guards have passed. A miss must never repeat a write.
+                        if update {
+                            vm.heap
+                                .set_instance_attr(receiver, key, Value::Int(n))
+                                .expect("live instance");
+                        }
+                        stack.pop();
+                        Value::Int(n)
+                    } else {
+                        field
+                    };
+                    stack[first] = result;
+                    cost += vm.program.functions[function].code.len() as u64;
                 }
                 Op::Call(1) if can_call => {
                     let (Value::Function(id), Value::Int(x)) = (&stack[len - 2], &stack[len - 1])
