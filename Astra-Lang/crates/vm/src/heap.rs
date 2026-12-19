@@ -38,7 +38,7 @@ impl Dictionary {
         self.index.get(key).map(|&i| &self.entries[i].1)
     }
 }
-enum Object { List(Vec<Value>), Dict(Dictionary) }
+enum Object { List(Vec<Value>), Dict(Dictionary), Instance { class: usize, fields: HashMap<String, Value> } }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeapStats {
@@ -67,7 +67,8 @@ impl Default for Heap {
 }
 fn handle(value: &Value) -> Option<usize> {
     match value {
-        Value::List(id) | Value::Dict(id) => Some(*id),
+        Value::List(id) | Value::Dict(id) | Value::Instance(id) => Some(*id),
+        Value::BoundMethod { receiver, .. } => Some(*receiver),
         Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => Some(*id),
         _ => None,
     }
@@ -141,6 +142,7 @@ impl Heap {
                 match object {
                     Object::List(items) => pending.extend(items.iter().filter_map(handle)),
                     Object::Dict(dict) => pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v))),
+                    Object::Instance { fields, .. } => pending.extend(fields.values().filter_map(handle)),
                 }
             }
         }
@@ -154,6 +156,21 @@ impl Heap {
         self.stats.collections = self.stats.collections.saturating_add(1);
         self.since_collection = 0;
         self.next_threshold = self.min_threshold.max(self.stats.live_objects);
+    }
+    pub fn new_instance(&mut self, class: usize) -> Value {
+        Value::Instance(self.allocate(Object::Instance { class, fields: HashMap::new() }))
+    }
+    pub fn instance_attr(&self, id: usize, name: &str) -> Result<(usize, Option<Value>), String> {
+        match self.objects.get(id) {
+            Some(Some(Object::Instance { class, fields })) => Ok((*class, fields.get(name).cloned())),
+            _ => Err("invalid instance handle".into()),
+        }
+    }
+    pub fn set_instance_attr(&mut self, id: usize, name: String, value: Value) -> Result<(), String> {
+        match self.objects.get_mut(id) {
+            Some(Some(Object::Instance { fields, .. })) => { fields.insert(name, value); Ok(()) }
+            _ => Err("invalid instance handle".into()),
+        }
     }
     pub fn new_list(&mut self, items: Vec<Value>) -> Value {
         Value::List(self.allocate(Object::List(items)))

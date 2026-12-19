@@ -1,12 +1,23 @@
-use astra_bytecode::{Function, Instruction, Location, Op, Program, Value};
+use astra_bytecode::{Class, Module, Function, Instruction, Location, Op, Program, Value};
 use astra_syntax::{Binary, Diagnostic, Expr, ExprKind, Literal, Span, Stmt, StmtKind, Unary};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
-    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new() };
+    compile_with_modules(statements, &BTreeMap::new())
+}
+
+pub fn compile_with_modules(statements: &[Stmt], sources: &BTreeMap<String, Vec<Stmt>>) -> Result<Program, Diagnostic> {
+    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new(), namespace: None, module_ids: HashMap::new() };
+    for name in sources.keys() {
+        compiler.module_ids.insert(name.clone(), compiler.program.modules.len());
+        compiler.program.modules.push(Module { name: name.clone(), init: 0, exports: Vec::new() });
+    }
     for stmt in statements { compiler.statement(stmt, true)?; }
     let end = statements.last().map(|s| s.span).unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
+    for (name, body) in sources {
+        compiler.compile_module(name, body)?;
+    }
     Ok(compiler.program)
 }
 
@@ -26,6 +37,8 @@ impl LocalScope {
         for stmt in body {
             match &stmt.kind {
                 StmtKind::Assign(name, _) => self.add(name),
+                StmtKind::Import { alias, .. } => self.add(alias),
+                StmtKind::Class { name, .. } | StmtKind::Def { name, .. } => self.add(name),
                 StmtKind::If { then_body, else_body, .. } => {
                     self.collect(then_body);
                     self.collect(else_body);
@@ -48,6 +61,8 @@ struct Compiler {
     slots: HashMap<String, usize>,
     locals: Option<LocalScope>,
     loops: Vec<LoopScope>,
+    namespace: Option<String>,
+    module_ids: HashMap<String, usize>,
 }
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
@@ -66,19 +81,49 @@ impl Compiler {
         };
     }
     fn global_slot(&mut self, name: &str) -> usize {
-        if let Some(&slot) = self.slots.get(name) { return slot; }
+        let qualified = match &self.namespace {
+            Some(namespace) => format!("{namespace}::{name}"),
+            None => name.to_owned(),
+        };
+        if let Some(&slot) = self.slots.get(&qualified) { return slot; }
         let slot = self.program.globals.len();
-        self.program.globals.push(name.to_owned());
-        self.slots.insert(name.to_owned(), slot);
+        self.program.globals.push(qualified.clone());
+        self.slots.insert(qualified, slot);
         slot
     }
     fn local_slot(&self, name: &str) -> Option<usize> {
         self.locals.as_ref().and_then(|scope| scope.slots.get(name).copied())
     }
-    fn emit_constant(&mut self, value: Value, span: Span) {
+    fn constant(&mut self, value: Value) -> usize {
         let index = self.program.constants.len();
         self.program.constants.push(value);
+        index
+    }
+    fn emit_constant(&mut self, value: Value, span: Span) {
+        let index = self.constant(value);
         self.emit(Op::Constant(index), span);
+    }
+    fn compile_module(&mut self, name: &str, body: &[Stmt]) -> Result<(), Diagnostic> {
+        let root = std::mem::take(&mut self.program.code);
+        self.namespace = Some(name.to_owned());
+        let mut bindings = LocalScope::default();
+        bindings.collect(body);
+        let exports = bindings.names.into_iter().map(|name| {
+            let slot = self.global_slot(&name);
+            (name, slot)
+        }).collect();
+        for stmt in body { self.statement(stmt, true)?; }
+        let span = Span { line: 1, column: 1 };
+        self.emit_constant(Value::None, span);
+        self.emit(Op::Return, span);
+        let code = std::mem::replace(&mut self.program.code, root);
+        let init = self.program.functions.len();
+        self.program.functions.push(Function { name: format!("<module {name}>"), arity: 0, locals: vec![], code });
+        let id = self.module_ids[name];
+        self.program.modules[id].exports = exports;
+        self.program.modules[id].init = init;
+        self.namespace = None;
+        Ok(())
     }
     fn store_name(&mut self, name: &str, span: Span) {
         if let Some(slot) = self.local_slot(name) {
@@ -105,6 +150,37 @@ impl Compiler {
                 self.expression(collection);
                 self.expression(index);
                 self.emit(Op::StoreIndex, span);
+            }
+            StmtKind::SetAttr { object, name, value } => {
+                self.expression(value);
+                self.expression(object);
+                let attr = self.constant(Value::Str(name.clone()));
+                self.emit(Op::StoreAttr(attr), span);
+            }
+            StmtKind::Import { module, alias } => {
+                let id = *self.module_ids.get(module).ok_or_else(|| Diagnostic::new(span, format!("module '{module}' not found")))?;
+                self.emit(Op::ImportModule(id), span);
+                self.store_name(alias, span);
+            }
+            StmtKind::Class { name, body } => {
+                if !module_level { return Err(Diagnostic::new(span, "classes must be at module level")); }
+                let mut methods: Vec<(String, usize)> = Vec::new();
+                for stmt in body {
+                    match &stmt.kind {
+                        StmtKind::Def { name: method, params, body } => {
+                            if params.is_empty() { return Err(Diagnostic::new(stmt.span, "method requires a receiver parameter")); }
+                            if methods.iter().any(|(n, _)| n == method) { return Err(Diagnostic::new(stmt.span, "duplicate method")); }
+                            let id = self.function_body(&format!("{name}.{method}"), params, body, stmt.span)?;
+                            methods.push((method.clone(), id));
+                        }
+                        StmtKind::Pass => {}
+                        _ => return Err(Diagnostic::new(stmt.span, "class supports methods and pass only")),
+                    }
+                }
+                let id = self.program.classes.len();
+                self.program.classes.push(Class { name: name.clone(), methods });
+                self.emit_constant(Value::Class(id), span);
+                self.store_name(name, span);
             }
             StmtKind::Print(args) => {
                 for arg in args { self.expression(arg); }
@@ -182,6 +258,13 @@ impl Compiler {
         Ok(())
     }
     fn function(&mut self, name: &str, params: &[String], body: &[Stmt], span: Span) -> Result<(), Diagnostic> {
+        let global = self.global_slot(name);
+        let id = self.function_body(name, params, body, span)?;
+        self.emit_constant(Value::Function(id), span);
+        self.emit(Op::StoreGlobal(global), span);
+        Ok(())
+    }
+    fn function_body(&mut self, name: &str, params: &[String], body: &[Stmt], span: Span) -> Result<usize, Diagnostic> {
         let mut locals = LocalScope::default();
         for param in params {
             if locals.slots.contains_key(param) {
@@ -190,8 +273,6 @@ impl Compiler {
             locals.add(param);
         }
         locals.collect(body);
-        // Reserve the global before compiling to support recursion and mutual references.
-        let global = self.global_slot(name);
         let module_code = std::mem::take(&mut self.program.code);
         self.locals = Some(locals);
         for stmt in body { self.statement(stmt, false)?; }
@@ -202,9 +283,7 @@ impl Compiler {
         let local_names = self.locals.take().expect("function has a local scope").names;
         let id = self.program.functions.len();
         self.program.functions.push(Function { name: name.to_owned(), arity: params.len(), locals: local_names, code });
-        self.emit_constant(Value::Function(id), span);
-        self.emit(Op::StoreGlobal(global), span);
-        Ok(())
+        Ok(id)
     }
     fn expression(&mut self, expr: &Expr) {
         let span = expr.span;
@@ -240,6 +319,11 @@ impl Compiler {
                 self.expression(collection);
                 self.expression(index);
                 self.emit(Op::GetIndex, span);
+            }
+            ExprKind::Attr(object, name) => {
+                self.expression(object);
+                let attr = self.constant(Value::Str(name.clone()));
+                self.emit(Op::GetAttr(attr), span);
             }
             ExprKind::Call(callee, args) => {
                 self.expression(callee);

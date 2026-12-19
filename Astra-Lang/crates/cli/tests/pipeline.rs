@@ -286,3 +286,68 @@ fn benchmark_fixtures_match_python_reference() {
         assert!(stats.instructions > 0);
     }
 }
+
+fn run_modules(source: &str, modules: &[(&str, &str)]) -> Result<String, String> {
+    let ast = parse(source).map_err(|e| e.to_string())?;
+    let mut dependencies = std::collections::BTreeMap::new();
+    for (name, source) in modules {
+        dependencies.insert(name.to_string(), parse(source).map_err(|e| e.to_string())?);
+    }
+    let program = astra_compiler::compile_with_modules(&ast, &dependencies).map_err(|e| e.to_string())?;
+    let mut output = Vec::new();
+    Vm::new(&program).with_gc_threshold(1).with_step_limit(100_000).run(&mut output).map_err(|e| e.to_string())?;
+    String::from_utf8(output).map_err(|e| e.to_string())
+}
+
+#[test]
+fn modules_initialize_once_and_use_separate_namespaces() {
+    let module = "print('init')\nx = 7\ndef f(n):\n    if n == 0:\n        return x\n    return f(n - 1) + 1";
+    assert_eq!(run_modules("x = 99\nimport util\nimport util as alias\nprint(util.x, alias.f(3), x)", &[("util", module)]).unwrap(), "init\n7 10 99\n");
+}
+#[test]
+fn nested_module_import_and_local_alias() {
+    let dependencies = [("outer", "import inner as other\ndef f():\n    import inner as local\n    return local.x + other.x"), ("inner", "print('once')\nx = len([1, 2, 3])")];
+    assert_eq!(run_modules("import outer\nprint(outer.f(), outer.other.x)", &dependencies).unwrap(), "once\n6 3\n");
+}
+#[test]
+fn modules_reject_missing_circular_and_readonly_exports() {
+    assert!(run_modules("import absent", &[]).unwrap_err().contains("not found"));
+    assert!(run_modules("import a", &[("a", "import b"), ("b", "import a")]).unwrap_err().contains("circular import"));
+    assert!(run_modules("import a\nprint(a.missing)", &[("a", "x = 1")]).unwrap_err().contains("unknown module attribute"));
+    assert!(run_modules("import a\na.x = 2", &[("a", "x = 1")]).unwrap_err().contains("requires instance"));
+    assert!(run_modules("import a\nprint(a.x)", &[("a", "if False:\n    x = 1")]).unwrap_err().contains("uninitialized module attribute"));
+}
+#[test]
+fn classes_constructor_methods_and_instance_fields() {
+    let source = "class Counter:\n    def __init__(self, start):\n        self.value = start\n    def add(self, n):\n        self.value = self.value + n\n        return self.value\na = Counter(10)\nb = Counter(20)\nf = a.add\nprint(f(2), Counter.add(b, 3), a.value, b.value)\nalias = a\nalias.value = 5\nprint(a.value, a == alias, a == b)";
+    assert_eq!(run_modules(source, &[]).unwrap(), "12 23 12 23\n5 True False\n");
+}
+#[test]
+fn classes_in_modules_and_methods_see_module_globals() {
+    let module = "scale = 5\nclass Box:\n    def __init__(self, n):\n        self.n = n\n    def value(self):\n        return self.n * scale";
+    assert_eq!(run_modules("scale = 200\nimport model\nb = model.Box(3)\nprint(b.value())", &[("model", module)]).unwrap(), "15\n");
+}
+#[test]
+fn class_bound_method_and_constructor_are_gc_roots() {
+    let source = "class Box:\n    def __init__(self):\n        self.data = [5]\n        self = None\n        tmp = [9]\n    def value(self):\n        return self.data[0]\n    def cycle(self):\n        self.link = self\nb = Box()\nb.cycle()\nf = b.value\nb = None\ntmp = [0]\nprint(f())";
+    assert_eq!(run_modules(source, &[]).unwrap(), "5\n");
+}
+#[test]
+fn instance_cycles_are_reclaimed() {
+    let program = compile(&parse("class Node:\n    pass\ni = 0\nwhile i < 100:\n    n = Node()\n    n.link = n\n    i = i + 1\nprint(i)").unwrap()).unwrap();
+    let mut output = Vec::new();
+    let stats = Vm::new(&program).with_gc_threshold(1).run_with_stats(&mut output).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), "100\n");
+    assert!(stats.heap.reclaimed >= 98, "{stats:?}");
+}
+#[test]
+fn class_diagnostics_and_field_shadowing() {
+    assert_eq!(run("class A:\n    def f(self):\n        return 1\na = A()\na.f = 7\nprint(a.f)").unwrap(), "7\n");
+    assert!(run("class A:\n    pass\nA(1)").unwrap_err().contains("expects 0"));
+    assert!(run("class A:\n    def f():\n        pass").unwrap_err().contains("receiver"));
+    assert!(run("class A:\n    def f(self):\n        pass\n    def f(self):\n        pass").unwrap_err().contains("duplicate method"));
+    assert!(run("class A:\n    x = 2").unwrap_err().contains("methods and pass"));
+    assert!(run("class A:\n    def __init__(self):\n        return 1\nA()").unwrap_err().contains("__init__ must return None"));
+    assert!(run("class A:\n    pass\nprint(A().x)").unwrap_err().contains("unknown attribute"));
+    assert!(run("class A:\n    def f(self, n):\n        pass\nA().f()").unwrap_err().contains("expects 1"));
+}

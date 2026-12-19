@@ -38,13 +38,13 @@ pub enum IteratorValue {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue), Class(usize), Instance(usize), BoundMethod { receiver: usize, function: usize }, Module(usize),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) => true, Self::Range(v) => v.contains_first(),
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) | Self::Class(_) | Self::Instance(_) | Self::BoundMethod { .. } | Self::Module(_) => true, Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
@@ -52,6 +52,7 @@ impl Value {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
             Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
             Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::List(_) => "list", Self::Dict(_) => "dict", Self::Iterator(_) => "iterator",
+            Self::Class(_) => "class", Self::Instance(_) => "instance", Self::BoundMethod { .. } => "method", Self::Module(_) => "module",
         }
     }
 }
@@ -74,6 +75,8 @@ impl fmt::Display for Value {
             Self::List(id) => write!(f, "<list #{id}>"),
             Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
+            Self::Class(i) => write!(f, "<class #{i}>"), Self::Instance(i) => write!(f, "<instance #{i}>"),
+            Self::BoundMethod { function, .. } => write!(f, "<bound method #{function}>"), Self::Module(i) => write!(f, "<module #{i}>"),
         }
     }
 }
@@ -84,7 +87,7 @@ pub enum Op {
     Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
     Eq, Ne, Lt, Le, Gt, Ge,
     Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), BuildList(usize), BuildDict(usize), GetIndex, StoreIndex, Return, Halt,
+    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), BuildList(usize), BuildDict(usize), GetIndex, StoreIndex, GetAttr(usize), StoreAttr(usize), ImportModule(usize), Return, Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location { pub line: usize, pub column: usize }
@@ -99,12 +102,25 @@ pub struct Function {
     pub code: Vec<Instruction>,
 }
 
+#[derive(Clone, Debug)]
+pub struct Class {
+    pub name: String,
+    pub methods: Vec<(String, usize)>,
+}
+#[derive(Clone, Debug)]
+pub struct Module {
+    pub name: String,
+    pub init: usize,
+    pub exports: Vec<(String, usize)>,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub constants: Vec<Value>,
     pub globals: Vec<String>,
     pub code: Vec<Instruction>,
     pub functions: Vec<Function>,
+    pub classes: Vec<Class>,
+    pub modules: Vec<Module>,
 }
 impl Program {
     pub fn disassemble(&self) -> String {

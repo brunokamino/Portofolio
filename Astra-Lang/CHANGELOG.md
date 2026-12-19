@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 Development
+
+- Local sibling module resolution, isolated namespaces, import aliases and one-time initialization.
+- Classes with positional initializers, instance attributes and bound methods.
+- Instance and bound-method GC roots, cycle collection, and regression tests.
+- Explicit restrictions on inheritance, circular imports and exception handling.
+
 ## 0.4.0 Development
 
 - Mutable lists and insertion-ordered dictionaries; indexed reads/writes, aliases and builtin len/append/keys.

@@ -17,11 +17,22 @@ impl fmt::Display for RuntimeError {
 }
 impl std::error::Error for RuntimeError {}
 
+enum FrameExit {
+    Normal,
+    Construct(Value),
+    Module(usize),
+}
+impl FrameExit {
+    fn root(&self) -> Option<&Value> {
+        match self { Self::Construct(value) => Some(value), _ => None }
+    }
+}
 struct Frame {
     function: Option<usize>,
     ip: usize,
     stack_base: usize,
     locals: Vec<Option<Value>>,
+    exit: FrameExit,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExecutionStats {
@@ -34,12 +45,13 @@ pub struct Vm<'a> {
     globals: Vec<Option<Value>>,
     frames: Vec<Frame>,
     heap: Heap,
+    module_states: Vec<u8>,
     call_limit: usize,
     remaining: Option<u64>,
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
-        let globals = program.globals.iter().map(|name| match name.as_str() {
+        let globals = program.globals.iter().map(|name| match name.rsplit("::").next().unwrap_or(name.as_str()) {
             "range" => Some(Value::Builtin(Builtin::Range)),
             "len" => Some(Value::Builtin(Builtin::Len)),
             "append" => Some(Value::Builtin(Builtin::Append)),
@@ -48,8 +60,8 @@ impl<'a> Vm<'a> {
         }).collect();
         Self {
             program, stack: Vec::new(), globals,
-            frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new() }],
-            call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(),
+            frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new(), exit: FrameExit::Normal }],
+            call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(), module_states: vec![0; program.modules.len()],
         }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
@@ -76,7 +88,7 @@ impl<'a> Vm<'a> {
             if self.heap.should_collect() {
                 let roots = self.stack.iter()
                     .chain(self.globals.iter().flatten())
-                    .chain(self.frames.iter().flat_map(|frame| frame.locals.iter().flatten()));
+                    .chain(self.frames.iter().flat_map(|frame| frame.locals.iter().flatten().chain(frame.exit.root())));
                 self.heap.collect(roots);
             }
             let frame_index = self.frames.len() - 1;
@@ -142,10 +154,10 @@ impl<'a> Vm<'a> {
                     self.stack.truncate(first);
                 }
                 Op::Call(argc) => {
-                    // Operand layout: caller temporaries | callee | arg0 ... argN.
                     let count = argc.checked_add(1).ok_or_else(|| fail("call arity overflow"))?;
                     let first = self.stack.len().checked_sub(count).filter(|n| *n >= base).ok_or_else(|| fail("stack underflow"))?;
-                    let id = match &self.stack[first] {
+                    let callee = self.stack[first].clone();
+                    let (id, receiver, exit) = match callee {
                         Value::Builtin(builtin) => {
                             let args = &self.stack[first + 1..];
                             let value = match builtin {
@@ -158,21 +170,80 @@ impl<'a> Vm<'a> {
                             self.stack.push(value);
                             continue;
                         }
-                        Value::Function(id) => *id,
+                        Value::Function(id) => (id, None, FrameExit::Normal),
+                        Value::BoundMethod { receiver, function } => (function, Some(Value::Instance(receiver)), FrameExit::Normal),
+                        Value::Class(class) => {
+                            let meta = self.program.classes.get(class).ok_or_else(|| fail("invalid class index"))?;
+                            if let Some((_, init)) = meta.methods.iter().find(|(name, _)| name == "__init__") {
+                                let instance = self.heap.new_instance(class);
+                                (*init, Some(instance.clone()), FrameExit::Construct(instance))
+                            } else {
+                                if argc != 0 { return Err(fail("class without initializer expects 0 arguments")); }
+                                let instance = self.heap.new_instance(class);
+                                self.stack.truncate(first);
+                                self.stack.push(instance);
+                                continue;
+                            }
+                        }
                         v => return Err(fail(&format!("{} is not callable", v.type_name()))),
                     };
                     let function = self.program.functions.get(id).ok_or_else(|| fail("invalid function index"))?;
-                    if argc != function.arity {
-                        return Err(fail(&format!("{} expects {} arguments, got {argc}", function.name, function.arity)));
+                    let offset = usize::from(receiver.is_some());
+                    if argc.checked_add(offset) != Some(function.arity) {
+                        return Err(fail(&format!("{} expects {} arguments, got {argc}", function.name, function.arity.saturating_sub(offset))));
                     }
-                    if self.frames.len() > self.call_limit {
-                        return Err(fail("VM call depth limit exceeded"));
-                    }
+                    if self.frames.len() > self.call_limit { return Err(fail("VM call depth limit exceeded")); }
                     let args = self.stack.split_off(first + 1);
                     self.stack.pop();
                     let mut locals = vec![None; function.locals.len()];
-                    for (slot, value) in locals.iter_mut().zip(args) { *slot = Some(value); }
-                    self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals });
+                    for (slot, value) in locals.iter_mut().zip(receiver.into_iter().chain(args)) { *slot = Some(value); }
+                    self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals, exit });
+                }
+                Op::ImportModule(id) => {
+                    let state = *self.module_states.get(id).ok_or_else(|| fail("invalid module index"))?;
+                    if state == 2 {
+                        self.stack.push(Value::Module(id));
+                    } else if state == 1 {
+                        return Err(fail(&format!("circular import of '{}'", self.program.modules[id].name)));
+                    } else {
+                        if self.frames.len() > self.call_limit { return Err(fail("VM call depth limit exceeded")); }
+                        self.module_states[id] = 1;
+                        let init = self.program.modules[id].init;
+                        let locals = vec![None; self.program.functions[init].locals.len()];
+                        let stack_base = self.stack.len();
+                        self.frames.push(Frame { function: Some(init), ip: 0, stack_base, locals, exit: FrameExit::Module(id) });
+                    }
+                }
+                Op::GetAttr(index) => {
+                    let name = match &self.program.constants[index] { Value::Str(name) => name, _ => return Err(fail("invalid attribute name")) };
+                    let object = pop(&mut self.stack, base, location)?;
+                    let value = match object {
+                        Value::Instance(receiver) => {
+                            let (class, field) = self.heap.instance_attr(receiver, name).map_err(|e| fail(&e))?;
+                            if let Some(value) = field { value }
+                            else if let Some((_, function)) = self.program.classes[class].methods.iter().find(|(n, _)| n == name) {
+                                Value::BoundMethod { receiver, function: *function }
+                            } else { return Err(fail(&format!("unknown attribute '{name}'"))); }
+                        }
+                        Value::Class(class) => {
+                            let (_, id) = self.program.classes[class].methods.iter().find(|(n, _)| n == name).ok_or_else(|| fail(&format!("unknown class attribute '{name}'")))?;
+                            Value::Function(*id)
+                        }
+                        Value::Module(id) => {
+                            let (_, slot) = self.program.modules[id].exports.iter().find(|(n, _)| n == name).ok_or_else(|| fail(&format!("unknown module attribute '{name}'")))?;
+                            self.globals[*slot].clone().ok_or_else(|| fail(&format!("uninitialized module attribute '{name}'")))?
+                        }
+                        v => return Err(fail(&format!("{} has no attributes", v.type_name()))),
+                    };
+                    self.stack.push(value);
+                }
+                Op::StoreAttr(index) => {
+                    let name = match &self.program.constants[index] { Value::Str(name) => name.clone(), _ => return Err(fail("invalid attribute name")) };
+                    let object = pop(&mut self.stack, base, location)?;
+                    let value = pop(&mut self.stack, base, location)?;
+                    if let Value::Instance(id) = object {
+                        self.heap.set_instance_attr(id, name, value).map_err(|e| fail(&e))?;
+                    } else { return Err(fail("attribute assignment requires instance")); }
                 }
                 Op::GetIter => {
                     let value = pop(&mut self.stack, base, location)?;
@@ -229,7 +300,18 @@ impl<'a> Vm<'a> {
                     if frame_index == 0 { return Err(fail("return outside function")); }
                     if self.stack.len() != base + 1 { return Err(fail("unbalanced operand stack on return")); }
                     let result = pop(&mut self.stack, base, location)?;
-                    self.frames.pop();
+                    let frame = self.frames.pop().expect("function frame");
+                    let result = match frame.exit {
+                        FrameExit::Normal => result,
+                        FrameExit::Construct(instance) => {
+                            if result != Value::None { return Err(fail("__init__ must return None")); }
+                            instance
+                        }
+                        FrameExit::Module(id) => {
+                            self.module_states[id] = 2;
+                            Value::Module(id)
+                        }
+                    };
                     self.stack.push(result);
                 }
                 Op::Neg | Op::Pos => {

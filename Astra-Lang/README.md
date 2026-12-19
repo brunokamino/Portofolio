@@ -2,7 +2,7 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.4.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
+Versão: **0.5.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
 
 ## Quick start
 
@@ -41,7 +41,7 @@ while a < 100:
     b = next_value
 ```
 
-A versão inicial contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, listas e dicionários mutáveis, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `for/in`, `range()`, `break`, `continue`, `pass` e `print()`.
+A versão atual contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, listas e dicionários mutáveis, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `for/in`, `range()`, `break`, `continue`, `pass` e `print()`.
 
 ### CLI
 
@@ -55,6 +55,32 @@ A versão inicial contém código-fonte com extensão `.astra`, indentação por
 | `astra --version` | Mostra a versão |
 
 O limite de instruções é opt-in; programas podem entrar em loops infinitos. Não é um sandbox nem um runtime seguro para código hostil.
+
+### Módulos e objetos (0.5)
+
+```python
+import geometry as geo
+print(geo.area(6, 7))
+
+class Counter:
+    def __init__(self, start):
+        self.value = start
+    def add(self, amount):
+        self.value = self.value + amount
+        return self.value
+
+counter = Counter(10)
+print(counter.add(5))
+```
+
+- `import nome [as alias]`: resolve arquivos irmãos `nome.astra` do programa de entrada, com namespaces separados. A inicialização ocorre uma vez por execução; ciclos são rejeitados. Todos os módulos referenciados são carregados e analisados antes da execução.
+- Classes no nível do módulo, construtores posicionais `__init__`, atributos dinâmicos de instância e métodos associados ao receptor. Instâncias e métodos vinculados participam do GC.
+- Não há ainda herança, decoradores, atributos de classe definidos por código, `from ... import`, pacotes, exportações graváveis, exceções tratáveis ou compatibilidade integral com Python.
+
+```bash
+cargo run -p astra -- run examples/oop.astra
+cargo run -p astra -- run examples/modules_main.astra
+```
 
 ## Organização
 

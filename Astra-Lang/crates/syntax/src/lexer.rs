@@ -3,10 +3,10 @@ use crate::{Diagnostic, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
-    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue,
+    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue, Class, Import, As,
     Plus, Minus, Star, Slash, FloorDiv, Percent,
     Equal, EqEq, Ne, Lt, Le, Gt, Ge,
-    LParen, RParen, LBracket, RBracket, LBrace, RBrace, Comma, Colon,
+    LParen, RParen, LBracket, RBracket, LBrace, RBrace, Comma, Colon, Dot,
     Newline, Indent, Dedent, Eof,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +82,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         "print" => Kind::Print, "pass" => Kind::Pass, "and" => Kind::And,
                         "or" => Kind::Or, "not" => Kind::Not,
                         "def" => Kind::Def, "return" => Kind::Return,
+                        "class" => Kind::Class, "import" => Kind::Import, "as" => Kind::As,
                         "for" => Kind::For, "in" => Kind::In, "break" => Kind::Break, "continue" => Kind::Continue,
                         _ => Kind::Name(text),
                     }
@@ -109,7 +110,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 }
                 '+' => Kind::Plus, '-' => Kind::Minus, '*' => Kind::Star,
                 '%' => Kind::Percent, '(' => Kind::LParen, ')' => Kind::RParen,
-                ',' => Kind::Comma, ':' => Kind::Colon,
+                ',' => Kind::Comma, ':' => Kind::Colon, '.' => Kind::Dot,
                 '[' => Kind::LBracket, ']' => Kind::RBracket,
                 '{' => Kind::LBrace, '}' => Kind::RBrace,
                 '/' if chars.get(i) == Some(&'/') => { i += 1; Kind::FloorDiv }

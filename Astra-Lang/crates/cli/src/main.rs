@@ -1,9 +1,10 @@
 use std::{env, fs, io, process::ExitCode};
-use astra_compiler::compile;
-use astra_syntax::parse;
+use astra_compiler::compile_with_modules;
+use astra_syntax::{parse, Stmt, StmtKind};
+use std::{collections::{BTreeMap, BTreeSet}, path::Path};
 use astra_vm::Vm;
 
-const HELP: &str = "Astra 0.4.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.5.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -45,7 +46,8 @@ fn launch() -> Result<(), String> {
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
-    let program = compile(&ast).map_err(|e| format!("{path}:{e}"))?;
+    let modules = load_modules(Path::new(path), &ast)?;
+    let program = compile_with_modules(&ast, &modules).map_err(|e| format!("{path}:{e}"))?;
     if command != "run" {
         astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
     }
@@ -65,4 +67,32 @@ fn launch() -> Result<(), String> {
         _ => unreachable!(),
     }
     Ok(())
+}
+
+fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
+    for stmt in body {
+        match &stmt.kind {
+            StmtKind::Import { module, .. } => { names.insert(module.clone()); }
+            StmtKind::If { then_body, else_body, .. } => { collect_imports(then_body, names); collect_imports(else_body, names); }
+            StmtKind::While { body, .. } | StmtKind::For { body, .. } | StmtKind::Def { body, .. } | StmtKind::Class { body, .. } => collect_imports(body, names),
+            _ => {}
+        }
+    }
+}
+fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
+    let base = entry.parent().unwrap_or_else(|| Path::new("."));
+    let mut pending = BTreeSet::new();
+    let mut loaded = BTreeMap::new();
+    collect_imports(ast, &mut pending);
+    while let Some(name) = pending.iter().next().cloned() {
+        pending.remove(&name);
+        if loaded.contains_key(&name) { continue; }
+        if loaded.len() >= 128 { return Err("module count limit exceeded".into()); }
+        let path = base.join(format!("{name}.astra"));
+        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let body = parse(&source).map_err(|e| format!("{}:{e}", path.display()))?;
+        collect_imports(&body, &mut pending);
+        loaded.insert(name, body);
+    }
+    Ok(loaded)
 }

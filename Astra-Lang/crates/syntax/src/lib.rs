@@ -63,6 +63,7 @@ pub enum ExprKind {
     List(Vec<Expr>),
     Dict(Vec<(Expr, Expr)>),
     Index(Box<Expr>, Box<Expr>),
+    Attr(Box<Expr>, String),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stmt {
@@ -73,6 +74,9 @@ pub struct Stmt {
 pub enum StmtKind {
     Assign(String, Expr),
     SetIndex { collection: Expr, index: Expr, value: Expr },
+    SetAttr { object: Expr, name: String, value: Expr },
+    Import { module: String, alias: String },
+    Class { name: String, body: Vec<Stmt> },
     Print(Vec<Expr>),
     Expr(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },

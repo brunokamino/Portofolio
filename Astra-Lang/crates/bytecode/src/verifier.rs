@@ -25,11 +25,25 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
         let invalid = match value {
             Value::Function(id) if *id >= program.functions.len() => Some("invalid function constant"),
             Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
-            Value::Iterator(_) | Value::List(_) | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
+            Value::Class(id) if *id >= program.classes.len() => Some("invalid class constant"),
+            Value::Module(_) | Value::Instance(_) | Value::BoundMethod { .. } | Value::Iterator(_) | Value::List(_) | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
         };
         if let Some(message) = invalid {
             return Err(VerificationError { location: default_location, message: message.into() });
+        }
+    }
+    for class in &program.classes {
+        for (_, id) in &class.methods {
+            if !program.functions.get(*id).map_or(false, |f| f.arity > 0) {
+                return Err(VerificationError { location: default_location, message: "invalid method function".into() });
+            }
+        }
+    }
+    for module in &program.modules {
+        if !program.functions.get(module.init).map_or(false, |f| f.arity == 0)
+            || module.exports.iter().any(|(_, slot)| *slot >= program.globals.len()) {
+            return Err(VerificationError { location: default_location, message: "invalid module metadata".into() });
         }
     }
     let mut max_stack = verify_chunk(program, &program.code, None)?;
@@ -57,6 +71,8 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
         let op = instruction.op;
         let message = match op {
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
+            Op::GetAttr(i) | Op::StoreAttr(i) if !matches!(program.constants.get(i), Some(Value::Str(_))) => Some("invalid attribute name operand"),
+            Op::ImportModule(i) if i >= program.modules.len() => Some("invalid module index"),
             Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => Some("invalid global index"),
             Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
             Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
@@ -82,7 +98,9 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
         let fail = |message: &str| VerificationError { location: instruction.location, message: message.to_owned() };
         // (number required, number removed, number added)
         let (required, pop, push) = match instruction.op {
-            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) => (0, 0, 1),
+            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) | Op::ImportModule(_) => (0, 0, 1),
+            Op::GetAttr(_) => (1, 1, 1),
+            Op::StoreAttr(_) => (2, 2, 0),
             Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorDiv | Op::Mod
                 | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => (2, 2, 1),
@@ -141,6 +159,8 @@ mod tests {
             constants: vec![Value::Int(1)],
             globals: vec!["x".into()],
             functions: Vec::new(),
+            classes: Vec::new(),
+            modules: Vec::new(),
             code: ops.iter().copied().map(|op| Instruction { op, location: Location { line: 1, column: 1 } }).collect(),
         }
     }

@@ -28,7 +28,9 @@
 | F3 Iteration | for/range, break/continue, collection iteration | Empty, positive and negative ranges; nested loops and correct stack cleanup; break/continue scope checks |
 | F4 Collections | Lists, dictionaries, indexing, basic builtins | Mutable object semantics documented; bounds/type diagnostics; aliasing tested; memory model selected |
 | F4.1 Heap hardening | Mark/sweep GC and runtime metrics | Reclaim unreachable cycles, preserve all operand/local/global/iterator roots, bound arena growth in allocation loops |
-| F5 Modules and objects | imports, classes, exceptions, stdlib | Explicit resolution/caching; object lifecycle and scope; exceptions unwind correctly |
+| F5.1 Modules | Local imports and isolated namespaces | Explicit sibling resolution/caching; circular imports and missing exports diagnosed |
+| F5.2 Objects | Classes, constructors, fields, methods | Correct binding, arity and lifecycle; GC roots and cycle reclamation |
+| F5.3 Exceptions and standard library | try/except/raise; selected stdlib functions | Exceptions unwind across frames; resource limits remain fatal; contracts tested |
 | F6 Runtime | Heap/GC, serialized bytecode, verifier, safe resource limits | Cycle reclamation, malformed bytecode rejection, compatible version headers, observable failure modes |
 | F7 Tooling | REPL, formatter, debugger, LSP/VS Code, package management | End-to-end CLI, tooling integration tests and reproducible installs |
 | F8 Performance | Benchmarks; profile, optimize, repeat | Comparable inputs; release builds; semantic-equivalence tests; time/memory reported; no unsupported speed claims |

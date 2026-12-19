@@ -67,7 +67,15 @@ impl Parser {
     }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         let span = self.current().span;
-        let kind = if self.accept(&Kind::Def) {
+        let kind = if self.accept(&Kind::Class) {
+            let name = self.identifier("class name")?;
+            let body = self.suite()?;
+            return Ok(Stmt { span, kind: StmtKind::Class { name, body } });
+        } else if self.accept(&Kind::Import) {
+            let module = self.identifier("module name")?;
+            let alias = if self.accept(&Kind::As) { self.identifier("module alias")? } else { module.clone() };
+            StmtKind::Import { module, alias }
+        } else if self.accept(&Kind::Def) {
             let name = self.identifier("function name")?;
             self.expect(&Kind::LParen, "'('")?;
             let mut params = Vec::new();
@@ -122,6 +130,7 @@ impl Parser {
                 match target.kind {
                     ExprKind::Name(name) => StmtKind::Assign(name, value),
                     ExprKind::Index(collection, index) => StmtKind::SetIndex { collection: *collection, index: *index, value },
+                    ExprKind::Attr(object, name) => StmtKind::SetAttr { object: *object, name, value },
                     _ => return Err(Diagnostic::new(target.span, "invalid assignment target")),
                 }
             } else {
@@ -208,6 +217,13 @@ impl Parser {
         };
         let mut compared = false;
         loop {
+            if min_prec <= 8 && self.at(&Kind::Dot) {
+                self.count_expr_node()?;
+                let attr_span = self.advance().span;
+                let name = self.identifier("attribute name")?;
+                lhs = Expr { span: attr_span, kind: ExprKind::Attr(Box::new(lhs), name) };
+                continue;
+            }
             if min_prec <= 8 && self.at(&Kind::LBracket) {
                 self.count_expr_node()?;
                 let index_span = self.advance().span;

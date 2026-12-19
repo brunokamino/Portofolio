@@ -1,0 +1,2 @@
+import geometry as geo
+print(geo.area(6, 7))
