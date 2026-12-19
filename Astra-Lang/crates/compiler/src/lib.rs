@@ -631,7 +631,11 @@ impl Compiler {
                 self.protected.clear();
                 for &i in &rules.bases {
                     for (field, owner) in &self.program.classes[i].rules.protected {
-                        if self.protected.insert(field.clone(), *owner).is_some_and(|n| n != *owner) {
+                        if self
+                            .protected
+                            .insert(field.clone(), *owner)
+                            .is_some_and(|n| n != *owner)
+                        {
                             return Err(Diagnostic::new(span, "ambiguous protected member"));
                         }
                     }
@@ -639,16 +643,23 @@ impl Compiler {
                 for child in body {
                     let key = match &child.kind {
                         StmtKind::Typed(n, t, None) if t == "$protected" => n,
-                        StmtKind::Def { name, decorators, .. }
-                            if matches!(decorators.as_slice(), [d] if d == "protected") => name,
+                        StmtKind::Def {
+                            name, decorators, ..
+                        } if matches!(decorators.as_slice(), [d] if d == "protected") => name,
                         _ => continue,
                     };
                     if *interface || key.starts_with("__") {
                         return Err(Diagnostic::new(child.span, "invalid protected declaration"));
                     }
-                    self.protected.entry(key.clone()).or_insert(self.program.classes.len());
+                    self.protected
+                        .entry(key.clone())
+                        .or_insert(self.program.classes.len());
                 }
-                rules.protected = self.protected.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                rules.protected = self
+                    .protected
+                    .iter()
+                    .map(|(k, v)| (k.clone(), *v))
+                    .collect();
                 rules.protected.sort();
                 let mut properties: Vec<astra_bytecode::Property> = vec![];
                 let mut statics = vec![];

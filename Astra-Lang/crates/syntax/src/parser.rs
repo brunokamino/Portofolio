@@ -446,7 +446,10 @@ impl Parser {
             return self.parse_try(span);
         }
         if matches!(&self.current().kind, Kind::Name(s) if s == "protected")
-            && matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(Kind::Name(_)))
+            && matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(Kind::Name(_))
+            )
         {
             let span = self.advance().span;
             let field = self.identifier("protected field")?;

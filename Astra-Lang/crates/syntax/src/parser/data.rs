@@ -137,7 +137,8 @@ pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
             decorators,
             defaults,
             ..
-        } = &mut stmt.kind else {
+        } = &mut stmt.kind
+        else {
             continue;
         };
         if !matches!(decorators.as_slice(), [d] if d == "overload") {
@@ -146,20 +147,33 @@ pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         if params.len() < 2 || params.len() > 9 || !defaults.is_empty() || name.starts_with("__") {
             return Err(Diagnostic::new(stmt.span, "invalid overload signature"));
         }
-        let (_, names, tests) = groups.entry(name.clone()).or_insert_with(|| (stmt.span, params.clone(), vec![]));
+        let (_, names, tests) = groups
+            .entry(name.clone())
+            .or_insert_with(|| (stmt.span, params.clone(), vec![]));
         if names != params {
-            return Err(Diagnostic::new(stmt.span, "overloads need matching parameter names and arity"));
+            return Err(Diagnostic::new(
+                stmt.span,
+                "overloads need matching parameter names and arity",
+            ));
         }
         let mut checks = vec![];
         for (n, hint) in params.iter().zip(&hints.params).skip(1) {
-            let Some(t @ ("int" | "str" | "bool" | "float" | "list" | "dict" | "bytes")) = hint.as_deref() else {
-                return Err(Diagnostic::new(stmt.span, "expected concrete overload type"));
+            let Some(t @ ("int" | "str" | "bool" | "float" | "list" | "dict" | "bytes")) =
+                hint.as_deref()
+            else {
+                return Err(Diagnostic::new(
+                    stmt.span,
+                    "expected concrete overload type",
+                ));
             };
             checks.push(format!("type_name({n}) == \"{t}\""));
         }
         let test = checks.join(" and ");
         if tests.contains(&test) || tests.len() >= 32 {
-            return Err(Diagnostic::new(stmt.span, "duplicate or excessive overload"));
+            return Err(Diagnostic::new(
+                stmt.span,
+                "duplicate or excessive overload",
+            ));
         }
         *name = format!("__dispatch_{}_{}", name, tests.len());
         tests.push(test);
@@ -171,7 +185,9 @@ pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         let args = params[1..].join(",");
         for (i, test) in tests.iter().enumerate() {
             let receiver = &params[0];
-            src.push_str(&format!("    if {test}:\n        return {receiver}.__dispatch_{name}_{i}({args})\n"));
+            src.push_str(&format!(
+                "    if {test}:\n        return {receiver}.__dispatch_{name}_{i}({args})\n"
+            ));
         }
         src.push_str("    raise TypeError(\"no matching overload\")\n");
         let mut dispatcher = parse(&src)?.remove(0);
