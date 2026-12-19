@@ -271,7 +271,7 @@ impl Compiler {
         if t == "Any" {
             return;
         }
-        let t = if t != "$ClassT" && t != "$T" && primitive(&t).is_none() && !t.contains('[') {
+        let t = if !t.starts_with("$ClassT") && t != "$T" && primitive(&t).is_none() && !t.contains('[') {
             self.namespace
                 .as_ref()
                 .map(|ns| format!("{ns}::{t}"))

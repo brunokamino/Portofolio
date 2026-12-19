@@ -118,8 +118,8 @@ pub(super) fn expand(body: &mut Vec<Stmt>, span: Span) -> Result<(), Diagnostic>
     Ok(())
 }
 
-pub(super) fn bind(body: &mut [Stmt], span: Span) -> Result<(), Diagnostic> {
-    let mut bound = false;
+pub(super) fn bind(body: &mut [Stmt], span: Span, keys: &[String]) -> Result<(), Diagnostic> {
+    let mut bound = vec![false; keys.len()];
     for stmt in body {
         if let StmtKind::Def {
             name,
@@ -128,27 +128,24 @@ pub(super) fn bind(body: &mut [Stmt], span: Span) -> Result<(), Diagnostic> {
             ..
         } = &mut stmt.kind
         {
-            for (i, hint) in hints.params.iter_mut().enumerate() {
-                if hint.as_deref() == Some("T") {
-                    if i == 0 || !decorators.is_empty() {
-                        return Err(Diagnostic::new(span, "T requires an instance method"));
-                    }
-                    if name == "__init__" {
-                        bound = true;
-                    }
-                    *hint = Some("$ClassT".into());
+            let n = hints.params.len();
+            for (i, hint) in hints.params.iter_mut().chain([&mut hints.result]).enumerate() {
+                let Some(t) = hint else { continue };
+                let Some(k) = keys.iter().position(|key| key == t) else {
+                    continue;
+                };
+                if i == 0 || !decorators.is_empty() {
+                    return Err(Diagnostic::new(span, "expected generic instance method"));
                 }
-            }
-            if hints.result.as_deref() == Some("T") {
-                if !decorators.is_empty() {
-                    return Err(Diagnostic::new(span, "T requires an instance method"));
+                if name == "__init__" && i < n {
+                    bound[k] = true;
                 }
-                hints.result = Some("$ClassT".into());
+                *t = format!("$ClassT{k}");
             }
         }
     }
-    if !bound {
-        return Err(Diagnostic::new(span, "generic class needs T in __init__"));
+    if bound.contains(&false) {
+        return Err(Diagnostic::new(span, "unbound class parameter in __init__"));
     }
     Ok(())
 }
@@ -177,11 +174,15 @@ pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         let (_, names, tests) = groups
             .entry(name.clone())
             .or_insert_with(|| (stmt.span, params.clone(), vec![]));
-        if names != params {
+        let common = names.len().min(params.len());
+        if names[..common] != params[..common] {
             return Err(Diagnostic::new(
                 stmt.span,
-                "overloads need matching parameter names and arity",
+                "overloads need matching parameter names",
             ));
+        }
+        if names.len() < params.len() {
+            names.clone_from(params);
         }
         let mut checks = vec![];
         for (n, hint) in params.iter().zip(&hints.params).skip(1) {
@@ -195,7 +196,7 @@ pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
             };
             checks.push(format!("type_name({n}) == \"{t}\""));
         }
-        let test = checks.join(" and ");
+        let test = format!("{}:{}", params.len(), checks.join(" and "));
         if tests.contains(&test) || tests.len() >= 32 {
             return Err(Diagnostic::new(
                 stmt.span,
@@ -208,12 +209,22 @@ pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
     }
     for (name, (span, params, tests)) in groups {
         // Only lexer-validated identifiers and fixed type names enter this dispatcher.
-        let mut src = format!("def {name}({}):\n", params.join(","));
-        let args = params[1..].join(",");
-        for (i, test) in tests.iter().enumerate() {
+        let mut signature = params.clone();
+        for p in signature.iter_mut().skip(1) {
+            p.push_str("=None");
+        }
+        let mut src = format!("def {name}({}):\n", signature.join(","));
+        for (i, item) in tests.iter().enumerate() {
+            let (width, test) = item.split_once(':').unwrap();
+            let width = width.parse::<usize>().unwrap();
+            let args = params[1..width].join(",");
             let receiver = &params[0];
+            let mut check = test.to_owned();
+            for arg in &params[width..] {
+                check.push_str(&format!(" and {arg} == None"));
+            }
             src.push_str(&format!(
-                "    if {test}:\n        return {receiver}.__dispatch_{name}_{i}({args})\n"
+                "    if {check}:\n        return {receiver}.__dispatch_{name}_{i}({args})\n"
             ));
         }
         src.push_str("    raise TypeError(\"no matching overload\")\n");

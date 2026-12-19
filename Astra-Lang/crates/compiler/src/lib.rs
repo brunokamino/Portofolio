@@ -1406,40 +1406,14 @@ impl Compiler {
                 self.emit(Op::GetAttr(attr), span);
             }
             ExprKind::Call(callee, args, keywords) => {
-                if let (Some(base), ExprKind::Attr(receiver, n)) = (self.base_class, &callee.kind) {
-                    if matches!(&receiver.kind,ExprKind::Call(f,a,_) if a.is_empty() && matches!(&f.kind,ExprKind::Name(s) if s=="super"))
+                if let (Some(owner), ExprKind::Attr(receiver, n)) = (self.owner, &callee.kind) {
+                    if self.base_class.is_some() && matches!(&receiver.kind,ExprKind::Call(f,a,_) if a.is_empty() && matches!(&f.kind,ExprKind::Name(s) if s=="super"))
                     {
-                        // Look up the implementation lexically, but bind the runtime subclass.
-                        let parent = &self.program.classes[base];
-                        if let Some((_, id)) = parent
-                            .methods
-                            .iter()
-                            .find(|(key, id)| key == n && parent.class_methods.contains(id))
-                        {
-                            self.emit_constant(Value::Function(*id), span);
-                            self.emit_constant(
-                                Value::Builtin(astra_bytecode::Builtin::Utility(
-                                    astra_bytecode::Utility::ClassOf,
-                                )),
-                                span,
-                            );
-                            self.emit(Op::LoadLocal(0), span);
-                            self.emit(Op::Call(1), span);
-                            self.arguments(args, keywords, true, span);
-                            return;
-                        }
-                        self.emit_constant(Value::Class(base), span);
-                        let index = self.attribute(n);
+                        let member = self.member_name(n);
+                        let index = self.string_constant(&format!("$super:{owner}:{member}"));
+                        self.emit(Op::LoadLocal(0), span);
                         self.emit(Op::GetAttr(index), span);
-                        let parent = &self.program.classes[base];
-                        let bound = !parent
-                            .methods
-                            .iter()
-                            .any(|(k, id)| k == n && parent.statics.contains(id));
-                        if bound {
-                            self.emit(Op::LoadLocal(0), span);
-                        }
-                        self.arguments(args, keywords, bound, span);
+                        self.arguments(args, keywords, false, span);
                         return;
                     }
                 }

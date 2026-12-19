@@ -315,6 +315,44 @@ impl<'a> Vm<'a> {
         });
         Ok(())
     }
+    fn next_method(&self, object: &Value, key: &str) -> Result<Value, String> {
+        let (owner, name) = key.split_once(':').ok_or("invalid super lookup")?;
+        let owner = owner.parse::<usize>().map_err(|_| "invalid super owner")?;
+        let class = match object {
+            Value::Instance(i) => self.heap.instance_class(*i)?,
+            Value::Class(i) => *i,
+            _ => return Err("invalid super receiver".into()),
+        };
+        let order = &self.program.classes[class].rules.order;
+        let start = if owner == class {
+            0
+        } else {
+            order.iter().position(|i| *i == owner).ok_or("unrelated base")? + 1
+        };
+        for &i in &order[start..] {
+            let base = &self.program.classes[i];
+            let Some((_, f)) = base.methods.iter().find(|(n, _)| n == name) else {
+                continue;
+            };
+            if base.rules.bases.iter().any(|&b| {
+                self.program.classes[b].methods.iter().any(|(_, id)| id == f)
+            }) {
+                continue;
+            }
+            if base.class_methods.contains(f) {
+                return Ok(Value::ClassMethod { class, function: *f });
+            }
+            if base.statics.contains(f) {
+                return Ok(Value::Function(*f));
+            }
+            if let Value::Instance(receiver) = object {
+                return Ok(base.bind(class, *receiver, *f));
+            }
+            return Err("super instance method needs an instance".into());
+        }
+        Err(format!("unknown super method '{name}'"))
+    }
+
     fn operator(&mut self, op: Op, receiver: usize, rhs: &Value) -> Result<bool, String> {
         let name = match op {
             Op::Add => "__add__",
@@ -445,7 +483,13 @@ impl<'a> Vm<'a> {
                             .map_err(|e| fail(&e))?;
                         continue;
                     }
-                    if expected == "$ClassT" {
+                    if let Some(suffix) = expected.strip_prefix("$ClassT") {
+                        let slot = match suffix {
+                            "" => 0,
+                            s => s.parse::<usize>().ok().filter(|&i| i < 8)
+                                .ok_or_else(|| fail("invalid type slot"))?,
+                        };
+                        let key = usize::MAX - slot;
                         let Some(Some(Value::Instance(receiver))) =
                             self.frames[frame_index].locals.first()
                         else {
@@ -459,7 +503,7 @@ impl<'a> Vm<'a> {
                         };
                         let (_, binding) = self
                             .heap
-                            .instance_attr(*receiver, usize::MAX)
+                            .instance_attr(*receiver, key)
                             .map_err(|e| fail(&e))?;
                         if let Some(t) = binding {
                             if t != token {
@@ -467,7 +511,7 @@ impl<'a> Vm<'a> {
                             }
                         } else {
                             self.heap
-                                .set_instance_attr(*receiver, usize::MAX, token)
+                                .set_instance_attr(*receiver, key, token)
                                 .map_err(|e| fail(&e))?;
                         }
                         continue;
@@ -1104,6 +1148,11 @@ impl<'a> Vm<'a> {
                         _ => return Err(fail("invalid attribute name")),
                     };
                     let object = pop(&mut self.stack, base, location)?;
+                    if let Some(key) = name.strip_prefix("$super:") {
+                        let method = self.next_method(&object, key).map_err(|e| fail(&e))?;
+                        self.stack.push(method);
+                        continue;
+                    }
                     let value = match object {
                         Value::Builtin(Builtin::Utility(astra_bytecode::Utility::Dict))
                             if name == "fromkeys" =>

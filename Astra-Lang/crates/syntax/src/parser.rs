@@ -544,8 +544,18 @@ impl Parser {
                 }
             }
             let generic = self.accept(&Kind::LBracket);
+            let mut parameters = Vec::new();
             if generic {
-                self.require_word("T")?;
+                loop {
+                    let key = self.identifier("type parameter")?;
+                    if parameters.contains(&key) || parameters.len() == 8 {
+                        return Err(Diagnostic::new(span, "invalid generic parameter list"));
+                    }
+                    parameters.push(key);
+                    if !self.accept(&Kind::Comma) {
+                        break;
+                    }
+                }
                 self.expect(&Kind::RBracket, "]")?;
                 decorators.push("generic".into());
             }
@@ -581,7 +591,7 @@ impl Parser {
             }
             data::overloads(&mut body)?;
             if generic {
-                data::bind(&mut body, span)?;
+                data::bind(&mut body, span, &parameters)?;
             }
             return Ok(Stmt {
                 span,

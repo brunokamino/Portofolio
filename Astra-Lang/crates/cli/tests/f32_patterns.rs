@@ -354,3 +354,44 @@ class B(A):
     p.classes[1].rules.order = vec![1];
     assert!(encode(&p).is_err());
 }
+
+#[test]
+fn cooperative_super_diamond() {
+    let src = r#"class Root:
+    def cost(self):
+        return 1
+class B(Root):
+    def cost(self):
+        return 2 + super().cost()
+class C(Root):
+    def cost(self):
+        return 4 + super().cost()
+class D(B, C):
+    def cost(self):
+        return 8 + super().cost()
+print(D().cost(), B().cost(), C().cost())"#;
+    assert_eq!(run(src, false).unwrap(), "15 3 5\n");
+}
+
+#[test]
+fn pair_and_arity() {
+    let src = r#"class Pair[K, V]:
+    def __init__(self, k: K, v: V):
+        self.k = k
+        self.v = v
+    def set_value(self, v: V):
+        self.v = v
+    @overload
+    def sum_of(self, a: int):
+        return a
+    @overload
+    def sum_of(self, a: int, b: int):
+        return a+b
+p = Pair("id", 12)
+p.set_value(20)
+print(p.k, p.v, p.sum_of(2), p.sum_of(2,3))
+"#;
+    assert_eq!(run(src, false).unwrap(), "id 20 2 5\n");
+    let bad = format!("{src}p.set_value('oops')");
+    assert!(run(&bad, false).unwrap_err().contains("mismatch"));
+}
