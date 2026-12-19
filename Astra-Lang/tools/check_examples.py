@@ -74,7 +74,13 @@ def verify_native_docs(folder):
             self.wfile.write(b"ok")
 
     guide = (root / "docs/NATIVAS.md").read_text(encoding="utf-8")
-    csv, db, http = re.findall(r"^`{3}astra\n(.*?)^`{3}", guide, re.M | re.S)
+    blocks = re.findall(r"^`{3}astra\n(.*?)^`{3}", guide, re.M | re.S)
+
+    def example(marker):
+        matches = [code for code in blocks if marker in code]
+        if len(matches) != 1:
+            raise ValueError(f"expected one native example for {marker}, got {len(matches)}")
+        return matches[0]
 
     def verify(source, flag, expected):
         (folder / "native.astra").write_text(source, encoding="utf-8")
@@ -82,6 +88,15 @@ def verify_native_docs(folder):
         if actual != expected:
             raise ValueError(f"{flag} expected {expected!r}, got {actual!r}")
 
+    csv = example("csv.open(")
+    binary = example("io.open_binary(")
+    db = example("db.connect(")
+    http = example("http.post_json(")
+    payload = bytes(range(256)) * 257 + b"end"
+    (folder / "origem.bin").write_bytes(payload)
+    verify(binary, "--allow-io", "")
+    if (folder / "destino.bin").read_bytes() != payload:
+        raise ValueError("binary copy differs from source")
     verify(csv, "--allow-io", "2 2 True\n")
     verify(db, "--allow-db", '[["19.90"]]\n')
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -92,7 +107,9 @@ def verify_native_docs(folder):
         finally:
             server.shutdown()
             thread.join()
-    print("3 native guide examples verified locally")
+    if len(blocks) != 4:
+        raise ValueError("unexpected native guide example without verification")
+    print(f"{len(blocks)} native guide examples verified locally")
 
 
 if __name__ == "__main__":

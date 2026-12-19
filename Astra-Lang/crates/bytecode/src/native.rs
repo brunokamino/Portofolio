@@ -154,6 +154,10 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     Expm1 => (Math, "expm1"), Log1p => (Math, "log1p"), Copysign => (Math, "copysign"),
     Fmod => (Math, "fmod"), Prod => (Math, "prod"),
     MedianLow => (Statistics, "median_low"), MedianHigh => (Statistics, "median_high"),
+    IoOpenBinary => (Io, "open_binary"),
+    IoReadBytes => (Io, "read_bytes"),
+    IoWriteBytes => (Io, "write_bytes"),
+    IoAppendBytes => (Io, "append_bytes"),
 }
 
 impl NativeModule {
