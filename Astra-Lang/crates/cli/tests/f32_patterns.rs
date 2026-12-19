@@ -444,3 +444,14 @@ method = inspect_class(Invoice())["bindings"]["total"]
 print(method(10))"#;
     assert_eq!(run(src, false).unwrap(), "Invoice\n15\n");
 }
+
+#[test]
+fn compact_bytes_roundtrip() {
+    let src = r#"b = bytes([0, 127, 255])
+print(len(b), b[2], b[::-1] == bytes([255, 127, 0]))
+total = 0
+for v in b:
+    total = total + v
+print(total, bytes(b) == b)"#;
+    assert_eq!(run(src, false).unwrap(), "3 255 True\n382 True\n");
+}
