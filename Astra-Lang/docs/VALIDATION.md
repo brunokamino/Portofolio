@@ -73,6 +73,17 @@ The exact bundled test source remains at the verified checkpoint in Git. It can 
 | F4 collections | Complete | 44/44 debug and release | Native verification pending |
 | F4.1 collector | Complete | 48/48 debug and release | Native verification pending |
 | Final QA | Complete | 55/55 in each profile; 150 oracle cases; 1,000 fuzz inputs | Native verification pending |
-| F5–F9 | Planned | Not implemented | Not applicable |
+| F5.1 modules | Complete (draft) | 63/63 debug and release including new tests | Native verification pending |
+| F5.2 classes | Complete (draft) | 63/63 debug and release including new tests | Native verification pending |
+| F5.3–F9 | Planned | Not implemented | Not applicable |
 
-Keep the pull request as draft until native checks and review are complete. Start F5 with modules/import resolution and object model design after that.
+Keep the pull request as draft until native checks and review are complete. Continue implementation in the draft branch, with exceptions and standard library as the next F5 deliverable.
+
+## Astra 0.5.0 — modules and classes (F5.1–F5.2)
+
+- Code checkpoint: 8a242138661261858afeb3aadcb293583afff99e.
+- Offline structural checker: PASS (UTF-8, all five Cargo manifests, dependency paths, lockfile metadata and deterministic bundle).
+- Official Rust Playground, stable, edition 2021: **63 tests passed, 0 failed in debug** and **63 tests passed, 0 failed in release**. Eight new integration tests cover module aliases/cache/namespaces, transitive imports, missing and circular modules, immutable exports, instance constructors/fields, bound and unbound methods, module globals, GC roots, reclamation of instance cycles, and object diagnostics.
+- The suite retains the previous 150 deterministic Python oracle cases, 1,000-input parser fuzz smoke test and four benchmark output comparisons.
+- The bundle generated warnings for unused items due to its single-crate test layout; no claim of clean Clippy or rustfmt results is made. The CLI module loader compiled as part of the bundle, but native CLI invocation, Cargo workspace and cross-platform verification are still pending.
+- No runtime speed comparison against Python has been measured. F5.3 (exceptions and stdlib) remains planned. Keep the pull request a draft.

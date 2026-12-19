@@ -101,7 +101,7 @@ Fluxo: código → lexer → parser → AST → compilador → bytecode em memó
 
 ## Limitações
 
-Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, classes, imports, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
+Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, herança, pacotes, exceções tratáveis, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
 
 ## Exemplo de função (v0.2)
 

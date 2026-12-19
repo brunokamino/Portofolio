@@ -18,7 +18,7 @@
 - Booleans are not implicit numbers. Equality between unrelated types is false. Ordering is only defined for numeric pairs and string pairs.
 
 ## Operator precedence (strongest first)
-1. Calls, parentheses and literals
+1. Calls, indexing, attribute access, parentheses and literals
 2. Unary + and -
 3. Multiplication, division, floor division, remainder
 4. Addition and subtraction
@@ -38,7 +38,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Define functions at module level only. Functions can have zero or more positional parameters, with distinct names. No keyword/default arguments, nested defs or closures yet.
 - Parameters and all names assigned anywhere inside a function are local to that function; reading an uninitialized local is an error, even if a global has the same name. Otherwise, reads resolve against module globals.
 - A function's definition is executed in source order. Global recursion and mutually recursive functions work once the respective names have been bound.
-- Calls evaluate the callee and arguments left-to-right, require a function value and exact argument count, and produce one result. Functions are values and can be passed or aliased.
+- Calls evaluate the callee and arguments left-to-right, require a callable value and exact positional argument count, and produce one result. Functions are values and can be passed or aliased.
 - A bare return or falling off the end returns None. Return outside a function is a compile-time error. Recursion uses VM call frames and is limited to 256 active function frames by default. Rust host stack recursion is not used for calls.
 - The parser accepts calls in expressions. print is still a statement, not a first-class builtin.
 
@@ -57,6 +57,16 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Dictionaries are mutable and keep insertion order. Keys are int, bool, str and None (bool and int are distinct); assigning a key updates or inserts it. Duplicate literal keys retain the last value. Missing keys report an error.
 - Use `len` for str (Unicode scalar count), list, dict or range; `keys(dict)` creates a list snapshot of keys in insertion order. Strings can be indexed by Unicode scalar position but are immutable.
 - Assignment and function arguments preserve collection handles. Equality is structural and cycle-aware; dict order is ignored for equality. Display is cycle-aware and bounded in nesting depth. Collection ordering is unsupported.
-- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. No deletion, slicing, comprehensions, methods or attribute access yet.
+- List iteration visits live elements including appended items; dict iteration visits keys and rejects dictionary size changes. Existing value updates are allowed. No deletion, slicing, comprehensions or collection methods yet.
 - On indexed assignment, evaluate the RHS, then collection and index. Empty collections are false in truth testing.
 - The VM heap periodically reclaims unreachable collection graphs using mark/sweep at instruction boundaries. GC preserves live globals, operand stack slots and frame locals, including iterators. Memory use still depends on the live set and is not capped; do not run untrusted programs as a sandbox.
+
+## Modules and classes (0.5 draft)
+
+- `import module` or `import module as alias` binds a module object. The CLI resolves ASCII module names to sibling `module.astra` files of the entry file, including transitive references (maximum 128). Compilation loads all referenced modules; initialization is lazy and cached for each VM execution. Circular initialization is diagnosed instead of exposing partially initialized modules.
+- Modules have separate global namespaces. Functions and methods use the globals of their defining module. Module attributes expose top-level assigned names, functions, classes and aliases; accessing missing or uninitialized exports is an error. External attribute writes to modules are not supported.
+- `class Name:` is supported at module level. The body contains method definitions or `pass`. Methods require at least one positional parameter for the instance receiver; duplicate method names are rejected.
+- Calling a class allocates an instance and invokes its optional `__init__` with that instance and positional arguments. It must return None. Without an initializer, the class takes zero arguments.
+- Instance attributes may be assigned dynamically using `obj.name = value`, evaluating RHS first. Reading checks the instance fields before resolving a class method. A method accessed on an instance retains its receiver when stored or passed; a method accessed on the class requires an explicit receiver argument.
+- Instance equality is identity-based; mutable instance fields can contain arbitrary runtime values. Class and module identifiers refer to immutable compiled metadata. Instance fields and bound receivers are traced by GC, including a pending constructor's instance.
+- Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, package or relative imports, writable module exports, exception handling.

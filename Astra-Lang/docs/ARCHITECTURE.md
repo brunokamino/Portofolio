@@ -1,4 +1,4 @@
-# Architecture — Astra v0.4 Development
+# Architecture — Astra v0.5 Development
 
 ## Design goals
 
@@ -35,7 +35,7 @@ flowchart TD
 
 Each expression leaves one value on the stack. StoreGlobal, Print and Pop consume their values. Statements leave the stack balanced. Conditional jumps only inspect the top value; both paths explicitly remove it where required. Short-circuit logical operators retain the original operand when they skip the right expression.
 
-The VM checks jumps and operand availability at runtime. F1 adds a control-flow stack-height verifier and operand validation before execution, including unreachable instruction operands and invalid fallthrough. Binary encoding and semantic verification of a future object heap remain planned.
+The VM checks jumps and operand availability at runtime. F1 adds a control-flow stack-height verifier and operand validation before execution, including unreachable instruction operands and invalid fallthrough. Binary encoding remains planned. Class and module metadata and attribute operands are verified before VM execution.
 
 ## Planned boundaries
 
@@ -85,3 +85,9 @@ Runtime-aware formatting, structural equality, truthiness and indexing resolve h
 
 A non-moving mark/sweep collector runs between instructions, after a configurable allocation threshold (default 256; grows with live-set size). It traverses the root graph iteratively, including references embedded in active list/dict iterators. It sweeps unreachable slots into a free list, reuses slots on subsequent allocations and tracks allocations, collections, reclaimed objects, live/peak objects and arena slots. Heap references cannot appear in bytecode constants, so the root set covers the runtime values.
 This draft collector does not collect Rust strings individually, compact arena capacity, enforce a memory ceiling, or support finalizers/weak refs. Its correctness depends on extending root discovery when closures or modules are introduced.
+
+## Modules and classes (F5.1–F5.2)
+
+The CLI discovers local imports recursively, parses each sibling module and passes a deterministic module map to the compiler. Its initializer is emitted into a separate zero-argument function chunk; symbols are allocated as qualified global slots. ImportModule executes the initializer on its first use and caches the module object; re-entrant initialization is rejected. Export metadata maps public names to global slots.
+
+Classes use immutable metadata with method function IDs. Instances hold a class ID and dynamic field map in the existing heap. GetAttr resolves fields or methods, producing a bound method when needed; StoreAttr writes an instance field. Constructors and module initialization use distinguished frame return continuations to deliver an instance or module instead of the raw return value. The GC roots include bound-method receivers and pending constructor instances, and instance fields are traced even through cycles. The verifier checks class/method references, module initializer/export references, attribute name constants and the stack effects of the new instructions.
