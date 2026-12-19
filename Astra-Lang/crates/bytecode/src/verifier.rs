@@ -45,6 +45,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             | Value::Tuple(_)
             | Value::Bytes(_)
             | Value::Set(_)
+            | Value::Array(..)
             | Value::List(_)
             | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,

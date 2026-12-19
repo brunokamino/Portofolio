@@ -148,3 +148,19 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 - F26 prioriza confiabilidade, especificação e validação dos exemplos. A promoção depende de CI e testes nativos nas três plataformas.
 - F27 cobre semântica de fluxo e operações numéricas com [limites documentados](F26_F27.md).
 - O perfil de objetos antecipa parte da F29. A [avaliação de matrizes](../validation/f26-f27/REVISAO.md) propõe uma biblioteca numérica separada. O protótipo Rust continua isolado do runtime.
+
+## F28 · Biblioteca numérica AstraNum · 19/12/2026
+
+A [referência](ASTRANUM.md) descreve a primeira versão. O [diário](../validation/f28/REVISAO.md) separa medidas da VM, memória residente e validação de resultados.
+
+| Etapa | Entrega | Escopo verificado |
+|---|---|---|
+| F28.1 | dot sem lista de produtos | Listas e vetores emprestados, comprimentos e estouro |
+| F28.2 | Arrays homogêneos | int64, float64, vetores, matrizes e transposição sem cópia |
+| F28.3 | matmul nativo | Formatos retangulares, blocos, dimensões vazias e resultados finitos |
+| F28.4 | Orçamento de memória | Limite em bytes dos buffers e recuperação via coletor |
+| F28.5 | Broadcasting | Escalar, vetor e matriz, expansão de eixos unitários |
+| F28.6 | SIMD e threads | Vetorização automática confirmada em Linux x64, partição por linhas de 1 a 8 threads |
+| F28.7 | Ensaios | NumPy, CPython, Astra vetorial e Rust isolado, amostras brutas e testes de regressão |
+
+Próxima avaliação sugerida — reduzir conversões de listas, medir reaproveitamento seguro da saída e testar blocos por colunas para diminuir a diferença em relação ao NumPy. O escopo atual mantém arrays imutáveis de uma ou duas dimensões.

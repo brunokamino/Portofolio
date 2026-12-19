@@ -39,6 +39,9 @@ pub fn call(
     remaining: &mut Option<u64>,
 ) -> Result<Value, String> {
     use F::*;
+    if function.module() == astra_bytecode::NativeModule::AstraNum {
+        return heap.astranum(function, args, remaining);
+    }
     match function {
         Prod | Fsum | Mean | Fmean => {
             let [value] = args else {

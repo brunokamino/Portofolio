@@ -6,7 +6,7 @@
 
 [Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
 
-14 módulos, 74 funções (incluindo as [sete adições de F25](F21_F25.md#f25--biblioteca-padrão)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
+15 módulos, 89 funções (incluindo a [AstraNum](ASTRANUM.md)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
 
 ## Índice
 
@@ -799,7 +799,7 @@ Sem dados
 20.0
 ```
 
-O conteúdo foi conferido na Astra 0.12.0. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 74 funções (incluindo as [sete adições de F25](F21_F25.md#f25--biblioteca-padrão)) dos módulos. Os exemplos usam dados fictícios.
+O conteúdo foi conferido na Astra 0.12.0. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 89 funções dos módulos. Os exemplos usam dados fictícios.
 
 [Voltar ao índice](#índice)
 
@@ -872,4 +872,32 @@ fim do cálculo
 normal 64.00
 fim do cálculo
 0
+```
+
+## F28 · AstraNum
+
+A [biblioteca numérica nativa](ASTRANUM.md) importa vetores e matrizes de listas. Em matmul, o terceiro argumento opcional limita a quantidade de threads. A última linha soma o mesmo vetor às duas linhas da matriz.
+
+```astra
+import astranum as an
+
+a = an.array([[1, 2], [3, 4]])
+b = an.array([[5, 6], [7, 8]])
+produto = an.matmul(a, b, 2)
+
+print(produto)
+print(an.shape(produto), an.dtype(produto), an.nbytes(produto))
+print(an.transpose(produto))
+print(an.dot([1, 2, 3], [4, 5, 6]))
+print(produto .+ an.array([10, 20]))
+```
+
+Saída esperada
+
+```text
+[[19, 22], [43, 50]]
+[2, 2] int64 32
+[[19, 43], [22, 50]]
+32
+[[29, 42], [53, 70]]
 ```

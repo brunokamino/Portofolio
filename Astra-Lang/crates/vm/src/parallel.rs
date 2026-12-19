@@ -121,6 +121,11 @@ impl Vm<'_> {
                 } else {
                     vm.heap.new_list(values.by_ref().take(width).collect())
                 });
+                vm.heap.array_limit = self
+                    .heap
+                    .array_limit
+                    .saturating_sub(self.heap.stats().array_bytes)
+                    / workers;
                 vm.remaining = budget;
                 vm.specialize = self.specialize;
                 vm.call_limit = self.call_limit;
