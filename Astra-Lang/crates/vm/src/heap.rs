@@ -1,22 +1,34 @@
 //! VM-owned collection heap with stable handles and iterative mark/sweep.
+use super::operations;
 use astra_bytecode::{IteratorValue, RangeIterator, Value};
 use std::collections::{HashMap, HashSet};
-use super::operations;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-pub(super) enum Key { None, Bool(bool), Int(i64), Str(String) }
+pub(super) enum Key {
+    None,
+    Bool(bool),
+    Int(i64),
+    Str(String),
+}
 impl Key {
     fn new(value: Value) -> Result<Self, String> {
         match value {
-            Value::None => Ok(Self::None), Value::Bool(v) => Ok(Self::Bool(v)),
-            Value::Int(v) => Ok(Self::Int(v)), Value::Str(v) => Ok(Self::Str(v)),
-            v => Err(format!("{} is not a supported dictionary key", v.type_name())),
+            Value::None => Ok(Self::None),
+            Value::Bool(v) => Ok(Self::Bool(v)),
+            Value::Int(v) => Ok(Self::Int(v)),
+            Value::Str(v) => Ok(Self::Str(v)),
+            v => Err(format!(
+                "{} is not a supported dictionary key",
+                v.type_name()
+            )),
         }
     }
     fn value(&self) -> Value {
         match self {
-            Self::None => Value::None, Self::Bool(v) => Value::Bool(*v),
-            Self::Int(v) => Value::Int(*v), Self::Str(v) => Value::Str(v.clone()),
+            Self::None => Value::None,
+            Self::Bool(v) => Value::Bool(*v),
+            Self::Int(v) => Value::Int(*v),
+            Self::Str(v) => Value::Str(v.clone()),
         }
     }
 }
@@ -38,7 +50,14 @@ impl Dictionary {
         self.index.get(key).map(|&i| &self.entries[i].1)
     }
 }
-enum Object { List(Vec<Value>), Dict(Dictionary), Instance { class: usize, fields: HashMap<String, Value> } }
+enum Object {
+    List(Vec<Value>),
+    Dict(Dictionary),
+    Instance {
+        class: usize,
+        fields: HashMap<String, Value>,
+    },
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeapStats {
@@ -60,8 +79,12 @@ pub struct Heap {
 impl Default for Heap {
     fn default() -> Self {
         Self {
-            objects: Vec::new(), free: Vec::new(), stats: HeapStats::default(),
-            since_collection: 0, min_threshold: 256, next_threshold: 256,
+            objects: Vec::new(),
+            free: Vec::new(),
+            stats: HeapStats::default(),
+            since_collection: 0,
+            min_threshold: 256,
+            next_threshold: 256,
         }
     }
 }
@@ -69,7 +92,9 @@ fn handle(value: &Value) -> Option<usize> {
     match value {
         Value::List(id) | Value::Dict(id) | Value::Instance(id) => Some(*id),
         Value::BoundMethod { receiver, .. } => Some(*receiver),
-        Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => Some(*id),
+        Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => {
+            Some(*id)
+        }
         _ => None,
     }
 }
@@ -81,7 +106,9 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
     };
     let len = len as i128;
     let i = if i < 0 { i + len } else { i };
-    if i < 0 || i >= len { return Err("sequence index out of bounds".into()); }
+    if i < 0 || i >= len {
+        return Err("sequence index out of bounds".into());
+    }
     Ok(i as usize)
 }
 impl Heap {
@@ -113,8 +140,12 @@ impl Heap {
         self.min_threshold = threshold.max(1);
         self.next_threshold = self.min_threshold;
     }
-    pub fn should_collect(&self) -> bool { self.since_collection >= self.next_threshold }
-    pub fn stats(&self) -> HeapStats { self.stats }
+    pub fn should_collect(&self) -> bool {
+        self.since_collection >= self.next_threshold
+    }
+    pub fn stats(&self) -> HeapStats {
+        self.stats
+    }
     fn allocate(&mut self, object: Object) -> usize {
         let id = if let Some(id) = self.free.pop() {
             self.objects[id] = Some(object);
@@ -136,13 +167,19 @@ impl Heap {
         let mut marked = vec![false; self.objects.len()];
         let mut pending: Vec<usize> = roots.into_iter().filter_map(handle).collect();
         while let Some(id) = pending.pop() {
-            if id >= marked.len() || marked[id] { continue; }
+            if id >= marked.len() || marked[id] {
+                continue;
+            }
             if let Some(object) = &self.objects[id] {
                 marked[id] = true;
                 match object {
                     Object::List(items) => pending.extend(items.iter().filter_map(handle)),
-                    Object::Dict(dict) => pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v))),
-                    Object::Instance { fields, .. } => pending.extend(fields.values().filter_map(handle)),
+                    Object::Dict(dict) => {
+                        pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
+                    }
+                    Object::Instance { fields, .. } => {
+                        pending.extend(fields.values().filter_map(handle))
+                    }
                 }
             }
         }
@@ -161,17 +198,30 @@ impl Heap {
         Ok(&self.dict(id)?.entries)
     }
     pub fn new_instance(&mut self, class: usize) -> Value {
-        Value::Instance(self.allocate(Object::Instance { class, fields: HashMap::new() }))
+        Value::Instance(self.allocate(Object::Instance {
+            class,
+            fields: HashMap::new(),
+        }))
     }
     pub fn instance_attr(&self, id: usize, name: &str) -> Result<(usize, Option<Value>), String> {
         match self.objects.get(id) {
-            Some(Some(Object::Instance { class, fields })) => Ok((*class, fields.get(name).cloned())),
+            Some(Some(Object::Instance { class, fields })) => {
+                Ok((*class, fields.get(name).cloned()))
+            }
             _ => Err("invalid instance handle".into()),
         }
     }
-    pub fn set_instance_attr(&mut self, id: usize, name: String, value: Value) -> Result<(), String> {
+    pub fn set_instance_attr(
+        &mut self,
+        id: usize,
+        name: String,
+        value: Value,
+    ) -> Result<(), String> {
         match self.objects.get_mut(id) {
-            Some(Some(Object::Instance { fields, .. })) => { fields.insert(name, value); Ok(()) }
+            Some(Some(Object::Instance { fields, .. })) => {
+                fields.insert(name, value);
+                Ok(())
+            }
             _ => Err("invalid instance handle".into()),
         }
     }
@@ -179,11 +229,15 @@ impl Heap {
         Value::List(self.allocate(Object::List(items)))
     }
     pub fn new_dict(&mut self, items: Vec<Value>) -> Result<Value, String> {
-        if items.len() % 2 != 0 { return Err("dictionary expects key/value pairs".into()); }
+        if items.len() % 2 != 0 {
+            return Err("dictionary expects key/value pairs".into());
+        }
         let mut dict = Dictionary::default();
         let mut values = items.into_iter();
         while let Some(key) = values.next() {
-            let value = values.next().ok_or_else(|| "missing dictionary value".to_owned())?;
+            let value = values
+                .next()
+                .ok_or_else(|| "missing dictionary value".to_owned())?;
             dict.set(Key::new(key)?, value);
         }
         Ok(Value::Dict(self.allocate(Object::Dict(dict))))
@@ -201,10 +255,19 @@ impl Heap {
                 let items = self.list(id)?;
                 Ok(items[index(&key, items.len())?].clone())
             }
-            Value::Dict(id) => self.dict(id)?.get(&Key::new(key)?).cloned().ok_or_else(|| "dictionary key not found".into()),
+            Value::Dict(id) => self
+                .dict(id)?
+                .get(&Key::new(key)?)
+                .cloned()
+                .ok_or_else(|| "dictionary key not found".into()),
             Value::Str(s) => {
                 let n = index(&key, s.chars().count())?;
-                Ok(Value::Str(s.chars().nth(n).expect("validated character index").to_string()))
+                Ok(Value::Str(
+                    s.chars()
+                        .nth(n)
+                        .expect("validated character index")
+                        .to_string(),
+                ))
             }
             v => Err(format!("{} is not indexable", v.type_name())),
         }
@@ -221,12 +284,18 @@ impl Heap {
                 self.dict_mut(id)?.set(Key::new(key)?, value);
                 Ok(())
             }
-            v => Err(format!("{} does not support indexed assignment", v.type_name())),
+            v => Err(format!(
+                "{} does not support indexed assignment",
+                v.type_name()
+            )),
         }
     }
     pub fn append(&mut self, args: &[Value]) -> Result<Value, String> {
         match args {
-            [Value::List(id), value] => { self.list_mut(*id)?.push(value.clone()); Ok(Value::None) }
+            [Value::List(id), value] => {
+                self.list_mut(*id)?.push(value.clone());
+                Ok(Value::None)
+            }
             [_, _] => Err("append expects a list as its first argument".into()),
             _ => Err("append expects 2 arguments".into()),
         }
@@ -237,8 +306,9 @@ impl Heap {
             [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
             [Value::Str(s)] => s.chars().count() as i128,
             [Value::Range(range)] => {
-                if !range.contains_first() { 0 }
-                else {
+                if !range.contains_first() {
+                    0
+                } else {
                     let distance = (i128::from(range.stop) - i128::from(range.start)).abs();
                     let step = i128::from(range.step).abs();
                     (distance + step - 1) / step
@@ -247,12 +317,19 @@ impl Heap {
             [_] => return Err("len expects a list, dict, str or range".into()),
             _ => return Err("len expects 1 argument".into()),
         };
-        i64::try_from(n).map(Value::Int).map_err(|_| "length out of range (i64)".into())
+        i64::try_from(n)
+            .map(Value::Int)
+            .map_err(|_| "length out of range (i64)".into())
     }
     pub fn keys(&mut self, args: &[Value]) -> Result<Value, String> {
         match args {
             [Value::Dict(id)] => {
-                let keys = self.dict(*id)?.entries.iter().map(|(key, _)| key.value()).collect();
+                let keys = self
+                    .dict(*id)?
+                    .entries
+                    .iter()
+                    .map(|(key, _)| key.value())
+                    .collect();
                 Ok(self.new_list(keys))
             }
             [_] => Err("keys expects a dictionary".into()),
@@ -261,9 +338,18 @@ impl Heap {
     }
     pub fn iterator(&self, value: Value) -> Result<Value, String> {
         let iterator = match value {
-            Value::Range(range) if range.step != 0 => IteratorValue::Range(RangeIterator::new(range)),
-            Value::List(id) => { self.list(id)?; IteratorValue::List { id, index: 0 } }
-            Value::Dict(id) => IteratorValue::Dict { id, index: 0, initial_len: self.dict(id)?.entries.len() },
+            Value::Range(range) if range.step != 0 => {
+                IteratorValue::Range(RangeIterator::new(range))
+            }
+            Value::List(id) => {
+                self.list(id)?;
+                IteratorValue::List { id, index: 0 }
+            }
+            Value::Dict(id) => IteratorValue::Dict {
+                id,
+                index: 0,
+                initial_len: self.dict(id)?.entries.len(),
+            },
             Value::Str(value) => IteratorValue::Str { value, byte: 0 },
             v => return Err(format!("{} is not iterable", v.type_name())),
         };
@@ -274,19 +360,35 @@ impl Heap {
             IteratorValue::Range(range) => Ok(range.next_item().map(Value::Int)),
             IteratorValue::List { id, index } => {
                 let item = self.list(*id)?.get(*index).cloned();
-                if item.is_some() { *index += 1; }
+                if item.is_some() {
+                    *index += 1;
+                }
                 Ok(item)
             }
-            IteratorValue::Dict { id, index, initial_len } => {
+            IteratorValue::Dict {
+                id,
+                index,
+                initial_len,
+            } => {
                 let dict = self.dict(*id)?;
-                if dict.entries.len() != *initial_len { return Err("dictionary changed size during iteration".into()); }
+                if dict.entries.len() != *initial_len {
+                    return Err("dictionary changed size during iteration".into());
+                }
                 let item = dict.entries.get(*index).map(|(key, _)| key.value());
-                if item.is_some() { *index += 1; }
+                if item.is_some() {
+                    *index += 1;
+                }
                 Ok(item)
             }
             IteratorValue::Str { value, byte } => {
-                let ch = value.get(*byte..).ok_or_else(|| "invalid string iterator position".to_owned())?.chars().next();
-                if let Some(ch) = ch { *byte += ch.len_utf8(); }
+                let ch = value
+                    .get(*byte..)
+                    .ok_or_else(|| "invalid string iterator position".to_owned())?
+                    .chars()
+                    .next();
+                if let Some(ch) = ch {
+                    *byte += ch.len_utf8();
+                }
                 Ok(ch.map(|ch| Value::Str(ch.to_string())))
             }
         }
@@ -299,17 +401,28 @@ impl Heap {
                 (Value::List(a), Value::List(b)) => {
                     let left = self.list(a)?;
                     let right = self.list(b)?;
-                    if a == b || !seen.insert((a, b)) { continue; }
-                    if left.len() != right.len() { return Ok(false); }
+                    if a == b || !seen.insert((a, b)) {
+                        continue;
+                    }
+                    if left.len() != right.len() {
+                        return Ok(false);
+                    }
                     pending.extend(left.iter().cloned().zip(right.iter().cloned()));
                 }
                 (Value::Dict(a), Value::Dict(b)) => {
                     let left = self.dict(a)?;
                     let right = self.dict(b)?;
-                    if a == b || !seen.insert((a, b)) { continue; }
-                    if left.entries.len() != right.entries.len() { return Ok(false); }
+                    if a == b || !seen.insert((a, b)) {
+                        continue;
+                    }
+                    if left.entries.len() != right.entries.len() {
+                        return Ok(false);
+                    }
                     for (key, value) in &left.entries {
-                        let other = match right.get(key) { Some(v) => v, None => return Ok(false) };
+                        let other = match right.get(key) {
+                            Some(v) => v,
+                            None => return Ok(false),
+                        };
                         pending.push((value.clone(), other.clone()));
                     }
                 }
@@ -322,22 +435,36 @@ impl Heap {
     pub fn format(&self, value: &Value) -> Result<String, String> {
         self.format_value(value, false, 0, &mut HashSet::new())
     }
-    fn format_value(&self, value: &Value, nested: bool, depth: usize, path: &mut HashSet<usize>) -> Result<String, String> {
-        if depth > 64 { return Ok("...".into()); }
+    fn format_value(
+        &self,
+        value: &Value,
+        nested: bool,
+        depth: usize,
+        path: &mut HashSet<usize>,
+    ) -> Result<String, String> {
+        if depth > 64 {
+            return Ok("...".into());
+        }
         match value {
             Value::List(id) => {
-                if !path.insert(*id) { return Ok("[...]".into()); }
+                if !path.insert(*id) {
+                    return Ok("[...]".into());
+                }
                 let mut items = Vec::new();
-                for item in self.list(*id)? { items.push(self.format_value(item, true, depth+1, path)?); }
+                for item in self.list(*id)? {
+                    items.push(self.format_value(item, true, depth + 1, path)?);
+                }
                 path.remove(id);
                 Ok(format!("[{}]", items.join(", ")))
             }
             Value::Dict(id) => {
-                if !path.insert(*id) { return Ok("{...}".into()); }
+                if !path.insert(*id) {
+                    return Ok("{...}".into());
+                }
                 let mut items = Vec::new();
                 for (key, value) in &self.dict(*id)?.entries {
-                    let key = self.format_value(&key.value(), true, depth+1, path)?;
-                    let value = self.format_value(value, true, depth+1, path)?;
+                    let key = self.format_value(&key.value(), true, depth + 1, path)?;
+                    let value = self.format_value(value, true, depth + 1, path)?;
                     items.push(format!("{key}: {value}"));
                 }
                 path.remove(id);

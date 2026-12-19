@@ -1,30 +1,58 @@
-mod verifier;
 mod native;
+mod verifier;
 pub use native::{NativeFunction, NativeModule};
 pub use verifier::{verify, VerificationError, Verified};
 
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Builtin { Range, Len, Append, Keys, Native(NativeFunction) }
+pub enum Builtin {
+    Range,
+    Len,
+    Append,
+    Keys,
+    Native(NativeFunction),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RangeValue { pub start: i64, pub stop: i64, pub step: i64 }
+pub struct RangeValue {
+    pub start: i64,
+    pub stop: i64,
+    pub step: i64,
+}
 impl RangeValue {
     pub fn contains_first(&self) -> bool {
-        if self.step > 0 { self.start < self.stop } else { self.step < 0 && self.start > self.stop }
+        if self.step > 0 {
+            self.start < self.stop
+        } else {
+            self.step < 0 && self.start > self.stop
+        }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RangeIterator { pub range: RangeValue, pub next: Option<i64> }
+pub struct RangeIterator {
+    pub range: RangeValue,
+    pub next: Option<i64>,
+}
 impl RangeIterator {
-    pub fn new(range: RangeValue) -> Self { Self { next: Some(range.start), range } }
+    pub fn new(range: RangeValue) -> Self {
+        Self {
+            next: Some(range.start),
+            range,
+        }
+    }
     pub fn next_item(&mut self) -> Option<i64> {
         let value = self.next?;
-        let in_range = if self.range.step > 0 { value < self.range.stop }
-            else { self.range.step < 0 && value > self.range.stop };
-        if !in_range { self.next = None; return None; }
+        let in_range = if self.range.step > 0 {
+            value < self.range.stop
+        } else {
+            self.range.step < 0 && value > self.range.stop
+        };
+        if !in_range {
+            self.next = None;
+            return None;
+        }
         self.next = value.checked_add(self.range.step);
         Some(value)
     }
@@ -33,28 +61,78 @@ impl RangeIterator {
 #[derive(Clone, Debug, PartialEq)]
 pub enum IteratorValue {
     Range(RangeIterator),
-    List { id: usize, index: usize },
-    Dict { id: usize, index: usize, initial_len: usize },
-    Str { value: String, byte: usize },
+    List {
+        id: usize,
+        index: usize,
+    },
+    Dict {
+        id: usize,
+        index: usize,
+        initial_len: usize,
+    },
+    Str {
+        value: String,
+        byte: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue), Class(usize), Instance(usize), BoundMethod { receiver: usize, function: usize }, Module(usize), NativeModule(NativeModule),
+    None,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Function(usize),
+    Builtin(Builtin),
+    Range(RangeValue),
+    List(usize),
+    Dict(usize),
+    Iterator(IteratorValue),
+    Class(usize),
+    Instance(usize),
+    BoundMethod { receiver: usize, function: usize },
+    Module(usize),
+    NativeModule(NativeModule),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
-            Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) | Self::Class(_) | Self::Instance(_) | Self::BoundMethod { .. } | Self::Module(_) | Self::NativeModule(_) => true, Self::Range(v) => v.contains_first(),
+            Self::None => false,
+            Self::Bool(v) => *v,
+            Self::Int(v) => *v != 0,
+            Self::Float(v) => *v != 0.0,
+            Self::Str(v) => !v.is_empty(),
+            Self::Function(_)
+            | Self::Builtin(_)
+            | Self::Iterator(_)
+            | Self::List(_)
+            | Self::Dict(_)
+            | Self::Class(_)
+            | Self::Instance(_)
+            | Self::BoundMethod { .. }
+            | Self::Module(_)
+            | Self::NativeModule(_) => true,
+            Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
         match self {
-            Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
-            Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
-            Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::List(_) => "list", Self::Dict(_) => "dict", Self::Iterator(_) => "iterator",
-            Self::Class(_) => "class", Self::Instance(_) => "instance", Self::BoundMethod { .. } => "method", Self::Module(_) | Self::NativeModule(_) => "module",
+            Self::None => "None",
+            Self::Bool(_) => "bool",
+            Self::Int(_) => "int",
+            Self::Float(_) => "float",
+            Self::Str(_) => "str",
+            Self::Function(_) => "function",
+            Self::Builtin(_) => "builtin",
+            Self::Range(_) => "range",
+            Self::List(_) => "list",
+            Self::Dict(_) => "dict",
+            Self::Iterator(_) => "iterator",
+            Self::Class(_) => "class",
+            Self::Instance(_) => "instance",
+            Self::BoundMethod { .. } => "method",
+            Self::Module(_) | Self::NativeModule(_) => "module",
         }
     }
 }
@@ -68,34 +146,90 @@ impl fmt::Display for Value {
                 let s = v.to_string();
                 if !s.contains('.') && !s.contains('e') && !s.contains('E') {
                     write!(f, "{s}.0")
-                } else { write!(f, "{s}") }
+                } else {
+                    write!(f, "{s}")
+                }
             }
             Self::Str(v) => write!(f, "{v}"),
             Self::Function(id) => write!(f, "<function #{id}>"),
-            Self::Builtin(builtin) => write!(f, "<builtin {}>", match builtin { Builtin::Range => "range", Builtin::Len => "len", Builtin::Append => "append", Builtin::Keys => "keys", Builtin::Native(function) => function.name() }),
+            Self::Builtin(builtin) => write!(
+                f,
+                "<builtin {}>",
+                match builtin {
+                    Builtin::Range => "range",
+                    Builtin::Len => "len",
+                    Builtin::Append => "append",
+                    Builtin::Keys => "keys",
+                    Builtin::Native(function) => function.name(),
+                }
+            ),
             Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
             Self::List(id) => write!(f, "<list #{id}>"),
             Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
-            Self::Class(i) => write!(f, "<class #{i}>"), Self::Instance(i) => write!(f, "<instance #{i}>"),
-            Self::BoundMethod { function, .. } => write!(f, "<bound method #{function}>"), Self::Module(i) => write!(f, "<module #{i}>"), Self::NativeModule(module) => write!(f, "<module {}>", module.name()),
+            Self::Class(i) => write!(f, "<class #{i}>"),
+            Self::Instance(i) => write!(f, "<instance #{i}>"),
+            Self::BoundMethod { function, .. } => write!(f, "<bound method #{function}>"),
+            Self::Module(i) => write!(f, "<module #{i}>"),
+            Self::NativeModule(module) => write!(f, "<module {}>", module.name()),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
-    Constant(usize), LoadGlobal(usize), StoreGlobal(usize), LoadLocal(usize), StoreLocal(usize),
-    Pop, Add, Sub, Mul, Div, FloorDiv, Mod, Neg, Pos, Not,
-    Eq, Ne, Lt, Le, Gt, Ge,
-    Try(usize), EndTry, Raise,
-    Jump(usize), JumpIfFalse(usize), JumpIfTrue(usize),
-    Print(usize), Call(usize), GetIter, IterNext, DropBelowTop(usize), BuildList(usize), BuildDict(usize), GetIndex, StoreIndex, GetAttr(usize), StoreAttr(usize), ImportModule(usize), Return, Halt,
+    Constant(usize),
+    LoadGlobal(usize),
+    StoreGlobal(usize),
+    LoadLocal(usize),
+    StoreLocal(usize),
+    Pop,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    FloorDiv,
+    Mod,
+    Neg,
+    Pos,
+    Not,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Try(usize),
+    EndTry,
+    Raise,
+    Jump(usize),
+    JumpIfFalse(usize),
+    JumpIfTrue(usize),
+    Print(usize),
+    Call(usize),
+    GetIter,
+    IterNext,
+    DropBelowTop(usize),
+    BuildList(usize),
+    BuildDict(usize),
+    GetIndex,
+    StoreIndex,
+    GetAttr(usize),
+    StoreAttr(usize),
+    ImportModule(usize),
+    Return,
+    Halt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Location { pub line: usize, pub column: usize }
+pub struct Location {
+    pub line: usize,
+    pub column: usize,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Instruction { pub op: Op, pub location: Location }
+pub struct Instruction {
+    pub op: Op,
+    pub location: Location,
+}
 
 #[derive(Clone, Debug)]
 pub struct Function {
@@ -132,7 +266,11 @@ impl Program {
         let _ = writeln!(out, "== module ==");
         self.disassemble_chunk(&mut out, &self.code, &[]);
         for (id, function) in self.functions.iter().enumerate() {
-            let _ = writeln!(out, "== function #{} {} / {} args ==", id, function.name, function.arity);
+            let _ = writeln!(
+                out,
+                "== function #{} {} / {} args ==",
+                id, function.name, function.arity
+            );
             self.disassemble_chunk(&mut out, &function.code, &function.locals);
         }
         out
@@ -147,7 +285,11 @@ impl Program {
                 Op::LoadLocal(i) | Op::StoreLocal(i) => format!(" {:?}", locals.get(i)),
                 _ => String::new(),
             };
-            let _ = writeln!(out, "{index:04} {:>4}:{:<3} {:?}{detail}", loc.line, loc.column, instruction.op);
+            let _ = writeln!(
+                out,
+                "{index:04} {:>4}:{:<3} {:?}{detail}",
+                loc.line, loc.column, instruction.op
+            );
         }
     }
 }

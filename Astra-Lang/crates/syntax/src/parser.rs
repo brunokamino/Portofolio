@@ -2,7 +2,14 @@ use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKi
 use std::mem::discriminant;
 
 pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
-    Parser { tokens: lex(source)?, pos: 0, expr_depth: 0, expr_nodes: 0, block_depth: 0 }.program()
+    Parser {
+        tokens: lex(source)?,
+        pos: 0,
+        expr_depth: 0,
+        expr_nodes: 0,
+        block_depth: 0,
+    }
+    .program()
 }
 
 const MAX_EXPRESSION_DEPTH: usize = 64;
@@ -17,29 +24,50 @@ struct Parser {
     block_depth: usize,
 }
 impl Parser {
-    fn current(&self) -> &Token { &self.tokens[self.pos] }
-    fn at(&self, kind: &Kind) -> bool { discriminant(&self.current().kind) == discriminant(kind) }
+    fn current(&self) -> &Token {
+        &self.tokens[self.pos]
+    }
+    fn at(&self, kind: &Kind) -> bool {
+        discriminant(&self.current().kind) == discriminant(kind)
+    }
     fn advance(&mut self) -> Token {
         let token = self.current().clone();
-        if !self.at(&Kind::Eof) { self.pos += 1; }
+        if !self.at(&Kind::Eof) {
+            self.pos += 1;
+        }
         token
     }
     fn accept(&mut self, kind: &Kind) -> bool {
-        if self.at(kind) { self.advance(); true } else { false }
+        if self.at(kind) {
+            self.advance();
+            true
+        } else {
+            false
+        }
     }
     fn expect(&mut self, kind: &Kind, label: &str) -> Result<Token, Diagnostic> {
-        if self.at(kind) { Ok(self.advance()) } else {
-            Err(Diagnostic::new(self.current().span, format!("expected {label}")))
+        if self.at(kind) {
+            Ok(self.advance())
+        } else {
+            Err(Diagnostic::new(
+                self.current().span,
+                format!("expected {label}"),
+            ))
         }
     }
     fn program(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         let mut body = Vec::new();
-        while !self.at(&Kind::Eof) { body.push(self.statement()?); }
+        while !self.at(&Kind::Eof) {
+            body.push(self.statement()?);
+        }
         Ok(body)
     }
     fn suite(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         if self.block_depth >= MAX_BLOCK_DEPTH {
-            return Err(Diagnostic::new(self.current().span, "block nesting limit exceeded"));
+            return Err(Diagnostic::new(
+                self.current().span,
+                "block nesting limit exceeded",
+            ));
         }
         self.block_depth += 1;
         let result = self.suite_inner();
@@ -55,7 +83,12 @@ impl Parser {
             body.push(self.statement()?);
         }
         self.expect(&Kind::Dedent, "end of block")?;
-        if body.is_empty() { return Err(Diagnostic::new(self.current().span, "empty block; use pass")); }
+        if body.is_empty() {
+            return Err(Diagnostic::new(
+                self.current().span,
+                "empty block; use pass",
+            ));
+        }
         Ok(body)
     }
     fn identifier(&mut self, label: &str) -> Result<String, Diagnostic> {
@@ -70,10 +103,17 @@ impl Parser {
         let kind = if self.accept(&Kind::Class) {
             let name = self.identifier("class name")?;
             let body = self.suite()?;
-            return Ok(Stmt { span, kind: StmtKind::Class { name, body } });
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Class { name, body },
+            });
         } else if self.accept(&Kind::Import) {
             let module = self.identifier("module name")?;
-            let alias = if self.accept(&Kind::As) { self.identifier("module alias")? } else { module.clone() };
+            let alias = if self.accept(&Kind::As) {
+                self.identifier("module alias")?
+            } else {
+                module.clone()
+            };
             StmtKind::Import { module, alias }
         } else if self.accept(&Kind::Def) {
             let name = self.identifier("function name")?;
@@ -82,12 +122,17 @@ impl Parser {
             if !self.at(&Kind::RParen) {
                 loop {
                     params.push(self.identifier("parameter name")?);
-                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
+                        break;
+                    }
                 }
             }
             self.expect(&Kind::RParen, "')'")?;
             let body = self.suite()?;
-            return Ok(Stmt { span, kind: StmtKind::Def { name, params, body } });
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Def { name, params, body },
+            });
         } else if self.accept(&Kind::Try) {
             let body = self.suite()?;
             self.expect(&Kind::Except, "'except'")?;
@@ -98,26 +143,59 @@ impl Parser {
                 if self.identifier("Exception")? != "Exception" {
                     return Err(Diagnostic::new(position, "only Exception is supported"));
                 }
-                if self.accept(&Kind::As) { Some(self.identifier("exception alias")?) } else { None }
+                if self.accept(&Kind::As) {
+                    Some(self.identifier("exception alias")?)
+                } else {
+                    None
+                }
             };
             let handler = self.suite()?;
-            return Ok(Stmt { span, kind: StmtKind::Try { body, alias, handler } });
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Try {
+                    body,
+                    alias,
+                    handler,
+                },
+            });
         } else if self.accept(&Kind::Raise) {
             StmtKind::Raise(self.expression(0)?)
         } else if self.accept(&Kind::Return) {
-            let value = if self.at(&Kind::Newline) { None } else { Some(self.expression(0)?) };
+            let value = if self.at(&Kind::Newline) {
+                None
+            } else {
+                Some(self.expression(0)?)
+            };
             StmtKind::Return(value)
         } else if self.accept(&Kind::If) {
             let condition = self.expression(0)?;
             let then_body = self.suite()?;
-            let else_body = if self.accept(&Kind::Else) { self.suite()? } else { Vec::new() };
-            return Ok(Stmt { span, kind: StmtKind::If { condition, then_body, else_body } });
+            let else_body = if self.accept(&Kind::Else) {
+                self.suite()?
+            } else {
+                Vec::new()
+            };
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::If {
+                    condition,
+                    then_body,
+                    else_body,
+                },
+            });
         } else if self.accept(&Kind::For) {
             let name = self.identifier("iteration variable")?;
             self.expect(&Kind::In, "'in'")?;
             let iterable = self.expression(0)?;
             let body = self.suite()?;
-            return Ok(Stmt { span, kind: StmtKind::For { name, iterable, body } });
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::For {
+                    name,
+                    iterable,
+                    body,
+                },
+            });
         } else if self.accept(&Kind::Break) {
             StmtKind::Break
         } else if self.accept(&Kind::Continue) {
@@ -125,14 +203,19 @@ impl Parser {
         } else if self.accept(&Kind::While) {
             let condition = self.expression(0)?;
             let body = self.suite()?;
-            return Ok(Stmt { span, kind: StmtKind::While { condition, body } });
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::While { condition, body },
+            });
         } else if self.accept(&Kind::Print) {
             self.expect(&Kind::LParen, "'('")?;
             let mut args = Vec::new();
             if !self.at(&Kind::RParen) {
                 loop {
                     args.push(self.expression(0)?);
-                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
+                        break;
+                    }
                 }
             }
             self.expect(&Kind::RParen, "')'")?;
@@ -145,8 +228,16 @@ impl Parser {
                 let value = self.expression(0)?;
                 match target.kind {
                     ExprKind::Name(name) => StmtKind::Assign(name, value),
-                    ExprKind::Index(collection, index) => StmtKind::SetIndex { collection: *collection, index: *index, value },
-                    ExprKind::Attr(object, name) => StmtKind::SetAttr { object: *object, name, value },
+                    ExprKind::Index(collection, index) => StmtKind::SetIndex {
+                        collection: *collection,
+                        index: *index,
+                        value,
+                    },
+                    ExprKind::Attr(object, name) => StmtKind::SetAttr {
+                        object: *object,
+                        name,
+                        value,
+                    },
                     _ => return Err(Diagnostic::new(target.span, "invalid assignment target")),
                 }
             } else {
@@ -159,14 +250,22 @@ impl Parser {
     fn count_expr_node(&mut self) -> Result<(), Diagnostic> {
         self.expr_nodes += 1;
         if self.expr_nodes > MAX_EXPRESSION_NODES {
-            return Err(Diagnostic::new(self.current().span, "expression size limit exceeded"));
+            return Err(Diagnostic::new(
+                self.current().span,
+                "expression size limit exceeded",
+            ));
         }
         Ok(())
     }
     fn expression(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
-        if self.expr_depth == 0 { self.expr_nodes = 0; }
+        if self.expr_depth == 0 {
+            self.expr_nodes = 0;
+        }
         if self.expr_depth >= MAX_EXPRESSION_DEPTH {
-            return Err(Diagnostic::new(self.current().span, "expression nesting limit exceeded"));
+            return Err(Diagnostic::new(
+                self.current().span,
+                "expression nesting limit exceeded",
+            ));
         }
         self.count_expr_node()?;
         self.expr_depth += 1;
@@ -178,19 +277,50 @@ impl Parser {
         let t = self.advance();
         let span = t.span;
         let mut lhs = match t.kind {
-            Kind::Int(v) => Expr { span, kind: ExprKind::Literal(Literal::Int(v)) },
-            Kind::IntBoundary => return Err(Diagnostic::new(span, "integer out of range (i64); only its negative form is allowed")),
+            Kind::Int(v) => Expr {
+                span,
+                kind: ExprKind::Literal(Literal::Int(v)),
+            },
+            Kind::IntBoundary => {
+                return Err(Diagnostic::new(
+                    span,
+                    "integer out of range (i64); only its negative form is allowed",
+                ))
+            }
             Kind::Minus if self.at(&Kind::IntBoundary) => {
                 self.advance();
-                Expr { span, kind: ExprKind::Literal(Literal::Int(i64::MIN)) }
+                Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::Int(i64::MIN)),
+                }
             }
-            Kind::Not if min_prec > 3 => return Err(Diagnostic::new(span, "'not' must be parenthesized here")),
-            Kind::Float(v) => Expr { span, kind: ExprKind::Literal(Literal::Float(v)) },
-            Kind::Str(v) => Expr { span, kind: ExprKind::Literal(Literal::Str(v)) },
-            Kind::True => Expr { span, kind: ExprKind::Literal(Literal::Bool(true)) },
-            Kind::False => Expr { span, kind: ExprKind::Literal(Literal::Bool(false)) },
-            Kind::None => Expr { span, kind: ExprKind::Literal(Literal::None) },
-            Kind::Name(v) => Expr { span, kind: ExprKind::Name(v) },
+            Kind::Not if min_prec > 3 => {
+                return Err(Diagnostic::new(span, "'not' must be parenthesized here"))
+            }
+            Kind::Float(v) => Expr {
+                span,
+                kind: ExprKind::Literal(Literal::Float(v)),
+            },
+            Kind::Str(v) => Expr {
+                span,
+                kind: ExprKind::Literal(Literal::Str(v)),
+            },
+            Kind::True => Expr {
+                span,
+                kind: ExprKind::Literal(Literal::Bool(true)),
+            },
+            Kind::False => Expr {
+                span,
+                kind: ExprKind::Literal(Literal::Bool(false)),
+            },
+            Kind::None => Expr {
+                span,
+                kind: ExprKind::Literal(Literal::None),
+            },
+            Kind::Name(v) => Expr {
+                span,
+                kind: ExprKind::Name(v),
+            },
             Kind::LParen => {
                 let e = self.expression(0)?;
                 self.expect(&Kind::RParen, "')'")?;
@@ -201,11 +331,16 @@ impl Parser {
                 if !self.at(&Kind::RBracket) {
                     loop {
                         items.push(self.expression(0)?);
-                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBracket) { break; }
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBracket) {
+                            break;
+                        }
                     }
                 }
                 self.expect(&Kind::RBracket, "']'")?;
-                Expr { span, kind: ExprKind::List(items) }
+                Expr {
+                    span,
+                    kind: ExprKind::List(items),
+                }
             }
             Kind::LBrace => {
                 let mut entries = Vec::new();
@@ -215,11 +350,16 @@ impl Parser {
                         self.expect(&Kind::Colon, "':' between dictionary key and value")?;
                         let value = self.expression(0)?;
                         entries.push((key, value));
-                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBrace) { break; }
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBrace) {
+                            break;
+                        }
                     }
                 }
                 self.expect(&Kind::RBrace, "'}'")?;
-                Expr { span, kind: ExprKind::Dict(entries) }
+                Expr {
+                    span,
+                    kind: ExprKind::Dict(entries),
+                }
             }
             Kind::Minus | Kind::Plus | Kind::Not => {
                 let (op, prec) = match t.kind {
@@ -227,7 +367,10 @@ impl Parser {
                     Kind::Plus => (Unary::Pos, 7),
                     _ => (Unary::Not, 3),
                 };
-                Expr { span, kind: ExprKind::Unary(op, Box::new(self.expression(prec)?)) }
+                Expr {
+                    span,
+                    kind: ExprKind::Unary(op, Box::new(self.expression(prec)?)),
+                }
             }
             _ => return Err(Diagnostic::new(span, "expected an expression")),
         };
@@ -237,7 +380,10 @@ impl Parser {
                 self.count_expr_node()?;
                 let attr_span = self.advance().span;
                 let name = self.identifier("attribute name")?;
-                lhs = Expr { span: attr_span, kind: ExprKind::Attr(Box::new(lhs), name) };
+                lhs = Expr {
+                    span: attr_span,
+                    kind: ExprKind::Attr(Box::new(lhs), name),
+                };
                 continue;
             }
             if min_prec <= 8 && self.at(&Kind::LBracket) {
@@ -245,7 +391,10 @@ impl Parser {
                 let index_span = self.advance().span;
                 let index = self.expression(0)?;
                 self.expect(&Kind::RBracket, "']'")?;
-                lhs = Expr { span: index_span, kind: ExprKind::Index(Box::new(lhs), Box::new(index)) };
+                lhs = Expr {
+                    span: index_span,
+                    kind: ExprKind::Index(Box::new(lhs), Box::new(index)),
+                };
                 continue;
             }
             // Call binds more tightly than unary operators.
@@ -256,32 +405,54 @@ impl Parser {
                 if !self.at(&Kind::RParen) {
                     loop {
                         args.push(self.expression(0)?);
-                        if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) { break; }
+                        if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
+                            break;
+                        }
                     }
                 }
                 self.expect(&Kind::RParen, "')'")?;
-                lhs = Expr { span: call_span, kind: ExprKind::Call(Box::new(lhs), args) };
+                lhs = Expr {
+                    span: call_span,
+                    kind: ExprKind::Call(Box::new(lhs), args),
+                };
                 continue;
             }
             let (op, prec) = match self.current().kind {
-                Kind::Or => (Binary::Or, 1), Kind::And => (Binary::And, 2),
-                Kind::EqEq => (Binary::Eq, 4), Kind::Ne => (Binary::Ne, 4),
-                Kind::Lt => (Binary::Lt, 4), Kind::Le => (Binary::Le, 4),
-                Kind::Gt => (Binary::Gt, 4), Kind::Ge => (Binary::Ge, 4),
-                Kind::Plus => (Binary::Add, 5), Kind::Minus => (Binary::Sub, 5),
-                Kind::Star => (Binary::Mul, 6), Kind::Slash => (Binary::Div, 6),
-                Kind::FloorDiv => (Binary::FloorDiv, 6), Kind::Percent => (Binary::Mod, 6),
+                Kind::Or => (Binary::Or, 1),
+                Kind::And => (Binary::And, 2),
+                Kind::EqEq => (Binary::Eq, 4),
+                Kind::Ne => (Binary::Ne, 4),
+                Kind::Lt => (Binary::Lt, 4),
+                Kind::Le => (Binary::Le, 4),
+                Kind::Gt => (Binary::Gt, 4),
+                Kind::Ge => (Binary::Ge, 4),
+                Kind::Plus => (Binary::Add, 5),
+                Kind::Minus => (Binary::Sub, 5),
+                Kind::Star => (Binary::Mul, 6),
+                Kind::Slash => (Binary::Div, 6),
+                Kind::FloorDiv => (Binary::FloorDiv, 6),
+                Kind::Percent => (Binary::Mod, 6),
                 _ => break,
             };
-            if prec < min_prec { break; }
-            if prec == 4 && compared {
-                return Err(Diagnostic::new(self.current().span, "chained comparisons are not supported yet"));
+            if prec < min_prec {
+                break;
             }
-            if prec == 4 { compared = true; }
+            if prec == 4 && compared {
+                return Err(Diagnostic::new(
+                    self.current().span,
+                    "chained comparisons are not supported yet",
+                ));
+            }
+            if prec == 4 {
+                compared = true;
+            }
             self.count_expr_node()?;
             let operator = self.advance().span;
             let rhs = self.expression(prec + 1)?;
-            lhs = Expr { span: operator, kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)) };
+            lhs = Expr {
+                span: operator,
+                kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)),
+            };
         }
         Ok(lhs)
     }

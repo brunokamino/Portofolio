@@ -120,3 +120,28 @@ The earlier toolchain blocker above is historical. All Cargo tests used the chec
 | Release build and CLI smoke tests | hello, fibonacci, stdlib and exceptions passed. The last printed 2, negative input and 4 on separate lines. |
 | Initial formatting and strict Clippy | Both failed on the baseline and feature tree |
 | Initial 15-sample comparison with a3146a1, CPython 3.12.16 | Six identical outputs. Startup exceeded the 5% threshold (+10.24%). |
+
+### Follow-up checks on the formatted tree
+
+Applied rustfmt and four Clippy suggestions in a separate commit. The Python fixture
+generators now invoke rustfmt (edition 2021). Both regenerated files matched byte for byte.
+Strict workspace Clippy with all targets and locked dependencies, formatting, the structural
+checker, three Python benchmark tests, release build and the five CLI examples (including
+collections) passed. Native debug and release on Rust 1.100.1, debug on Rust 1.74.0 and the
+local standalone test bundle each passed 93 tests.
+
+Median process time change (%) versus the original release binary at a3146a1.
+Each column uses 15 samples per program on the same Linux host, including startup.
+Positive numbers indicate slower execution. All six stdout comparisons matched CPython.
+
+| Case | Initial | Final A | Final B |
+| --- | ---: | ---: | ---: |
+| Arithmetic | +1.32 | +0.24 | +1.40 |
+| Calls | -1.19 | -3.46 | -1.01 |
+| Collections | +0.43 | -2.15 | +2.27 |
+| Dictionaries | -1.01 | +1.20 | +2.80 |
+| Objects | -0.03 | +3.75 | +3.07 |
+| Startup | +10.24 | -8.33 | -8.97 |
+
+Both final runs passed the 5% gate. Startup varied too much to infer a speedup.
+Windows, macOS, independent review and remote CI remain separate release checks.

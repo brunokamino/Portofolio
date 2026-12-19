@@ -18,12 +18,19 @@ pub struct Diagnostic {
 }
 impl Diagnostic {
     pub fn new(span: Span, message: impl Into<String>) -> Self {
-        Self { span, message: message.into() }
+        Self {
+            span,
+            message: message.into(),
+        }
     }
 }
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.span.line, self.span.column, self.message)
+        write!(
+            f,
+            "{}:{}: {}",
+            self.span.line, self.span.column, self.message
+        )
     }
 }
 impl std::error::Error for Diagnostic {}
@@ -44,9 +51,20 @@ pub enum Unary {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binary {
-    Add, Sub, Mul, Div, FloorDiv, Mod,
-    Eq, Ne, Lt, Le, Gt, Ge,
-    And, Or,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    FloorDiv,
+    Mod,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
@@ -73,20 +91,53 @@ pub struct Stmt {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
     Assign(String, Expr),
-    SetIndex { collection: Expr, index: Expr, value: Expr },
-    SetAttr { object: Expr, name: String, value: Expr },
-    Import { module: String, alias: String },
-    Class { name: String, body: Vec<Stmt> },
+    SetIndex {
+        collection: Expr,
+        index: Expr,
+        value: Expr,
+    },
+    SetAttr {
+        object: Expr,
+        name: String,
+        value: Expr,
+    },
+    Import {
+        module: String,
+        alias: String,
+    },
+    Class {
+        name: String,
+        body: Vec<Stmt>,
+    },
     Print(Vec<Expr>),
     Expr(Expr),
-    If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
-    While { condition: Expr, body: Vec<Stmt> },
-    For { name: String, iterable: Expr, body: Vec<Stmt> },
-    Try { body: Vec<Stmt>, alias: Option<String>, handler: Vec<Stmt> },
+    If {
+        condition: Expr,
+        then_body: Vec<Stmt>,
+        else_body: Vec<Stmt>,
+    },
+    While {
+        condition: Expr,
+        body: Vec<Stmt>,
+    },
+    For {
+        name: String,
+        iterable: Expr,
+        body: Vec<Stmt>,
+    },
+    Try {
+        body: Vec<Stmt>,
+        alias: Option<String>,
+        handler: Vec<Stmt>,
+    },
     Raise(Expr),
     Break,
     Continue,
-    Def { name: String, params: Vec<String>, body: Vec<Stmt> },
+    Def {
+        name: String,
+        params: Vec<String>,
+        body: Vec<Stmt>,
+    },
     Return(Option<Expr>),
     Pass,
 }

@@ -4,788 +4,1247 @@ use astra_syntax::parse;
 use astra_vm::Vm;
 
 fn check(source: &str, expected: &str) {
-    let program = compile(&parse(source).expect("reference case parses")).expect("reference case compiles");
+    let program =
+        compile(&parse(source).expect("reference case parses")).expect("reference case compiles");
     let mut output = Vec::new();
-    Vm::new(&program).with_step_limit(100_000).with_gc_threshold(1).run(&mut output).expect("reference case runs");
-    assert_eq!(String::from_utf8(output).unwrap(), expected, "reference source:\n{source}");
+    Vm::new(&program)
+        .with_step_limit(100_000)
+        .with_gc_threshold(1)
+        .run(&mut output)
+        .expect("reference case runs");
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        expected,
+        "reference source:\n{source}"
+    );
 }
 
 #[test]
 fn python_oracle_arithmetic() {
-    check(r#"print((18 + -12) * 6, 18 - -12 * 6, 18 // -12, 18 % -12, 18 == -12, 18 < -12, 18 >= -12)
-"#, r#"36 90 -2 -6 False False True
-"#);
-    check(r#"print((-12 + -4) * -11, -12 - -4 * -11, -12 // -4, -12 % -4, -12 == -4, -12 < -4, -12 >= -4)
-"#, r#"176 -56 3 0 False True False
-"#);
-    check(r#"print((-7 + 3) * 9, -7 - 3 * 9, -7 // 3, -7 % 3, -7 == 3, -7 < 3, -7 >= 3)
-"#, r#"-36 -34 -3 2 False True False
-"#);
-    check(r#"print((39 + 11) * -8, 39 - 11 * -8, 39 // 11, 39 % 11, 39 == 11, 39 < 11, 39 >= 11)
-"#, r#"-400 127 3 6 False False True
-"#);
-    check(r#"print((-15 + 1) * 3, -15 - 1 * 3, -15 // 1, -15 % 1, -15 == 1, -15 < 1, -15 >= 1)
-"#, r#"-42 -18 -15 0 False True False
-"#);
-    check(r#"print((25 + -6) * 5, 25 - -6 * 5, 25 // -6, 25 % -6, 25 == -6, 25 < -6, 25 >= -6)
-"#, r#"95 55 -5 -5 False False True
-"#);
-    check(r#"print((-76 + -8) * -3, -76 - -8 * -3, -76 // -8, -76 % -8, -76 == -8, -76 < -8, -76 >= -8)
-"#, r#"252 -100 9 -4 False True False
-"#);
-    check(r#"print((-4 + -7) * -3, -4 - -7 * -3, -4 // -7, -4 % -7, -4 == -7, -4 < -7, -4 >= -7)
-"#, r#"33 -25 0 -4 False False True
-"#);
-    check(r#"print((23 + -4) * 2, 23 - -4 * 2, 23 // -4, 23 % -4, 23 == -4, 23 < -4, 23 >= -4)
-"#, r#"38 31 -6 -1 False False True
-"#);
-    check(r#"print((70 + -2) * -6, 70 - -2 * -6, 70 // -2, 70 % -2, 70 == -2, 70 < -2, 70 >= -2)
-"#, r#"-408 58 -35 0 False False True
-"#);
-    check(r#"print((-45 + 5) * 7, -45 - 5 * 7, -45 // 5, -45 % 5, -45 == 5, -45 < 5, -45 >= 5)
-"#, r#"-280 -80 -9 0 False True False
-"#);
-    check(r#"print((-43 + -11) * 0, -43 - -11 * 0, -43 // -11, -43 % -11, -43 == -11, -43 < -11, -43 >= -11)
-"#, r#"0 -43 3 -10 False True False
-"#);
-    check(r#"print((73 + 7) * 0, 73 - 7 * 0, 73 // 7, 73 % 7, 73 == 7, 73 < 7, 73 >= 7)
-"#, r#"0 73 10 3 False False True
-"#);
-    check(r#"print((14 + 12) * -2, 14 - 12 * -2, 14 // 12, 14 % 12, 14 == 12, 14 < 12, 14 >= 12)
-"#, r#"-52 38 1 2 False False True
-"#);
-    check(r#"print((72 + -6) * 0, 72 - -6 * 0, 72 // -6, 72 % -6, 72 == -6, 72 < -6, 72 >= -6)
-"#, r#"0 72 -12 0 False False True
-"#);
-    check(r#"print((-66 + -1) * -8, -66 - -1 * -8, -66 // -1, -66 % -1, -66 == -1, -66 < -1, -66 >= -1)
-"#, r#"536 -74 66 0 False True False
-"#);
-    check(r#"print((55 + -9) * 6, 55 - -9 * 6, 55 // -9, 55 % -9, 55 == -9, 55 < -9, 55 >= -9)
-"#, r#"276 109 -7 -8 False False True
-"#);
-    check(r#"print((-75 + 11) * -8, -75 - 11 * -8, -75 // 11, -75 % 11, -75 == 11, -75 < 11, -75 >= 11)
-"#, r#"512 13 -7 2 False True False
-"#);
-    check(r#"print((33 + 12) * 10, 33 - 12 * 10, 33 // 12, 33 % 12, 33 == 12, 33 < 12, 33 >= 12)
-"#, r#"450 -87 2 9 False False True
-"#);
-    check(r#"print((68 + -12) * 10, 68 - -12 * 10, 68 // -12, 68 % -12, 68 == -12, 68 < -12, 68 >= -12)
-"#, r#"560 188 -6 -4 False False True
-"#);
-    check(r#"print((-9 + 5) * 7, -9 - 5 * 7, -9 // 5, -9 % 5, -9 == 5, -9 < 5, -9 >= 5)
-"#, r#"-28 -44 -2 1 False True False
-"#);
-    check(r#"print((77 + -9) * 12, 77 - -9 * 12, 77 // -9, 77 % -9, 77 == -9, 77 < -9, 77 >= -9)
-"#, r#"816 185 -9 -4 False False True
-"#);
-    check(r#"print((-37 + 9) * 6, -37 - 9 * 6, -37 // 9, -37 % 9, -37 == 9, -37 < 9, -37 >= 9)
-"#, r#"-168 -91 -5 8 False True False
-"#);
-    check(r#"print((-14 + 9) * 11, -14 - 9 * 11, -14 // 9, -14 % 9, -14 == 9, -14 < 9, -14 >= 9)
-"#, r#"-55 -113 -2 4 False True False
-"#);
-    check(r#"print((42 + -10) * -4, 42 - -10 * -4, 42 // -10, 42 % -10, 42 == -10, 42 < -10, 42 >= -10)
-"#, r#"-128 2 -5 -8 False False True
-"#);
-    check(r#"print((-78 + -8) * -1, -78 - -8 * -1, -78 // -8, -78 % -8, -78 == -8, -78 < -8, -78 >= -8)
-"#, r#"86 -86 9 -6 False True False
-"#);
-    check(r#"print((76 + 7) * -11, 76 - 7 * -11, 76 // 7, 76 % 7, 76 == 7, 76 < 7, 76 >= 7)
-"#, r#"-913 153 10 6 False False True
-"#);
-    check(r#"print((39 + 11) * -2, 39 - 11 * -2, 39 // 11, 39 % 11, 39 == 11, 39 < 11, 39 >= 11)
-"#, r#"-100 61 3 6 False False True
-"#);
-    check(r#"print((-15 + 11) * 2, -15 - 11 * 2, -15 // 11, -15 % 11, -15 == 11, -15 < 11, -15 >= 11)
-"#, r#"-8 -37 -2 7 False True False
-"#);
-    check(r#"print((7 + -5) * 8, 7 - -5 * 8, 7 // -5, 7 % -5, 7 == -5, 7 < -5, 7 >= -5)
-"#, r#"16 47 -2 -3 False False True
-"#);
-    check(r#"print((38 + -12) * 7, 38 - -12 * 7, 38 // -12, 38 % -12, 38 == -12, 38 < -12, 38 >= -12)
-"#, r#"182 122 -4 -10 False False True
-"#);
-    check(r#"print((52 + -1) * 2, 52 - -1 * 2, 52 // -1, 52 % -1, 52 == -1, 52 < -1, 52 >= -1)
-"#, r#"102 54 -52 0 False False True
-"#);
-    check(r#"print((-70 + 7) * 4, -70 - 7 * 4, -70 // 7, -70 % 7, -70 == 7, -70 < 7, -70 >= 7)
-"#, r#"-252 -98 -10 0 False True False
-"#);
-    check(r#"print((-18 + 5) * -9, -18 - 5 * -9, -18 // 5, -18 % 5, -18 == 5, -18 < 5, -18 >= 5)
-"#, r#"117 27 -4 2 False True False
-"#);
-    check(r#"print((-66 + 1) * -10, -66 - 1 * -10, -66 // 1, -66 % 1, -66 == 1, -66 < 1, -66 >= 1)
-"#, r#"650 -56 -66 0 False True False
-"#);
-    check(r#"print((-62 + -12) * 7, -62 - -12 * 7, -62 // -12, -62 % -12, -62 == -12, -62 < -12, -62 >= -12)
-"#, r#"-518 22 5 -2 False True False
-"#);
-    check(r#"print((-69 + -3) * -9, -69 - -3 * -9, -69 // -3, -69 % -3, -69 == -3, -69 < -3, -69 >= -3)
-"#, r#"648 -96 23 0 False True False
-"#);
-    check(r#"print((-61 + 4) * -7, -61 - 4 * -7, -61 // 4, -61 % 4, -61 == 4, -61 < 4, -61 >= 4)
-"#, r#"399 -33 -16 3 False True False
-"#);
-    check(r#"print((25 + -2) * 8, 25 - -2 * 8, 25 // -2, 25 % -2, 25 == -2, 25 < -2, 25 >= -2)
-"#, r#"184 41 -13 -1 False False True
-"#);
-    check(r#"print((-28 + -1) * 0, -28 - -1 * 0, -28 // -1, -28 % -1, -28 == -1, -28 < -1, -28 >= -1)
-"#, r#"0 -28 28 0 False True False
-"#);
+    check(
+        r#"print((18 + -12) * 6, 18 - -12 * 6, 18 // -12, 18 % -12, 18 == -12, 18 < -12, 18 >= -12)
+"#,
+        r#"36 90 -2 -6 False False True
+"#,
+    );
+    check(
+        r#"print((-12 + -4) * -11, -12 - -4 * -11, -12 // -4, -12 % -4, -12 == -4, -12 < -4, -12 >= -4)
+"#,
+        r#"176 -56 3 0 False True False
+"#,
+    );
+    check(
+        r#"print((-7 + 3) * 9, -7 - 3 * 9, -7 // 3, -7 % 3, -7 == 3, -7 < 3, -7 >= 3)
+"#,
+        r#"-36 -34 -3 2 False True False
+"#,
+    );
+    check(
+        r#"print((39 + 11) * -8, 39 - 11 * -8, 39 // 11, 39 % 11, 39 == 11, 39 < 11, 39 >= 11)
+"#,
+        r#"-400 127 3 6 False False True
+"#,
+    );
+    check(
+        r#"print((-15 + 1) * 3, -15 - 1 * 3, -15 // 1, -15 % 1, -15 == 1, -15 < 1, -15 >= 1)
+"#,
+        r#"-42 -18 -15 0 False True False
+"#,
+    );
+    check(
+        r#"print((25 + -6) * 5, 25 - -6 * 5, 25 // -6, 25 % -6, 25 == -6, 25 < -6, 25 >= -6)
+"#,
+        r#"95 55 -5 -5 False False True
+"#,
+    );
+    check(
+        r#"print((-76 + -8) * -3, -76 - -8 * -3, -76 // -8, -76 % -8, -76 == -8, -76 < -8, -76 >= -8)
+"#,
+        r#"252 -100 9 -4 False True False
+"#,
+    );
+    check(
+        r#"print((-4 + -7) * -3, -4 - -7 * -3, -4 // -7, -4 % -7, -4 == -7, -4 < -7, -4 >= -7)
+"#,
+        r#"33 -25 0 -4 False False True
+"#,
+    );
+    check(
+        r#"print((23 + -4) * 2, 23 - -4 * 2, 23 // -4, 23 % -4, 23 == -4, 23 < -4, 23 >= -4)
+"#,
+        r#"38 31 -6 -1 False False True
+"#,
+    );
+    check(
+        r#"print((70 + -2) * -6, 70 - -2 * -6, 70 // -2, 70 % -2, 70 == -2, 70 < -2, 70 >= -2)
+"#,
+        r#"-408 58 -35 0 False False True
+"#,
+    );
+    check(
+        r#"print((-45 + 5) * 7, -45 - 5 * 7, -45 // 5, -45 % 5, -45 == 5, -45 < 5, -45 >= 5)
+"#,
+        r#"-280 -80 -9 0 False True False
+"#,
+    );
+    check(
+        r#"print((-43 + -11) * 0, -43 - -11 * 0, -43 // -11, -43 % -11, -43 == -11, -43 < -11, -43 >= -11)
+"#,
+        r#"0 -43 3 -10 False True False
+"#,
+    );
+    check(
+        r#"print((73 + 7) * 0, 73 - 7 * 0, 73 // 7, 73 % 7, 73 == 7, 73 < 7, 73 >= 7)
+"#,
+        r#"0 73 10 3 False False True
+"#,
+    );
+    check(
+        r#"print((14 + 12) * -2, 14 - 12 * -2, 14 // 12, 14 % 12, 14 == 12, 14 < 12, 14 >= 12)
+"#,
+        r#"-52 38 1 2 False False True
+"#,
+    );
+    check(
+        r#"print((72 + -6) * 0, 72 - -6 * 0, 72 // -6, 72 % -6, 72 == -6, 72 < -6, 72 >= -6)
+"#,
+        r#"0 72 -12 0 False False True
+"#,
+    );
+    check(
+        r#"print((-66 + -1) * -8, -66 - -1 * -8, -66 // -1, -66 % -1, -66 == -1, -66 < -1, -66 >= -1)
+"#,
+        r#"536 -74 66 0 False True False
+"#,
+    );
+    check(
+        r#"print((55 + -9) * 6, 55 - -9 * 6, 55 // -9, 55 % -9, 55 == -9, 55 < -9, 55 >= -9)
+"#,
+        r#"276 109 -7 -8 False False True
+"#,
+    );
+    check(
+        r#"print((-75 + 11) * -8, -75 - 11 * -8, -75 // 11, -75 % 11, -75 == 11, -75 < 11, -75 >= 11)
+"#,
+        r#"512 13 -7 2 False True False
+"#,
+    );
+    check(
+        r#"print((33 + 12) * 10, 33 - 12 * 10, 33 // 12, 33 % 12, 33 == 12, 33 < 12, 33 >= 12)
+"#,
+        r#"450 -87 2 9 False False True
+"#,
+    );
+    check(
+        r#"print((68 + -12) * 10, 68 - -12 * 10, 68 // -12, 68 % -12, 68 == -12, 68 < -12, 68 >= -12)
+"#,
+        r#"560 188 -6 -4 False False True
+"#,
+    );
+    check(
+        r#"print((-9 + 5) * 7, -9 - 5 * 7, -9 // 5, -9 % 5, -9 == 5, -9 < 5, -9 >= 5)
+"#,
+        r#"-28 -44 -2 1 False True False
+"#,
+    );
+    check(
+        r#"print((77 + -9) * 12, 77 - -9 * 12, 77 // -9, 77 % -9, 77 == -9, 77 < -9, 77 >= -9)
+"#,
+        r#"816 185 -9 -4 False False True
+"#,
+    );
+    check(
+        r#"print((-37 + 9) * 6, -37 - 9 * 6, -37 // 9, -37 % 9, -37 == 9, -37 < 9, -37 >= 9)
+"#,
+        r#"-168 -91 -5 8 False True False
+"#,
+    );
+    check(
+        r#"print((-14 + 9) * 11, -14 - 9 * 11, -14 // 9, -14 % 9, -14 == 9, -14 < 9, -14 >= 9)
+"#,
+        r#"-55 -113 -2 4 False True False
+"#,
+    );
+    check(
+        r#"print((42 + -10) * -4, 42 - -10 * -4, 42 // -10, 42 % -10, 42 == -10, 42 < -10, 42 >= -10)
+"#,
+        r#"-128 2 -5 -8 False False True
+"#,
+    );
+    check(
+        r#"print((-78 + -8) * -1, -78 - -8 * -1, -78 // -8, -78 % -8, -78 == -8, -78 < -8, -78 >= -8)
+"#,
+        r#"86 -86 9 -6 False True False
+"#,
+    );
+    check(
+        r#"print((76 + 7) * -11, 76 - 7 * -11, 76 // 7, 76 % 7, 76 == 7, 76 < 7, 76 >= 7)
+"#,
+        r#"-913 153 10 6 False False True
+"#,
+    );
+    check(
+        r#"print((39 + 11) * -2, 39 - 11 * -2, 39 // 11, 39 % 11, 39 == 11, 39 < 11, 39 >= 11)
+"#,
+        r#"-100 61 3 6 False False True
+"#,
+    );
+    check(
+        r#"print((-15 + 11) * 2, -15 - 11 * 2, -15 // 11, -15 % 11, -15 == 11, -15 < 11, -15 >= 11)
+"#,
+        r#"-8 -37 -2 7 False True False
+"#,
+    );
+    check(
+        r#"print((7 + -5) * 8, 7 - -5 * 8, 7 // -5, 7 % -5, 7 == -5, 7 < -5, 7 >= -5)
+"#,
+        r#"16 47 -2 -3 False False True
+"#,
+    );
+    check(
+        r#"print((38 + -12) * 7, 38 - -12 * 7, 38 // -12, 38 % -12, 38 == -12, 38 < -12, 38 >= -12)
+"#,
+        r#"182 122 -4 -10 False False True
+"#,
+    );
+    check(
+        r#"print((52 + -1) * 2, 52 - -1 * 2, 52 // -1, 52 % -1, 52 == -1, 52 < -1, 52 >= -1)
+"#,
+        r#"102 54 -52 0 False False True
+"#,
+    );
+    check(
+        r#"print((-70 + 7) * 4, -70 - 7 * 4, -70 // 7, -70 % 7, -70 == 7, -70 < 7, -70 >= 7)
+"#,
+        r#"-252 -98 -10 0 False True False
+"#,
+    );
+    check(
+        r#"print((-18 + 5) * -9, -18 - 5 * -9, -18 // 5, -18 % 5, -18 == 5, -18 < 5, -18 >= 5)
+"#,
+        r#"117 27 -4 2 False True False
+"#,
+    );
+    check(
+        r#"print((-66 + 1) * -10, -66 - 1 * -10, -66 // 1, -66 % 1, -66 == 1, -66 < 1, -66 >= 1)
+"#,
+        r#"650 -56 -66 0 False True False
+"#,
+    );
+    check(
+        r#"print((-62 + -12) * 7, -62 - -12 * 7, -62 // -12, -62 % -12, -62 == -12, -62 < -12, -62 >= -12)
+"#,
+        r#"-518 22 5 -2 False True False
+"#,
+    );
+    check(
+        r#"print((-69 + -3) * -9, -69 - -3 * -9, -69 // -3, -69 % -3, -69 == -3, -69 < -3, -69 >= -3)
+"#,
+        r#"648 -96 23 0 False True False
+"#,
+    );
+    check(
+        r#"print((-61 + 4) * -7, -61 - 4 * -7, -61 // 4, -61 % 4, -61 == 4, -61 < 4, -61 >= 4)
+"#,
+        r#"399 -33 -16 3 False True False
+"#,
+    );
+    check(
+        r#"print((25 + -2) * 8, 25 - -2 * 8, 25 // -2, 25 % -2, 25 == -2, 25 < -2, 25 >= -2)
+"#,
+        r#"184 41 -13 -1 False False True
+"#,
+    );
+    check(
+        r#"print((-28 + -1) * 0, -28 - -1 * 0, -28 // -1, -28 % -1, -28 == -1, -28 < -1, -28 >= -1)
+"#,
+        r#"0 -28 28 0 False True False
+"#,
+    );
 }
 
 #[test]
 fn python_oracle_logic() {
-    check(r#"print(False and True, False or True, not False, not True)
-"#, r#"False True True False
-"#);
-    check(r#"print(0 and '', 0 or '', not 0, not '')
-"#, r#"0  True True
-"#);
-    check(r#"print('' and True, '' or True, not '', not True)
-"#, r#" True True False
-"#);
-    check(r#"print(False and None, False or None, not False, not None)
-"#, r#"False None True True
-"#);
-    check(r#"print(True and '', True or '', not True, not '')
-"#, r#" True False True
-"#);
-    check(r#"print(-2 and 'ok', -2 or 'ok', not -2, not 'ok')
-"#, r#"ok -2 False False
-"#);
-    check(r#"print(1 and True, 1 or True, not 1, not True)
-"#, r#"True 1 False False
-"#);
-    check(r#"print('' and '', '' or '', not '', not '')
-"#, r#"  True True
-"#);
-    check(r#"print(0 and 1, 0 or 1, not 0, not 1)
-"#, r#"0 1 True False
-"#);
-    check(r#"print(True and 0, True or 0, not True, not 0)
-"#, r#"0 True False True
-"#);
-    check(r#"print(True and True, True or True, not True, not True)
-"#, r#"True True False False
-"#);
-    check(r#"print(-2 and 1, -2 or 1, not -2, not 1)
-"#, r#"1 -2 False False
-"#);
-    check(r#"print('ok' and 'ok', 'ok' or 'ok', not 'ok', not 'ok')
-"#, r#"ok ok False False
-"#);
-    check(r#"print('' and None, '' or None, not '', not None)
-"#, r#" None True True
-"#);
-    check(r#"print(True and 1, True or 1, not True, not 1)
-"#, r#"1 True False False
-"#);
-    check(r#"print(None and False, None or False, not None, not False)
-"#, r#"None False True True
-"#);
-    check(r#"print(False and True, False or True, not False, not True)
-"#, r#"False True True False
-"#);
-    check(r#"print('ok' and True, 'ok' or True, not 'ok', not True)
-"#, r#"True ok False False
-"#);
-    check(r#"print('ok' and 'ok', 'ok' or 'ok', not 'ok', not 'ok')
-"#, r#"ok ok False False
-"#);
-    check(r#"print(0 and 'ok', 0 or 'ok', not 0, not 'ok')
-"#, r#"0 ok True False
-"#);
-    check(r#"print(1 and True, 1 or True, not 1, not True)
-"#, r#"True 1 False False
-"#);
-    check(r#"print(0 and 0, 0 or 0, not 0, not 0)
-"#, r#"0 0 True True
-"#);
-    check(r#"print('ok' and 'ok', 'ok' or 'ok', not 'ok', not 'ok')
-"#, r#"ok ok False False
-"#);
-    check(r#"print('' and '', '' or '', not '', not '')
-"#, r#"  True True
-"#);
-    check(r#"print(True and '', True or '', not True, not '')
-"#, r#" True False True
-"#);
-    check(r#"print('' and None, '' or None, not '', not None)
-"#, r#" None True True
-"#);
-    check(r#"print(False and None, False or None, not False, not None)
-"#, r#"False None True True
-"#);
-    check(r#"print(1 and -2, 1 or -2, not 1, not -2)
-"#, r#"-2 1 False False
-"#);
-    check(r#"print(True and '', True or '', not True, not '')
-"#, r#" True False True
-"#);
-    check(r#"print(1 and False, 1 or False, not 1, not False)
-"#, r#"False 1 False True
-"#);
+    check(
+        r#"print(False and True, False or True, not False, not True)
+"#,
+        r#"False True True False
+"#,
+    );
+    check(
+        r#"print(0 and '', 0 or '', not 0, not '')
+"#,
+        r#"0  True True
+"#,
+    );
+    check(
+        r#"print('' and True, '' or True, not '', not True)
+"#,
+        r#" True True False
+"#,
+    );
+    check(
+        r#"print(False and None, False or None, not False, not None)
+"#,
+        r#"False None True True
+"#,
+    );
+    check(
+        r#"print(True and '', True or '', not True, not '')
+"#,
+        r#" True False True
+"#,
+    );
+    check(
+        r#"print(-2 and 'ok', -2 or 'ok', not -2, not 'ok')
+"#,
+        r#"ok -2 False False
+"#,
+    );
+    check(
+        r#"print(1 and True, 1 or True, not 1, not True)
+"#,
+        r#"True 1 False False
+"#,
+    );
+    check(
+        r#"print('' and '', '' or '', not '', not '')
+"#,
+        r#"  True True
+"#,
+    );
+    check(
+        r#"print(0 and 1, 0 or 1, not 0, not 1)
+"#,
+        r#"0 1 True False
+"#,
+    );
+    check(
+        r#"print(True and 0, True or 0, not True, not 0)
+"#,
+        r#"0 True False True
+"#,
+    );
+    check(
+        r#"print(True and True, True or True, not True, not True)
+"#,
+        r#"True True False False
+"#,
+    );
+    check(
+        r#"print(-2 and 1, -2 or 1, not -2, not 1)
+"#,
+        r#"1 -2 False False
+"#,
+    );
+    check(
+        r#"print('ok' and 'ok', 'ok' or 'ok', not 'ok', not 'ok')
+"#,
+        r#"ok ok False False
+"#,
+    );
+    check(
+        r#"print('' and None, '' or None, not '', not None)
+"#,
+        r#" None True True
+"#,
+    );
+    check(
+        r#"print(True and 1, True or 1, not True, not 1)
+"#,
+        r#"1 True False False
+"#,
+    );
+    check(
+        r#"print(None and False, None or False, not None, not False)
+"#,
+        r#"None False True True
+"#,
+    );
+    check(
+        r#"print(False and True, False or True, not False, not True)
+"#,
+        r#"False True True False
+"#,
+    );
+    check(
+        r#"print('ok' and True, 'ok' or True, not 'ok', not True)
+"#,
+        r#"True ok False False
+"#,
+    );
+    check(
+        r#"print('ok' and 'ok', 'ok' or 'ok', not 'ok', not 'ok')
+"#,
+        r#"ok ok False False
+"#,
+    );
+    check(
+        r#"print(0 and 'ok', 0 or 'ok', not 0, not 'ok')
+"#,
+        r#"0 ok True False
+"#,
+    );
+    check(
+        r#"print(1 and True, 1 or True, not 1, not True)
+"#,
+        r#"True 1 False False
+"#,
+    );
+    check(
+        r#"print(0 and 0, 0 or 0, not 0, not 0)
+"#,
+        r#"0 0 True True
+"#,
+    );
+    check(
+        r#"print('ok' and 'ok', 'ok' or 'ok', not 'ok', not 'ok')
+"#,
+        r#"ok ok False False
+"#,
+    );
+    check(
+        r#"print('' and '', '' or '', not '', not '')
+"#,
+        r#"  True True
+"#,
+    );
+    check(
+        r#"print(True and '', True or '', not True, not '')
+"#,
+        r#" True False True
+"#,
+    );
+    check(
+        r#"print('' and None, '' or None, not '', not None)
+"#,
+        r#" None True True
+"#,
+    );
+    check(
+        r#"print(False and None, False or None, not False, not None)
+"#,
+        r#"False None True True
+"#,
+    );
+    check(
+        r#"print(1 and -2, 1 or -2, not 1, not -2)
+"#,
+        r#"-2 1 False False
+"#,
+    );
+    check(
+        r#"print(True and '', True or '', not True, not '')
+"#,
+        r#" True False True
+"#,
+    );
+    check(
+        r#"print(1 and False, 1 or False, not 1, not False)
+"#,
+        r#"False 1 False True
+"#,
+    );
 }
 
 #[test]
 fn python_oracle_ranges() {
-    check(r#"total = 0
+    check(
+        r#"total = 0
 for x in range(6, -1, 2):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-6, 2, -5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(8, 0, 1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-4, 2, -3):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(6, 7, -3):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(3, -2, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"3
-"#);
-    check(r#"total = 0
+"#,
+        r#"3
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(7, -10, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"-9
-"#);
-    check(r#"total = 0
+"#,
+        r#"-9
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(7, 0, 1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-3, -4, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"-3
-"#);
-    check(r#"total = 0
+"#,
+        r#"-3
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(7, 6, 1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-8, -8, 5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(1, -1, 1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-8, 2, -5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-4, -1, 5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-8, 8, 5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"4
-"#);
-    check(r#"total = 0
+"#,
+        r#"4
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-6, -2, 5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(2, 1, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-3, -4, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"-3
-"#);
-    check(r#"total = 0
+"#,
+        r#"-3
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(4, -2, -3):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"1
-"#);
-    check(r#"total = 0
+"#,
+        r#"1
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(5, 5, -3):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-3, -1, 2):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"-3
-"#);
-    check(r#"total = 0
+"#,
+        r#"-3
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-6, 5, 5):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"-1
-"#);
-    check(r#"total = 0
+"#,
+        r#"-1
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(1, 3, -3):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(2, -5, -3):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"-1
-"#);
-    check(r#"total = 0
+"#,
+        r#"-1
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(0, 4, 2):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-3, 4, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(1, -6, 2):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-2, 9, 2):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(6, 7, 1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
-    check(r#"total = 0
+"#,
+        r#"0
+"#,
+    );
+    check(
+        r#"total = 0
 for x in range(-3, 1, -1):
     if x % 2 == 0:
         continue
     total = total + x
 print(total)
-"#, r#"0
-"#);
+"#,
+        r#"0
+"#,
+    );
 }
 
 #[test]
 fn python_oracle_functions() {
-    check(r#"def f(x, y):
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(2, -9), f(f(2, 1), -9))
-"#, r#"-16 -34
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-16 -34
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(3, 5), f(f(3, 1), 5))
-"#, r#"17 27
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"17 27
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(0, 7), f(f(0, 1), 7))
-"#, r#"2 16
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"2 16
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(8, -3), f(f(8, 1), -3))
-"#, r#"-22 -28
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-22 -28
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(4, 2), f(f(4, 1), 2))
-"#, r#"10 14
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"10 14
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(3, -5), f(f(3, 1), -5))
-"#, r#"-13 -23
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-13 -23
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(3, -4), f(f(3, 1), -4))
-"#, r#"-10 -18
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-10 -18
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(2, -3), f(f(2, 1), -3))
-"#, r#"-4 -10
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-4 -10
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-10, 8), f(f(-10, 1), 8))
-"#, r#"-78 -62
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-78 -62
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-3, -7), f(f(-3, 1), -7))
-"#, r#"23 9
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"23 9
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(3, 6), f(f(3, 1), 6))
-"#, r#"20 32
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"20 32
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-6, 5), f(f(-6, 1), 5))
-"#, r#"-28 -18
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-28 -18
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-6, -4), f(f(-6, 1), -4))
-"#, r#"26 18
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"26 18
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-2, 10), f(f(-2, 1), 10))
-"#, r#"-18 2
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-18 2
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(5, 6), f(f(5, 1), 6))
-"#, r#"32 44
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"32 44
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(5, 3), f(f(5, 1), 3))
-"#, r#"17 23
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"17 23
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-6, 7), f(f(-6, 1), 7))
-"#, r#"-40 -26
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"-40 -26
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(0, -2), f(f(0, 1), -2))
-"#, r#"2 -2
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"2 -2
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(-9, -2), f(f(-9, 1), -2))
-"#, r#"20 16
-"#);
-    check(r#"def f(x, y):
+"#,
+        r#"20 16
+"#,
+    );
+    check(
+        r#"def f(x, y):
     return x * y + 2
 print(f(5, -10), f(f(5, 1), -10))
-"#, r#"-48 -68
-"#);
+"#,
+        r#"-48 -68
+"#,
+    );
 }
 
 #[test]
 fn python_oracle_collections() {
-    check(r#"a = [9, 7, -9]
+    check(
+        r#"a = [9, 7, -9]
 b = a
 b[-2] = 7
 d = {'x': a, 'y': 7}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"9 7 -9 7 3 2 True
-"#);
-    check(r#"a = [-1, -5, 7]
+"#,
+        r#"9 7 -9 7 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-1, -5, 7]
 b = a
 b[1] = 1
 d = {'x': a, 'y': -5}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-1 1 7 -5 3 2 True
-"#);
-    check(r#"a = [5, -9, -8]
+"#,
+        r#"-1 1 7 -5 3 2 True
+"#,
+    );
+    check(
+        r#"a = [5, -9, -8]
 b = a
 b[2] = -12
 d = {'x': a, 'y': -9}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"5 -9 -12 -9 3 2 True
-"#);
-    check(r#"a = [-3, 3, 10]
+"#,
+        r#"5 -9 -12 -9 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-3, 3, 10]
 b = a
 b[-2] = 10
 d = {'x': a, 'y': 3}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-3 10 10 3 3 2 True
-"#);
-    check(r#"a = [6, -8, 7]
+"#,
+        r#"-3 10 10 3 3 2 True
+"#,
+    );
+    check(
+        r#"a = [6, -8, 7]
 b = a
 b[-3] = 5
 d = {'x': a, 'y': -8}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"5 -8 7 -8 3 2 True
-"#);
-    check(r#"a = [8, -10, 3]
+"#,
+        r#"5 -8 7 -8 3 2 True
+"#,
+    );
+    check(
+        r#"a = [8, -10, 3]
 b = a
 b[0] = 1
 d = {'x': a, 'y': -10}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"1 -10 3 -10 3 2 True
-"#);
-    check(r#"a = [-4, -5, -7]
+"#,
+        r#"1 -10 3 -10 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-4, -5, -7]
 b = a
 b[0] = -16
 d = {'x': a, 'y': -5}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-16 -5 -7 -5 3 2 True
-"#);
-    check(r#"a = [2, -2, 10]
+"#,
+        r#"-16 -5 -7 -5 3 2 True
+"#,
+    );
+    check(
+        r#"a = [2, -2, 10]
 b = a
 b[-1] = 10
 d = {'x': a, 'y': -2}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"2 -2 10 -2 3 2 True
-"#);
-    check(r#"a = [10, 4, 5]
+"#,
+        r#"2 -2 10 -2 3 2 True
+"#,
+    );
+    check(
+        r#"a = [10, 4, 5]
 b = a
 b[0] = 19
 d = {'x': a, 'y': 4}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"19 4 5 4 3 2 True
-"#);
-    check(r#"a = [-1, 3, 8]
+"#,
+        r#"19 4 5 4 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-1, 3, 8]
 b = a
 b[1] = 10
 d = {'x': a, 'y': 3}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-1 10 8 3 3 2 True
-"#);
-    check(r#"a = [-4, -3, 7]
+"#,
+        r#"-1 10 8 3 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-4, -3, 7]
 b = a
 b[-3] = 0
 d = {'x': a, 'y': -3}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"0 -3 7 -3 3 2 True
-"#);
-    check(r#"a = [2, 6, -8]
+"#,
+        r#"0 -3 7 -3 3 2 True
+"#,
+    );
+    check(
+        r#"a = [2, 6, -8]
 b = a
 b[-3] = 0
 d = {'x': a, 'y': 6}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"0 6 -8 6 3 2 True
-"#);
-    check(r#"a = [6, 1, -2]
+"#,
+        r#"0 6 -8 6 3 2 True
+"#,
+    );
+    check(
+        r#"a = [6, 1, -2]
 b = a
 b[2] = 5
 d = {'x': a, 'y': 1}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"6 1 5 1 3 2 True
-"#);
-    check(r#"a = [3, -7, -2]
+"#,
+        r#"6 1 5 1 3 2 True
+"#,
+    );
+    check(
+        r#"a = [3, -7, -2]
 b = a
 b[1] = -6
 d = {'x': a, 'y': -7}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"3 -6 -2 -7 3 2 True
-"#);
-    check(r#"a = [3, 1, -3]
+"#,
+        r#"3 -6 -2 -7 3 2 True
+"#,
+    );
+    check(
+        r#"a = [3, 1, -3]
 b = a
 b[1] = 1
 d = {'x': a, 'y': 1}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"3 1 -3 1 3 2 True
-"#);
-    check(r#"a = [-4, -4, 6]
+"#,
+        r#"3 1 -3 1 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-4, -4, 6]
 b = a
 b[2] = -2
 d = {'x': a, 'y': -4}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-4 -4 -2 -4 3 2 True
-"#);
-    check(r#"a = [5, 3, -4]
+"#,
+        r#"-4 -4 -2 -4 3 2 True
+"#,
+    );
+    check(
+        r#"a = [5, 3, -4]
 b = a
 b[-2] = 4
 d = {'x': a, 'y': 3}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"5 4 -4 3 3 2 True
-"#);
-    check(r#"a = [8, -2, -7]
+"#,
+        r#"5 4 -4 3 3 2 True
+"#,
+    );
+    check(
+        r#"a = [8, -2, -7]
 b = a
 b[0] = -1
 d = {'x': a, 'y': -2}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-1 -2 -7 -2 3 2 True
-"#);
-    check(r#"a = [4, 5, 4]
+"#,
+        r#"-1 -2 -7 -2 3 2 True
+"#,
+    );
+    check(
+        r#"a = [4, 5, 4]
 b = a
 b[0] = 13
 d = {'x': a, 'y': 5}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"13 5 4 5 3 2 True
-"#);
-    check(r#"a = [-9, -10, 4]
+"#,
+        r#"13 5 4 5 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-9, -10, 4]
 b = a
 b[0] = -15
 d = {'x': a, 'y': -10}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-15 -10 4 -10 3 2 True
-"#);
-    check(r#"a = [4, -5, -1]
+"#,
+        r#"-15 -10 4 -10 3 2 True
+"#,
+    );
+    check(
+        r#"a = [4, -5, -1]
 b = a
 b[-3] = -2
 d = {'x': a, 'y': -5}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-2 -5 -1 -5 3 2 True
-"#);
-    check(r#"a = [-10, -4, 1]
+"#,
+        r#"-2 -5 -1 -5 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-10, -4, 1]
 b = a
 b[0] = -13
 d = {'x': a, 'y': -4}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-13 -4 1 -4 3 2 True
-"#);
-    check(r#"a = [10, -5, 6]
+"#,
+        r#"-13 -4 1 -4 3 2 True
+"#,
+    );
+    check(
+        r#"a = [10, -5, 6]
 b = a
 b[-3] = 11
 d = {'x': a, 'y': -5}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"11 -5 6 -5 3 2 True
-"#);
-    check(r#"a = [-1, 0, -5]
+"#,
+        r#"11 -5 6 -5 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-1, 0, -5]
 b = a
 b[2] = -6
 d = {'x': a, 'y': 0}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-1 0 -6 0 3 2 True
-"#);
-    check(r#"a = [-7, 3, -1]
+"#,
+        r#"-1 0 -6 0 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-7, 3, -1]
 b = a
 b[2] = -5
 d = {'x': a, 'y': 3}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-7 3 -5 3 3 2 True
-"#);
-    check(r#"a = [-3, 3, 3]
+"#,
+        r#"-7 3 -5 3 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-3, 3, 3]
 b = a
 b[-1] = 3
 d = {'x': a, 'y': 3}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-3 3 3 3 3 2 True
-"#);
-    check(r#"a = [3, 7, -7]
+"#,
+        r#"-3 3 3 3 3 2 True
+"#,
+    );
+    check(
+        r#"a = [3, 7, -7]
 b = a
 b[2] = 3
 d = {'x': a, 'y': 7}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"3 7 3 7 3 2 True
-"#);
-    check(r#"a = [-7, -8, -7]
+"#,
+        r#"3 7 3 7 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-7, -8, -7]
 b = a
 b[-3] = -22
 d = {'x': a, 'y': -8}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-22 -8 -7 -8 3 2 True
-"#);
-    check(r#"a = [-4, -1, 8]
+"#,
+        r#"-22 -8 -7 -8 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-4, -1, 8]
 b = a
 b[1] = 3
 d = {'x': a, 'y': -1}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-4 3 8 -1 3 2 True
-"#);
-    check(r#"a = [-5, -10, 0]
+"#,
+        r#"-4 3 8 -1 3 2 True
+"#,
+    );
+    check(
+        r#"a = [-5, -10, 0]
 b = a
 b[-2] = -15
 d = {'x': a, 'y': -10}
 print(a[0], a[1], a[-1], d['y'], len(a), len(d), a == b)
-"#, r#"-5 -15 0 -10 3 2 True
-"#);
+"#,
+        r#"-5 -15 0 -10 3 2 True
+"#,
+    );
 }

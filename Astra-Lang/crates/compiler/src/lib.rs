@@ -1,4 +1,6 @@
-use astra_bytecode::{Class, Module, NativeModule, Function, Instruction, Location, Op, Program, Value};
+use astra_bytecode::{
+    Class, Function, Instruction, Location, Module, NativeModule, Op, Program, Value,
+};
 use astra_syntax::{Binary, Diagnostic, Expr, ExprKind, Literal, Span, Stmt, StmtKind, Unary};
 use std::collections::{BTreeMap, HashMap};
 
@@ -6,17 +8,42 @@ pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
     compile_with_modules(statements, &BTreeMap::new())
 }
 
-pub fn compile_with_modules(statements: &[Stmt], sources: &BTreeMap<String, Vec<Stmt>>) -> Result<Program, Diagnostic> {
-    let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new(), try_depth: 0, namespace: None, module_ids: HashMap::new() };
+pub fn compile_with_modules(
+    statements: &[Stmt],
+    sources: &BTreeMap<String, Vec<Stmt>>,
+) -> Result<Program, Diagnostic> {
+    let mut compiler = Compiler {
+        program: Program::default(),
+        slots: HashMap::new(),
+        locals: None,
+        loops: Vec::new(),
+        try_depth: 0,
+        namespace: None,
+        module_ids: HashMap::new(),
+    };
     for name in sources.keys() {
         if NativeModule::from_name(name).is_some() {
-            return Err(Diagnostic::new(Span { line: 1, column: 1 }, format!("reserved standard module name '{name}'")));
+            return Err(Diagnostic::new(
+                Span { line: 1, column: 1 },
+                format!("reserved standard module name '{name}'"),
+            ));
         }
-        compiler.module_ids.insert(name.clone(), compiler.program.modules.len());
-        compiler.program.modules.push(Module { name: name.clone(), init: 0, exports: Vec::new() });
+        compiler
+            .module_ids
+            .insert(name.clone(), compiler.program.modules.len());
+        compiler.program.modules.push(Module {
+            name: name.clone(),
+            init: 0,
+            exports: Vec::new(),
+        });
     }
-    for stmt in statements { compiler.statement(stmt, true)?; }
-    let end = statements.last().map(|s| s.span).unwrap_or(Span { line: 1, column: 1 });
+    for stmt in statements {
+        compiler.statement(stmt, true)?;
+    }
+    let end = statements
+        .last()
+        .map(|s| s.span)
+        .unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
     for (name, body) in sources {
         compiler.compile_module(name, body)?;
@@ -42,17 +69,30 @@ impl LocalScope {
                 StmtKind::Assign(name, _) => self.add(name),
                 StmtKind::Import { alias, .. } => self.add(alias),
                 StmtKind::Class { name, .. } | StmtKind::Def { name, .. } => self.add(name),
-                StmtKind::If { then_body, else_body, .. } => {
+                StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
                     self.collect(then_body);
                     self.collect(else_body);
                 }
-                StmtKind::Try { body, alias, handler } => {
+                StmtKind::Try {
+                    body,
+                    alias,
+                    handler,
+                } => {
                     self.collect(body);
-                    if let Some(name) = alias { self.add(name); }
+                    if let Some(name) = alias {
+                        self.add(name);
+                    }
                     self.collect(handler);
                 }
                 StmtKind::While { body, .. } => self.collect(body),
-                StmtKind::For { name, body, .. } => { self.add(name); self.collect(body); }
+                StmtKind::For { name, body, .. } => {
+                    self.add(name);
+                    self.collect(body);
+                }
                 _ => {}
             }
         }
@@ -77,7 +117,13 @@ struct Compiler {
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
         let index = self.program.code.len();
-        self.program.code.push(Instruction { op, location: Location { line: span.line, column: span.column } });
+        self.program.code.push(Instruction {
+            op,
+            location: Location {
+                line: span.line,
+                column: span.column,
+            },
+        });
         index
     }
     fn patch(&mut self, index: usize) {
@@ -96,14 +142,18 @@ impl Compiler {
             Some(namespace) => format!("{namespace}::{name}"),
             None => name.to_owned(),
         };
-        if let Some(&slot) = self.slots.get(&qualified) { return slot; }
+        if let Some(&slot) = self.slots.get(&qualified) {
+            return slot;
+        }
         let slot = self.program.globals.len();
         self.program.globals.push(qualified.clone());
         self.slots.insert(qualified, slot);
         slot
     }
     fn local_slot(&self, name: &str) -> Option<usize> {
-        self.locals.as_ref().and_then(|scope| scope.slots.get(name).copied())
+        self.locals
+            .as_ref()
+            .and_then(|scope| scope.slots.get(name).copied())
     }
     fn constant(&mut self, value: Value) -> usize {
         let index = self.program.constants.len();
@@ -119,17 +169,28 @@ impl Compiler {
         self.namespace = Some(name.to_owned());
         let mut bindings = LocalScope::default();
         bindings.collect(body);
-        let exports = bindings.names.into_iter().map(|name| {
-            let slot = self.global_slot(&name);
-            (name, slot)
-        }).collect();
-        for stmt in body { self.statement(stmt, true)?; }
+        let exports = bindings
+            .names
+            .into_iter()
+            .map(|name| {
+                let slot = self.global_slot(&name);
+                (name, slot)
+            })
+            .collect();
+        for stmt in body {
+            self.statement(stmt, true)?;
+        }
         let span = Span { line: 1, column: 1 };
         self.emit_constant(Value::None, span);
         self.emit(Op::Return, span);
         let code = std::mem::replace(&mut self.program.code, root);
         let init = self.program.functions.len();
-        self.program.functions.push(Function { name: format!("<module {name}>"), arity: 0, locals: vec![], code });
+        self.program.functions.push(Function {
+            name: format!("<module {name}>"),
+            arity: 0,
+            locals: vec![],
+            code,
+        });
         let id = self.module_ids[name];
         self.program.modules[id].exports = exports;
         self.program.modules[id].init = init;
@@ -146,10 +207,14 @@ impl Compiler {
     }
     fn patch_breaks(&mut self) {
         let scope = self.loops.pop().expect("loop scope active");
-        for jump in scope.breaks { self.patch(jump); }
+        for jump in scope.breaks {
+            self.patch(jump);
+        }
     }
     fn leave_handlers(&mut self, depth: usize, span: Span) {
-        for _ in depth..self.try_depth { self.emit(Op::EndTry, span); }
+        for _ in depth..self.try_depth {
+            self.emit(Op::EndTry, span);
+        }
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
@@ -158,14 +223,22 @@ impl Compiler {
                 self.expression(value);
                 self.store_name(name, span);
             }
-            StmtKind::SetIndex { collection, index, value } => {
+            StmtKind::SetIndex {
+                collection,
+                index,
+                value,
+            } => {
                 // As in Python, evaluate assignment RHS before the target.
                 self.expression(value);
                 self.expression(collection);
                 self.expression(index);
                 self.emit(Op::StoreIndex, span);
             }
-            StmtKind::SetAttr { object, name, value } => {
+            StmtKind::SetAttr {
+                object,
+                name,
+                value,
+            } => {
                 self.expression(value);
                 self.expression(object);
                 let attr = self.constant(Value::Str(name.clone()));
@@ -175,63 +248,115 @@ impl Compiler {
                 if let Some(module) = NativeModule::from_name(module) {
                     self.emit_constant(Value::NativeModule(module), span);
                 } else {
-                    let id = *self.module_ids.get(module).ok_or_else(|| Diagnostic::new(span, format!("module '{module}' not found")))?;
+                    let id = *self.module_ids.get(module).ok_or_else(|| {
+                        Diagnostic::new(span, format!("module '{module}' not found"))
+                    })?;
                     self.emit(Op::ImportModule(id), span);
                 }
                 self.store_name(alias, span);
             }
             StmtKind::Class { name, body } => {
-                if !module_level { return Err(Diagnostic::new(span, "classes must be at module level")); }
+                if !module_level {
+                    return Err(Diagnostic::new(span, "classes must be at module level"));
+                }
                 let mut methods: Vec<(String, usize)> = Vec::new();
                 for stmt in body {
                     match &stmt.kind {
-                        StmtKind::Def { name: method, params, body } => {
-                            if params.is_empty() { return Err(Diagnostic::new(stmt.span, "method requires a receiver parameter")); }
-                            if methods.iter().any(|(n, _)| n == method) { return Err(Diagnostic::new(stmt.span, "duplicate method")); }
-                            let id = self.function_body(&format!("{name}.{method}"), params, body, stmt.span)?;
+                        StmtKind::Def {
+                            name: method,
+                            params,
+                            body,
+                        } => {
+                            if params.is_empty() {
+                                return Err(Diagnostic::new(
+                                    stmt.span,
+                                    "method requires a receiver parameter",
+                                ));
+                            }
+                            if methods.iter().any(|(n, _)| n == method) {
+                                return Err(Diagnostic::new(stmt.span, "duplicate method"));
+                            }
+                            let id = self.function_body(
+                                &format!("{name}.{method}"),
+                                params,
+                                body,
+                                stmt.span,
+                            )?;
                             methods.push((method.clone(), id));
                         }
                         StmtKind::Pass => {}
-                        _ => return Err(Diagnostic::new(stmt.span, "class supports methods and pass only")),
+                        _ => {
+                            return Err(Diagnostic::new(
+                                stmt.span,
+                                "class supports methods and pass only",
+                            ))
+                        }
                     }
                 }
                 let id = self.program.classes.len();
-                self.program.classes.push(Class { name: name.clone(), methods });
+                self.program.classes.push(Class {
+                    name: name.clone(),
+                    methods,
+                });
                 self.emit_constant(Value::Class(id), span);
                 self.store_name(name, span);
             }
             StmtKind::Print(args) => {
-                for arg in args { self.expression(arg); }
+                for arg in args {
+                    self.expression(arg);
+                }
                 self.emit(Op::Print(args.len()), span);
             }
-            StmtKind::Expr(expr) => { self.expression(expr); self.emit(Op::Pop, span); }
+            StmtKind::Expr(expr) => {
+                self.expression(expr);
+                self.emit(Op::Pop, span);
+            }
             StmtKind::Pass => {}
             StmtKind::Raise(value) => {
                 self.expression(value);
                 self.emit(Op::Raise, span);
             }
-            StmtKind::Try { body, alias, handler } => {
+            StmtKind::Try {
+                body,
+                alias,
+                handler,
+            } => {
                 let catch = self.emit(Op::Try(0), span);
                 self.try_depth += 1;
-                for child in body { self.statement(child, false)?; }
+                for child in body {
+                    self.statement(child, false)?;
+                }
                 self.try_depth -= 1;
                 self.emit(Op::EndTry, span);
                 let finish = self.emit(Op::Jump(0), span);
                 self.patch(catch);
-                if let Some(name) = alias { self.store_name(name, span); }
-                else { self.emit(Op::Pop, span); }
-                for child in handler { self.statement(child, false)?; }
+                if let Some(name) = alias {
+                    self.store_name(name, span);
+                } else {
+                    self.emit(Op::Pop, span);
+                }
+                for child in handler {
+                    self.statement(child, false)?;
+                }
                 self.patch(finish);
             }
-            StmtKind::If { condition, then_body, else_body } => {
+            StmtKind::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
                 self.expression(condition);
                 let otherwise = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
-                for child in then_body { self.statement(child, false)?; }
+                for child in then_body {
+                    self.statement(child, false)?;
+                }
                 let finish = self.emit(Op::Jump(0), span);
                 self.patch(otherwise);
                 self.emit(Op::Pop, span);
-                for child in else_body { self.statement(child, false)?; }
+                for child in else_body {
+                    self.statement(child, false)?;
+                }
                 self.patch(finish);
             }
             StmtKind::While { condition, body } => {
@@ -239,15 +364,26 @@ impl Compiler {
                 self.expression(condition);
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span);
-                self.loops.push(LoopScope { try_depth: self.try_depth, continue_target: begin, breaks: Vec::new(), owns_iterator: false });
-                for child in body { self.statement(child, false)?; }
+                self.loops.push(LoopScope {
+                    try_depth: self.try_depth,
+                    continue_target: begin,
+                    breaks: Vec::new(),
+                    owns_iterator: false,
+                });
+                for child in body {
+                    self.statement(child, false)?;
+                }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
                 self.emit(Op::Pop, span);
                 // Break jumps past the false-condition cleanup.
                 self.patch_breaks();
             }
-            StmtKind::For { name, iterable, body } => {
+            StmtKind::For {
+                name,
+                iterable,
+                body,
+            } => {
                 self.expression(iterable);
                 self.emit(Op::GetIter, span);
                 let begin = self.program.code.len();
@@ -255,8 +391,15 @@ impl Compiler {
                 let exit = self.emit(Op::JumpIfFalse(0), span);
                 self.emit(Op::Pop, span); // has_item
                 self.store_name(name, span); // value
-                self.loops.push(LoopScope { try_depth: self.try_depth, continue_target: begin, breaks: Vec::new(), owns_iterator: true });
-                for child in body { self.statement(child, false)?; }
+                self.loops.push(LoopScope {
+                    try_depth: self.try_depth,
+                    continue_target: begin,
+                    breaks: Vec::new(),
+                    owns_iterator: true,
+                });
+                for child in body {
+                    self.statement(child, false)?;
+                }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
                 self.emit(Op::Pop, span); // false flag
@@ -265,20 +408,33 @@ impl Compiler {
                 self.emit(Op::Pop, span); // iterator
             }
             StmtKind::Break => {
-                let scope = self.loops.last().ok_or_else(|| Diagnostic::new(span, "break outside loop"))?;
+                let scope = self
+                    .loops
+                    .last()
+                    .ok_or_else(|| Diagnostic::new(span, "break outside loop"))?;
                 self.leave_handlers(scope.try_depth, span);
                 let jump = self.emit(Op::Jump(0), span);
-                self.loops.last_mut().expect("loop scope active").breaks.push(jump);
+                self.loops
+                    .last_mut()
+                    .expect("loop scope active")
+                    .breaks
+                    .push(jump);
             }
             StmtKind::Continue => {
-                let scope = self.loops.last().ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?;
+                let scope = self
+                    .loops
+                    .last()
+                    .ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?;
                 let begin = scope.continue_target;
                 self.leave_handlers(scope.try_depth, span);
                 self.emit(Op::Jump(begin), span);
             }
             StmtKind::Def { name, params, body } => {
                 if !module_level || self.locals.is_some() {
-                    return Err(Diagnostic::new(span, "function definitions must be at module level"));
+                    return Err(Diagnostic::new(
+                        span,
+                        "function definitions must be at module level",
+                    ));
                 }
                 self.function(name, params, body, span)?;
             }
@@ -286,42 +442,77 @@ impl Compiler {
                 if self.locals.is_none() {
                     return Err(Diagnostic::new(span, "return outside function"));
                 }
-                if let Some(expr) = value { self.expression(expr); }
-                else { self.emit_constant(Value::None, span); }
+                if let Some(expr) = value {
+                    self.expression(expr);
+                } else {
+                    self.emit_constant(Value::None, span);
+                }
                 self.leave_handlers(0, span);
-                let iterators = self.loops.iter().filter(|scope| scope.owns_iterator).count();
-                if iterators > 0 { self.emit(Op::DropBelowTop(iterators), span); }
+                let iterators = self
+                    .loops
+                    .iter()
+                    .filter(|scope| scope.owns_iterator)
+                    .count();
+                if iterators > 0 {
+                    self.emit(Op::DropBelowTop(iterators), span);
+                }
                 self.emit(Op::Return, span);
             }
         }
         Ok(())
     }
-    fn function(&mut self, name: &str, params: &[String], body: &[Stmt], span: Span) -> Result<(), Diagnostic> {
+    fn function(
+        &mut self,
+        name: &str,
+        params: &[String],
+        body: &[Stmt],
+        span: Span,
+    ) -> Result<(), Diagnostic> {
         let global = self.global_slot(name);
         let id = self.function_body(name, params, body, span)?;
         self.emit_constant(Value::Function(id), span);
         self.emit(Op::StoreGlobal(global), span);
         Ok(())
     }
-    fn function_body(&mut self, name: &str, params: &[String], body: &[Stmt], span: Span) -> Result<usize, Diagnostic> {
+    fn function_body(
+        &mut self,
+        name: &str,
+        params: &[String],
+        body: &[Stmt],
+        span: Span,
+    ) -> Result<usize, Diagnostic> {
         let mut locals = LocalScope::default();
         for param in params {
             if locals.slots.contains_key(param) {
-                return Err(Diagnostic::new(span, format!("duplicate parameter '{param}'")));
+                return Err(Diagnostic::new(
+                    span,
+                    format!("duplicate parameter '{param}'"),
+                ));
             }
             locals.add(param);
         }
         locals.collect(body);
         let module_code = std::mem::take(&mut self.program.code);
         self.locals = Some(locals);
-        for stmt in body { self.statement(stmt, false)?; }
+        for stmt in body {
+            self.statement(stmt, false)?;
+        }
         // Falling off the end of any function returns None.
         self.emit_constant(Value::None, span);
         self.emit(Op::Return, span);
         let code = std::mem::replace(&mut self.program.code, module_code);
-        let local_names = self.locals.take().expect("function has a local scope").names;
+        let local_names = self
+            .locals
+            .take()
+            .expect("function has a local scope")
+            .names;
         let id = self.program.functions.len();
-        self.program.functions.push(Function { name: name.to_owned(), arity: params.len(), locals: local_names, code });
+        self.program.functions.push(Function {
+            name: name.to_owned(),
+            arity: params.len(),
+            locals: local_names,
+            code,
+        });
         Ok(id)
     }
     fn expression(&mut self, expr: &Expr) {
@@ -329,8 +520,10 @@ impl Compiler {
         match &expr.kind {
             ExprKind::Literal(lit) => {
                 let value = match lit {
-                    Literal::None => Value::None, Literal::Bool(v) => Value::Bool(*v),
-                    Literal::Int(v) => Value::Int(*v), Literal::Float(v) => Value::Float(*v),
+                    Literal::None => Value::None,
+                    Literal::Bool(v) => Value::Bool(*v),
+                    Literal::Int(v) => Value::Int(*v),
+                    Literal::Float(v) => Value::Float(*v),
                     Literal::Str(v) => Value::Str(v.clone()),
                 };
                 self.emit_constant(value, span);
@@ -344,7 +537,9 @@ impl Compiler {
                 }
             }
             ExprKind::List(items) => {
-                for item in items { self.expression(item); }
+                for item in items {
+                    self.expression(item);
+                }
                 self.emit(Op::BuildList(items.len()), span);
             }
             ExprKind::Dict(entries) => {
@@ -366,29 +561,56 @@ impl Compiler {
             }
             ExprKind::Call(callee, args) => {
                 self.expression(callee);
-                for arg in args { self.expression(arg); }
+                for arg in args {
+                    self.expression(arg);
+                }
                 self.emit(Op::Call(args.len()), span);
             }
             ExprKind::Unary(operator, value) => {
                 self.expression(value);
-                self.emit(match operator { Unary::Neg => Op::Neg, Unary::Pos => Op::Pos, Unary::Not => Op::Not }, span);
+                self.emit(
+                    match operator {
+                        Unary::Neg => Op::Neg,
+                        Unary::Pos => Op::Pos,
+                        Unary::Not => Op::Not,
+                    },
+                    span,
+                );
             }
             ExprKind::Binary(operator, left, right) => {
                 self.expression(left);
                 if matches!(operator, Binary::And | Binary::Or) {
-                    let jump = self.emit(if *operator == Binary::And { Op::JumpIfFalse(0) } else { Op::JumpIfTrue(0) }, span);
+                    let jump = self.emit(
+                        if *operator == Binary::And {
+                            Op::JumpIfFalse(0)
+                        } else {
+                            Op::JumpIfTrue(0)
+                        },
+                        span,
+                    );
                     self.emit(Op::Pop, span);
                     self.expression(right);
                     self.patch(jump);
                 } else {
                     self.expression(right);
-                    self.emit(match operator {
-                        Binary::Add => Op::Add, Binary::Sub => Op::Sub, Binary::Mul => Op::Mul,
-                        Binary::Div => Op::Div, Binary::FloorDiv => Op::FloorDiv, Binary::Mod => Op::Mod,
-                        Binary::Eq => Op::Eq, Binary::Ne => Op::Ne, Binary::Lt => Op::Lt,
-                        Binary::Le => Op::Le, Binary::Gt => Op::Gt, Binary::Ge => Op::Ge,
-                        Binary::And | Binary::Or => unreachable!(),
-                    }, span);
+                    self.emit(
+                        match operator {
+                            Binary::Add => Op::Add,
+                            Binary::Sub => Op::Sub,
+                            Binary::Mul => Op::Mul,
+                            Binary::Div => Op::Div,
+                            Binary::FloorDiv => Op::FloorDiv,
+                            Binary::Mod => Op::Mod,
+                            Binary::Eq => Op::Eq,
+                            Binary::Ne => Op::Ne,
+                            Binary::Lt => Op::Lt,
+                            Binary::Le => Op::Le,
+                            Binary::Gt => Op::Gt,
+                            Binary::Ge => Op::Ge,
+                            Binary::And | Binary::Or => unreachable!(),
+                        },
+                        span,
+                    );
                 }
             }
         }

@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import random
+import subprocess
 import statistics
 
 root = Path(__file__).resolve().parents[1]
@@ -67,5 +68,7 @@ for name, imports, cases in groups:
     for source, expected in cases:
         out += f"    check({raw(imports + source)}, {raw(expected)});\n"
     out += "}\n"
-(root / "crates/cli/tests/stdlib_differential.rs").write_text(out, encoding="utf-8")
+path = root / "crates/cli/tests/stdlib_differential.rs"
+path.write_text(out, encoding="utf-8")
+subprocess.run(["rustfmt", "--edition", "2021", str(path)], check=True)
 print("Generated", sum(len(g[2]) for g in groups), "CPython stdlib oracle cases.")

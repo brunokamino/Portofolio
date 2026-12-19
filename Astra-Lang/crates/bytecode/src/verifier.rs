@@ -9,7 +9,11 @@ pub struct VerificationError {
 }
 impl fmt::Display for VerificationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: invalid bytecode: {}", self.location.line, self.location.column, self.message)
+        write!(
+            f,
+            "{}:{}: invalid bytecode: {}",
+            self.location.line, self.location.column, self.message
+        )
     }
 }
 impl std::error::Error for VerificationError {}
@@ -23,43 +27,78 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     let default_location = Location { line: 1, column: 1 };
     for value in &program.constants {
         let invalid = match value {
-            Value::Function(id) if *id >= program.functions.len() => Some("invalid function constant"),
+            Value::Function(id) if *id >= program.functions.len() => {
+                Some("invalid function constant")
+            }
             Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
             Value::Class(id) if *id >= program.classes.len() => Some("invalid class constant"),
-            Value::Module(_) | Value::Instance(_) | Value::BoundMethod { .. } | Value::Iterator(_) | Value::List(_) | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
+            Value::Module(_)
+            | Value::Instance(_)
+            | Value::BoundMethod { .. }
+            | Value::Iterator(_)
+            | Value::List(_)
+            | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
         };
         if let Some(message) = invalid {
-            return Err(VerificationError { location: default_location, message: message.into() });
+            return Err(VerificationError {
+                location: default_location,
+                message: message.into(),
+            });
         }
     }
     for class in &program.classes {
         for (_, id) in &class.methods {
-            if !program.functions.get(*id).map_or(false, |f| f.arity > 0) {
-                return Err(VerificationError { location: default_location, message: "invalid method function".into() });
+            if !program.functions.get(*id).is_some_and(|f| f.arity > 0) {
+                return Err(VerificationError {
+                    location: default_location,
+                    message: "invalid method function".into(),
+                });
             }
         }
     }
     for module in &program.modules {
-        if !program.functions.get(module.init).map_or(false, |f| f.arity == 0)
-            || module.exports.iter().any(|(_, slot)| *slot >= program.globals.len()) {
-            return Err(VerificationError { location: default_location, message: "invalid module metadata".into() });
+        if !program
+            .functions
+            .get(module.init)
+            .is_some_and(|f| f.arity == 0)
+            || module
+                .exports
+                .iter()
+                .any(|(_, slot)| *slot >= program.globals.len())
+        {
+            return Err(VerificationError {
+                location: default_location,
+                message: "invalid module metadata".into(),
+            });
         }
     }
     let mut max_stack = verify_chunk(program, &program.code, None)?;
     for function in &program.functions {
         if function.arity > function.locals.len() {
             return Err(VerificationError {
-                location: function.code.first().map(|i| i.location).unwrap_or(default_location),
+                location: function
+                    .code
+                    .first()
+                    .map(|i| i.location)
+                    .unwrap_or(default_location),
                 message: "function arity exceeds local slot count".into(),
             });
         }
-        max_stack = max_stack.max(verify_chunk(program, &function.code, Some(function.locals.len()))?);
+        max_stack = max_stack.max(verify_chunk(
+            program,
+            &function.code,
+            Some(function.locals.len()),
+        )?);
     }
     Ok(Verified { max_stack })
 }
 
-fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usize>) -> Result<usize, VerificationError> {
+fn verify_chunk(
+    program: &Program,
+    code: &[Instruction],
+    local_count: Option<usize>,
+) -> Result<usize, VerificationError> {
     if code.is_empty() {
         return Err(VerificationError {
             location: Location { line: 1, column: 1 },
@@ -71,11 +110,25 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
         let op = instruction.op;
         let message = match op {
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
-            Op::GetAttr(i) | Op::StoreAttr(i) if !matches!(program.constants.get(i), Some(Value::Str(_))) => Some("invalid attribute name operand"),
+            Op::GetAttr(i) | Op::StoreAttr(i)
+                if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
+            {
+                Some("invalid attribute name operand")
+            }
             Op::ImportModule(i) if i >= program.modules.len() => Some("invalid module index"),
-            Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => Some("invalid global index"),
-            Op::Try(i) | Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i) if i >= code.len() => Some("invalid jump target"),
-            Op::LoadLocal(i) | Op::StoreLocal(i) if local_count.map_or(true, |count| i >= count) => Some("invalid local index"),
+            Op::LoadGlobal(i) | Op::StoreGlobal(i) if i >= program.globals.len() => {
+                Some("invalid global index")
+            }
+            Op::Try(i) | Op::Jump(i) | Op::JumpIfFalse(i) | Op::JumpIfTrue(i)
+                if i >= code.len() =>
+            {
+                Some("invalid jump target")
+            }
+            Op::LoadLocal(i) | Op::StoreLocal(i)
+                if local_count.map_or(true, |count| i >= count) =>
+            {
+                Some("invalid local index")
+            }
             Op::Return if local_count.is_none() => Some("return outside function chunk"),
             Op::Halt if local_count.is_some() => Some("Halt inside function chunk"),
             Op::Call(n) | Op::DropBelowTop(n) if n == usize::MAX => Some("operand count overflow"),
@@ -83,7 +136,10 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             _ => None,
         };
         if let Some(message) = message {
-            return Err(VerificationError { location: instruction.location, message: message.to_owned() });
+            return Err(VerificationError {
+                location: instruction.location,
+                message: message.to_owned(),
+            });
         }
     }
 
@@ -97,15 +153,30 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
     while let Some(ip) = work.pop_front() {
         let instruction = code[ip];
         let (height, active) = states[ip].expect("queued instructions have a stack height");
-        let fail = |message: &str| VerificationError { location: instruction.location, message: message.to_owned() };
+        let fail = |message: &str| VerificationError {
+            location: instruction.location,
+            message: message.to_owned(),
+        };
         // (number required, number removed, number added)
         let (required, pop, push) = match instruction.op {
-            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) | Op::ImportModule(_) => (0, 0, 1),
+            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) | Op::ImportModule(_) => {
+                (0, 0, 1)
+            }
             Op::GetAttr(_) => (1, 1, 1),
             Op::StoreAttr(_) => (2, 2, 0),
             Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorDiv | Op::Mod
-                | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => (2, 2, 1),
+            Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::FloorDiv
+            | Op::Mod
+            | Op::Eq
+            | Op::Ne
+            | Op::Lt
+            | Op::Le
+            | Op::Gt
+            | Op::Ge => (2, 2, 1),
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
@@ -113,22 +184,35 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
             Op::GetIter => (1, 1, 1),
             Op::IterNext => (1, 0, 2),
             Op::BuildList(n) => (n, n, 1),
-            Op::BuildDict(n) => (2*n, 2*n, 1),
+            Op::BuildDict(n) => (2 * n, 2 * n, 1),
             Op::GetIndex => (2, 2, 1),
             Op::StoreIndex => (3, 3, 0),
             Op::Raise | Op::Return => (1, 1, 0),
             Op::Try(_) | Op::EndTry | Op::Jump(_) | Op::Halt => (0, 0, 0),
         };
-        if height < required { return Err(fail("stack underflow")); }
-        let (floor, parent) = active.map(|id| states[id].expect("verified Try")).unwrap_or((0, None));
-        if height - pop < floor { return Err(fail("operand crosses protected stack boundary")); }
+        if height < required {
+            return Err(fail("stack underflow"));
+        }
+        let (floor, parent) = active
+            .map(|id| states[id].expect("verified Try"))
+            .unwrap_or((0, None));
+        if height - pop < floor {
+            return Err(fail("operand crosses protected stack boundary"));
+        }
         if active.is_some() && matches!(instruction.op, Op::Halt | Op::Return) {
             return Err(fail("unclosed exception handler"));
         }
-        let next_height = (height - pop).checked_add(push).ok_or_else(|| fail("stack height overflow"))?;
+        let next_height = (height - pop)
+            .checked_add(push)
+            .ok_or_else(|| fail("stack height overflow"))?;
         max_stack = max_stack.max(height).max(next_height);
-        let mut visit = |target: usize, depth: usize, handler: Option<usize>| -> Result<(), VerificationError> {
-            if target >= code.len() { return Err(fail("control flow falls past end of program")); }
+        let mut visit = |target: usize,
+                         depth: usize,
+                         handler: Option<usize>|
+         -> Result<(), VerificationError> {
+            if target >= code.len() {
+                return Err(fail("control flow falls past end of program"));
+            }
             match states[target] {
                 Some((existing, _)) if existing != depth => {
                     return Err(fail("inconsistent stack height at control-flow join"));
@@ -137,25 +221,36 @@ fn verify_chunk(program: &Program, code: &[Instruction], local_count: Option<usi
                     return Err(fail("inconsistent exception handlers at control-flow join"));
                 }
                 Some(_) => {}
-                None => { states[target] = Some((depth, handler)); work.push_back(target); }
+                None => {
+                    states[target] = Some((depth, handler));
+                    work.push_back(target);
+                }
             }
             Ok(())
         };
         match instruction.op {
             Op::Halt => {
-                if height != 0 { return Err(fail("Halt requires an empty operand stack")); }
+                if height != 0 {
+                    return Err(fail("Halt requires an empty operand stack"));
+                }
             }
             Op::Return => {
-                if height != 1 { return Err(fail("Return requires exactly one operand")); }
+                if height != 1 {
+                    return Err(fail("Return requires exactly one operand"));
+                }
             }
             Op::Raise => {}
             Op::Try(target) => {
-                let caught = height.checked_add(1).ok_or_else(|| fail("handler stack overflow"))?;
+                let caught = height
+                    .checked_add(1)
+                    .ok_or_else(|| fail("handler stack overflow"))?;
                 visit(target, caught, active)?;
                 visit(ip + 1, height, Some(ip))?;
             }
             Op::EndTry => {
-                if active.is_none() { return Err(fail("no active exception handler")); }
+                if active.is_none() {
+                    return Err(fail("no active exception handler"));
+                }
                 visit(ip + 1, height, parent)?;
             }
             Op::Jump(target) => visit(target, next_height, active)?,
@@ -181,7 +276,14 @@ mod tests {
             functions: Vec::new(),
             classes: Vec::new(),
             modules: Vec::new(),
-            code: ops.iter().copied().map(|op| Instruction { op, location: Location { line: 1, column: 1 } }).collect(),
+            code: ops
+                .iter()
+                .copied()
+                .map(|op| Instruction {
+                    op,
+                    location: Location { line: 1, column: 1 },
+                })
+                .collect(),
         }
     }
     #[test]
@@ -199,15 +301,26 @@ mod tests {
     }
     #[test]
     fn validates_stack_and_reports_maximum() {
-        let p = program(&[Op::Constant(0), Op::Constant(0), Op::Add, Op::Print(1), Op::Halt]);
+        let p = program(&[
+            Op::Constant(0),
+            Op::Constant(0),
+            Op::Add,
+            Op::Print(1),
+            Op::Halt,
+        ]);
         assert_eq!(verify(&p).unwrap().max_stack, 2);
     }
     #[test]
     fn rejects_bad_operands_and_stack() {
         for ops in [
-            vec![], vec![Op::Constant(1), Op::Halt], vec![Op::LoadGlobal(1), Op::Halt],
-            vec![Op::Jump(3)], vec![Op::Pop, Op::Halt], vec![Op::Print(usize::MAX), Op::Halt],
-            vec![Op::Constant(0), Op::Halt], vec![Op::Constant(0), Op::Pop],
+            vec![],
+            vec![Op::Constant(1), Op::Halt],
+            vec![Op::LoadGlobal(1), Op::Halt],
+            vec![Op::Jump(3)],
+            vec![Op::Pop, Op::Halt],
+            vec![Op::Print(usize::MAX), Op::Halt],
+            vec![Op::Constant(0), Op::Halt],
+            vec![Op::Constant(0), Op::Pop],
             vec![Op::Halt, Op::Constant(1)],
         ] {
             assert!(verify(&program(&ops)).is_err(), "{ops:?}");
@@ -218,13 +331,18 @@ mod tests {
         let join = [Op::Constant(0), Op::JumpIfFalse(3), Op::Pop, Op::Halt];
         assert!(verify(&program(&join)).is_err());
         let loop_ops = [Op::Constant(0), Op::Jump(0)];
-        assert!(verify(&program(&loop_ops)).unwrap_err().message.contains("inconsistent stack"));
+        assert!(verify(&program(&loop_ops))
+            .unwrap_err()
+            .message
+            .contains("inconsistent stack"));
     }
     #[test]
     fn checks_function_metadata_and_chunk_context() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
-            name: "f".into(), arity: 0, locals: Vec::new(),
+            name: "f".into(),
+            arity: 0,
+            locals: Vec::new(),
             code: program(&[Op::Constant(0), Op::Return]).code,
         });
         p.constants.push(Value::Function(0));
@@ -246,13 +364,26 @@ mod tests {
     #[test]
     fn iterator_and_return_cleanup_stack_effects() {
         let mut p = program(&[Op::Halt]);
-        p.functions.push(Function { name: "bad".into(), arity: 0, locals: vec![],
-            code: program(&[Op::Constant(0), Op::GetIter, Op::IterNext, Op::Pop, Op::DropBelowTop(1), Op::Return]).code });
+        p.functions.push(Function {
+            name: "bad".into(),
+            arity: 0,
+            locals: vec![],
+            code: program(&[
+                Op::Constant(0),
+                Op::GetIter,
+                Op::IterNext,
+                Op::Pop,
+                Op::DropBelowTop(1),
+                Op::Return,
+            ])
+            .code,
+        });
         // Stack heights are valid; runtime still checks iterable types.
         assert!(verify(&p).is_ok());
         p.functions[0].code = program(&[Op::IterNext, Op::Return]).code;
         assert!(verify(&p).is_err());
-        p.functions[0].code = program(&[Op::Constant(0), Op::DropBelowTop(usize::MAX), Op::Return]).code;
+        p.functions[0].code =
+            program(&[Op::Constant(0), Op::DropBelowTop(usize::MAX), Op::Return]).code;
         assert!(verify(&p).is_err());
     }
     #[test]

@@ -8,6 +8,7 @@ import contextlib
 import io
 from pathlib import Path
 import random
+import subprocess
 
 root = Path(__file__).resolve().parents[1]
 rng = random.Random(20261218)
@@ -70,4 +71,5 @@ for name, cases in groups.items():
     out.append("}\n")
 path = root / "crates/cli/tests/differential.rs"
 path.write_text("".join(out), encoding="utf-8")
+subprocess.run(["rustfmt", "--edition", "2021", str(path)], check=True)
 print(f"Generated {sum(map(len, groups.values()))} Python-oracle cases in {len(groups)} test groups.")

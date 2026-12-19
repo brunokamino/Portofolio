@@ -2,7 +2,13 @@
 use super::{Builtin, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeModule { Math, Statistics, Random, Time, Json }
+pub enum NativeModule {
+    Math,
+    Statistics,
+    Random,
+    Time,
+    Json,
+}
 
 macro_rules! native_functions {
     ($( $variant:ident => ($module:ident, $name:literal) ),+ $(,)?) => {
@@ -53,12 +59,21 @@ native_functions! {
 impl NativeModule {
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
-            "math" => Some(Self::Math), "statistics" => Some(Self::Statistics),
-            "random" => Some(Self::Random), "time" => Some(Self::Time), "json" => Some(Self::Json),
+            "math" => Some(Self::Math),
+            "statistics" => Some(Self::Statistics),
+            "random" => Some(Self::Random),
+            "time" => Some(Self::Time),
+            "json" => Some(Self::Json),
             _ => None,
         }
     }
     pub fn name(self) -> &'static str {
-        match self { Self::Math => "math", Self::Statistics => "statistics", Self::Random => "random", Self::Time => "time", Self::Json => "json" }
+        match self {
+            Self::Math => "math",
+            Self::Statistics => "statistics",
+            Self::Random => "random",
+            Self::Time => "time",
+            Self::Json => "json",
+        }
     }
 }

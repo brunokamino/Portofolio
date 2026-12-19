@@ -2,12 +2,60 @@ use crate::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Int(i64), IntBoundary, Float(f64), Str(String), Name(String),
-    True, False, None, If, Else, While, Print, Pass, And, Or, Not, Def, Return, For, In, Break, Continue, Class, Import, As, Try, Except, Raise,
-    Plus, Minus, Star, Slash, FloorDiv, Percent,
-    Equal, EqEq, Ne, Lt, Le, Gt, Ge,
-    LParen, RParen, LBracket, RBracket, LBrace, RBrace, Comma, Colon, Dot,
-    Newline, Indent, Dedent, Eof,
+    Int(i64),
+    IntBoundary,
+    Float(f64),
+    Str(String),
+    Name(String),
+    True,
+    False,
+    None,
+    If,
+    Else,
+    While,
+    Print,
+    Pass,
+    And,
+    Or,
+    Not,
+    Def,
+    Return,
+    For,
+    In,
+    Break,
+    Continue,
+    Class,
+    Import,
+    As,
+    Try,
+    Except,
+    Raise,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    FloorDiv,
+    Percent,
+    Equal,
+    EqEq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    LBrace,
+    RBrace,
+    Comma,
+    Colon,
+    Dot,
+    Newline,
+    Indent,
+    Dedent,
+    Eof,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Token {
@@ -23,23 +71,39 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         let chars: Vec<char> = line.chars().collect();
         let len = chars.len();
         let mut i = 0;
-        while i < len && chars[i] == ' ' { i += 1; }
-        let make = |column| Span { line: line_num, column };
-        if i == len || chars[i] == '#' { continue; }
+        while i < len && chars[i] == ' ' {
+            i += 1;
+        }
+        let make = |column| Span {
+            line: line_num,
+            column,
+        };
+        if i == len || chars[i] == '#' {
+            continue;
+        }
         if chars[i] == '\t' {
-            return Err(Diagnostic::new(make(i+1), "tabs are not supported; use spaces"));
+            return Err(Diagnostic::new(
+                make(i + 1),
+                "tabs are not supported; use spaces",
+            ));
         }
         let level = *levels.last().unwrap();
         if i > level {
             levels.push(i);
-            tokens.push(Token { kind: Kind::Indent, span: make(1) });
+            tokens.push(Token {
+                kind: Kind::Indent,
+                span: make(1),
+            });
         } else if i < level {
             while i < *levels.last().unwrap() {
                 levels.pop();
-                tokens.push(Token { kind: Kind::Dedent, span: make(i+1) });
+                tokens.push(Token {
+                    kind: Kind::Dedent,
+                    span: make(i + 1),
+                });
             }
             if i != *levels.last().unwrap() {
-                return Err(Diagnostic::new(make(i+1), "inconsistent indentation"));
+                return Err(Diagnostic::new(make(i + 1), "inconsistent indentation"));
             }
         }
         while i < len {
@@ -52,15 +116,21 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 '#' => break,
                 '\t' => return Err(Diagnostic::new(span, "tabs are not supported")),
                 '0'..='9' => {
-                    while i < len && chars[i].is_ascii_digit() { i += 1; }
-                    let is_float = i+1 < len && chars[i] == '.' && chars[i+1].is_ascii_digit();
+                    while i < len && chars[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    let is_float = i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
                     if is_float {
                         i += 1;
-                        while i < len && chars[i].is_ascii_digit() { i += 1; }
+                        while i < len && chars[i].is_ascii_digit() {
+                            i += 1;
+                        }
                     }
                     let text: String = chars[start..i].iter().collect();
                     if is_float {
-                        let number: f64 = text.parse().map_err(|_| Diagnostic::new(span, "invalid float"))?;
+                        let number: f64 = text
+                            .parse()
+                            .map_err(|_| Diagnostic::new(span, "invalid float"))?;
                         if !number.is_finite() {
                             return Err(Diagnostic::new(span, "float out of range"));
                         }
@@ -74,17 +144,34 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     }
                 }
                 'a'..='z' | 'A'..='Z' | '_' => {
-                    while i < len && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') { i += 1; }
+                    while i < len && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                        i += 1;
+                    }
                     let text: String = chars[start..i].iter().collect();
                     match text.as_str() {
-                        "True" => Kind::True, "False" => Kind::False, "None" => Kind::None,
-                        "try" => Kind::Try, "except" => Kind::Except, "raise" => Kind::Raise,
-                        "if" => Kind::If, "else" => Kind::Else, "while" => Kind::While,
-                        "print" => Kind::Print, "pass" => Kind::Pass, "and" => Kind::And,
-                        "or" => Kind::Or, "not" => Kind::Not,
-                        "def" => Kind::Def, "return" => Kind::Return,
-                        "class" => Kind::Class, "import" => Kind::Import, "as" => Kind::As,
-                        "for" => Kind::For, "in" => Kind::In, "break" => Kind::Break, "continue" => Kind::Continue,
+                        "True" => Kind::True,
+                        "False" => Kind::False,
+                        "None" => Kind::None,
+                        "try" => Kind::Try,
+                        "except" => Kind::Except,
+                        "raise" => Kind::Raise,
+                        "if" => Kind::If,
+                        "else" => Kind::Else,
+                        "while" => Kind::While,
+                        "print" => Kind::Print,
+                        "pass" => Kind::Pass,
+                        "and" => Kind::And,
+                        "or" => Kind::Or,
+                        "not" => Kind::Not,
+                        "def" => Kind::Def,
+                        "return" => Kind::Return,
+                        "class" => Kind::Class,
+                        "import" => Kind::Import,
+                        "as" => Kind::As,
+                        "for" => Kind::For,
+                        "in" => Kind::In,
+                        "break" => Kind::Break,
+                        "continue" => Kind::Continue,
                         _ => Kind::Name(text),
                     }
                 }
@@ -94,47 +181,102 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     while i < len {
                         let c = chars[i];
                         i += 1;
-                        if c == ch { closed = true; break; }
+                        if c == ch {
+                            closed = true;
+                            break;
+                        }
                         if c == '\\' {
-                            if i == len { break; }
+                            if i == len {
+                                break;
+                            }
                             let escaped = chars[i];
                             i += 1;
                             value.push(match escaped {
-                                'n' => '\n', 't' => '\t', 'r' => '\r',
-                                '\\' => '\\', '\'' => '\'', '"' => '"',
-                                _ => return Err(Diagnostic::new(span, "unsupported string escape")),
+                                'n' => '\n',
+                                't' => '\t',
+                                'r' => '\r',
+                                '\\' => '\\',
+                                '\'' => '\'',
+                                '"' => '"',
+                                _ => {
+                                    return Err(Diagnostic::new(span, "unsupported string escape"))
+                                }
                             });
-                        } else { value.push(c); }
+                        } else {
+                            value.push(c);
+                        }
                     }
-                    if !closed { return Err(Diagnostic::new(span, "unterminated string")); }
+                    if !closed {
+                        return Err(Diagnostic::new(span, "unterminated string"));
+                    }
                     Kind::Str(value)
                 }
-                '+' => Kind::Plus, '-' => Kind::Minus, '*' => Kind::Star,
-                '%' => Kind::Percent, '(' => Kind::LParen, ')' => Kind::RParen,
-                ',' => Kind::Comma, ':' => Kind::Colon, '.' => Kind::Dot,
-                '[' => Kind::LBracket, ']' => Kind::RBracket,
-                '{' => Kind::LBrace, '}' => Kind::RBrace,
-                '/' if chars.get(i) == Some(&'/') => { i += 1; Kind::FloorDiv }
+                '+' => Kind::Plus,
+                '-' => Kind::Minus,
+                '*' => Kind::Star,
+                '%' => Kind::Percent,
+                '(' => Kind::LParen,
+                ')' => Kind::RParen,
+                ',' => Kind::Comma,
+                ':' => Kind::Colon,
+                '.' => Kind::Dot,
+                '[' => Kind::LBracket,
+                ']' => Kind::RBracket,
+                '{' => Kind::LBrace,
+                '}' => Kind::RBrace,
+                '/' if chars.get(i) == Some(&'/') => {
+                    i += 1;
+                    Kind::FloorDiv
+                }
                 '/' => Kind::Slash,
-                '=' if chars.get(i) == Some(&'=') => { i += 1; Kind::EqEq }
+                '=' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::EqEq
+                }
                 '=' => Kind::Equal,
-                '!' if chars.get(i) == Some(&'=') => { i += 1; Kind::Ne }
-                '<' if chars.get(i) == Some(&'=') => { i += 1; Kind::Le }
+                '!' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::Ne
+                }
+                '<' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::Le
+                }
                 '<' => Kind::Lt,
-                '>' if chars.get(i) == Some(&'=') => { i += 1; Kind::Ge }
+                '>' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::Ge
+                }
                 '>' => Kind::Gt,
-                _ => return Err(Diagnostic::new(span, format!("unexpected character {ch:?}"))),
+                _ => {
+                    return Err(Diagnostic::new(
+                        span,
+                        format!("unexpected character {ch:?}"),
+                    ))
+                }
             };
             tokens.push(Token { kind, span });
         }
-        tokens.push(Token { kind: Kind::Newline, span: make(len+1) });
+        tokens.push(Token {
+            kind: Kind::Newline,
+            span: make(len + 1),
+        });
     }
-    let end = Span { line: source.lines().count() + 1, column: 1 };
+    let end = Span {
+        line: source.lines().count() + 1,
+        column: 1,
+    };
     while levels.len() > 1 {
         levels.pop();
-        tokens.push(Token { kind: Kind::Dedent, span: end });
+        tokens.push(Token {
+            kind: Kind::Dedent,
+            span: end,
+        });
     }
-    tokens.push(Token { kind: Kind::Eof, span: end });
+    tokens.push(Token {
+        kind: Kind::Eof,
+        span: end,
+    });
     Ok(tokens)
 }
 
