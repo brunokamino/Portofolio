@@ -21,8 +21,8 @@ def executable():
     system = sys.platform + "-" + arch
     base = (Path(os.environ["LOCALAPPDATA"]) / "Programs" if os.name == "nt"
             else Path.home() / ".local" / "opt")
-    for folder in [here, here / "bin" / system, base / "Astra-Runtime-0.9.0-dev",
-                   base / "Astra-Language-0.9.0-dev"]:
+    for folder in [here, here / "bin" / system, base / "Astra-Runtime-0.12.0-dev",
+                   base / "Astra-Language-0.12.0-dev"]:
         path = folder / exe
         if path.is_file():
             return path

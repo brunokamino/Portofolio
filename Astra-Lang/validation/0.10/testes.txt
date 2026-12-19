@@ -1,0 +1,2953 @@
+=== Rust 1.100.1 • python tools/release_check.py ===
++ python tools/check_workspace.py
+PASS: UTF-8, manifests, dependency paths and locked packages
++ python tools/test_benchmark.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.011s
+
+OK
++ cargo fmt --all -- --check
++ cargo clippy --locked --workspace --all-targets -- -D warnings
+    Checking astra v0.10.0 (./crates/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s
++ cargo test --locked --workspace
+   Compiling astra-bytecode v0.10.0 (./crates/bytecode)
+   Compiling astra-syntax v0.10.0 (./crates/syntax)
+   Compiling astra-stdlib v0.10.0 (./crates/stdlib)
+   Compiling astra-compiler v0.10.0 (./crates/compiler)
+   Compiling astra-vm v0.10.0 (./crates/vm)
+   Compiling astra v0.10.0 (./crates/cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.25s
+     Running unittests src/main.rs (target/debug/build/astra/b27b16f779206479/out/astra-b27b16f779206479)
+
+running 1 test
+test tests::native_imports_never_require_sibling_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commands.rs (target/debug/build/astra/4acb383ef6e0c45d/out/commands-4acb383ef6e0c45d)
+
+running 7 tests
+test lsp_opens_and_clears_diagnostics ... ok
+test parser_reports_source_position ... ok
+test packages_files_and_arguments ... ok
+test locked_reinstall_rejects_changed_source ... ok
+test bytecode_survives_source_removal ... ok
+test repl_format_debug_profile ... ok
+test multiline_tools_and_image ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/differential.rs (target/debug/build/astra/31ab06a0404b04f6/out/differential-31ab06a0404b04f6)
+
+running 5 tests
+test python_oracle_arithmetic ... ok
+test python_oracle_functions ... ok
+test python_oracle_logic ... ok
+test python_oracle_ranges ... ok
+test python_oracle_collections ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/f15.rs (target/debug/build/astra/d8dae98ff107a1cd/out/f15-d8dae98ff107a1cd)
+
+running 11 tests
+test inherited_factory_and_detached_method ... ok
+test legacy_class_image ... ok
+test inherited_method_cache_and_instance_shadow ... ok
+test lexical_super_dynamic_class ... ok
+test invalid_class_methods ... ok
+test session_keeps_field_identity ... ok
+test polymorphism_and_shadowing ... ok
+test method_kind_overrides ... ok
+test list_store_and_arithmetic_fallback ... ok
+test malformed_method_metadata ... ok
+test fields_survive_promotion_and_collection ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/language07.rs (target/debug/build/astra/e0216440eecfb049/out/language07-e0216440eecfb049)
+
+running 13 tests
+test functions_and_annotations ... ok
+test receiver_once_and_bound_methods ... ok
+test generators_are_lazy_and_resumable ... ok
+test classes_and_operators ... ok
+test reject_invalid_bytecode ... ok
+test expressions_and_scope ... ok
+test dispatch_and_errors ... ok
+test field_promotion_keeps_references_and_shadowing ... ok
+test match_literal_only ... ok
+test methods ... ok
+test reject_invalid_syntax_and_operands ... ok
+test suspended_handlers_and_gc_roots ... ok
+test slice_bounds_and_nested_capture ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/language09.rs (target/debug/build/astra/6b113977e8f97173/out/language09-6b113977e8f97173)
+
+running 21 tests
+test attempt ... ok
+test attempt_multiline_and_compatibility ... ok
+test comprehension_shadow_and_nested_scope ... ok
+test classes ... ok
+test fallback_missing_file_with_permission ... ok
+test forged_metadata_and_opcode ... ok
+test dictionary_index_after_removal ... ok
+test comprehensions ... ok
+test lexical_super_and_static_dispatch ... ok
+test mapping ... ok
+test grouped_empty_and_aliases ... ok
+test vectors ... ok
+test worker_cannot_modify_parent_or_open_host_files ... ok
+test functions ... ok
+test queries ... ok
+test parallel ... ok
+test grouping_is_stable_and_ordered ... ok
+test no_bypass_of_limits_or_observers ... ok
+test sum_boundaries ... ok
+test malformed_cases ... ok
+test quick_and_generic_are_equivalent ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+
+     Running tests/matrix.rs (target/debug/build/astra/1e2e1ab1a600b83a/out/matrix-1e2e1ab1a600b83a)
+
+running 400 tests
+test alias_0_1 ... ok
+test alias_0_0 ... ok
+test alias_1_2 ... ok
+test alias_1_0 ... ok
+test alias_0_5 ... ok
+test alias_0_3 ... ok
+test alias_0_2 ... ok
+test alias_1_1 ... ok
+test alias_0_4 ... ok
+test alias_1_3 ... ok
+test alias_2_1 ... ok
+test alias_2_0 ... ok
+test alias_1_4 ... ok
+test alias_2_5 ... ok
+test alias_2_4 ... ok
+test alias_1_5 ... ok
+test alias_2_2 ... ok
+test alias_3_0 ... ok
+test alias_2_3 ... ok
+test alias_3_4 ... ok
+test alias_4_0 ... ok
+test alias_3_5 ... ok
+test alias_4_1 ... ok
+test alias_3_1 ... ok
+test alias_4_3 ... ok
+test alias_3_2 ... ok
+test alias_4_2 ... ok
+test alias_4_5 ... ok
+test alias_3_3 ... ok
+test alias_5_0 ... ok
+test alias_5_1 ... ok
+test alias_5_3 ... ok
+test alias_4_4 ... ok
+test alias_5_2 ... ok
+test alias_5_5 ... ok
+test alias_5_4 ... ok
+test call_0_0 ... ok
+test call_0_1 ... ok
+test call_0_5 ... ok
+test call_1_0 ... ok
+test call_0_2 ... ok
+test call_1_1 ... ok
+test call_0_4 ... ok
+test call_1_2 ... ok
+test call_1_3 ... ok
+test call_1_5 ... ok
+test call_2_0 ... ok
+test call_2_1 ... ok
+test call_0_3 ... ok
+test call_1_4 ... ok
+test call_2_2 ... ok
+test call_2_4 ... ok
+test call_2_5 ... ok
+test call_3_1 ... ok
+test call_3_0 ... ok
+test call_2_3 ... ok
+test call_3_2 ... ok
+test call_3_3 ... ok
+test call_3_4 ... ok
+test call_4_1 ... ok
+test call_3_5 ... ok
+test call_4_2 ... ok
+test call_4_5 ... ok
+test call_5_1 ... ok
+test call_4_0 ... ok
+test call_4_4 ... ok
+test call_5_0 ... ok
+test call_4_3 ... ok
+test comparison_0_1 ... ok
+test comparison_0_2 ... ok
+test comparison_0_3 ... ok
+test comparison_0_4 ... ok
+test call_5_2 ... ok
+test call_5_3 ... ok
+test call_5_5 ... ok
+test call_5_4 ... ok
+test comparison_0_5 ... ok
+test comparison_0_0 ... ok
+test comparison_0_6 ... ok
+test comparison_0_7 ... ok
+test comparison_10_0 ... ok
+test comparison_10_1 ... ok
+test comparison_10_2 ... ok
+test comparison_10_4 ... ok
+test comparison_10_3 ... ok
+test comparison_10_5 ... ok
+test comparison_10_7 ... ok
+test comparison_10_6 ... ok
+test comparison_11_0 ... ok
+test comparison_11_1 ... ok
+test comparison_11_4 ... ok
+test comparison_11_2 ... ok
+test comparison_11_5 ... ok
+test comparison_11_6 ... ok
+test comparison_11_7 ... ok
+test comparison_12_0 ... ok
+test comparison_12_1 ... ok
+test comparison_11_3 ... ok
+test comparison_12_5 ... ok
+test comparison_12_6 ... ok
+test comparison_12_2 ... ok
+test comparison_12_3 ... ok
+test comparison_12_4 ... ok
+test comparison_13_0 ... ok
+test comparison_13_1 ... ok
+test comparison_13_3 ... ok
+test comparison_13_2 ... ok
+test comparison_12_7 ... ok
+test comparison_13_7 ... ok
+test comparison_13_4 ... ok
+test comparison_14_0 ... ok
+test comparison_14_3 ... ok
+test comparison_13_5 ... ok
+test comparison_14_2 ... ok
+test comparison_14_4 ... ok
+test comparison_14_1 ... ok
+test comparison_14_5 ... ok
+test comparison_13_6 ... ok
+test comparison_14_6 ... ok
+test comparison_14_7 ... ok
+test comparison_15_1 ... ok
+test comparison_15_0 ... ok
+test comparison_15_2 ... ok
+test comparison_15_5 ... ok
+test comparison_15_4 ... ok
+test comparison_15_3 ... ok
+test comparison_15_7 ... ok
+test comparison_15_6 ... ok
+test comparison_1_0 ... ok
+test comparison_1_2 ... ok
+test comparison_1_1 ... ok
+test comparison_1_3 ... ok
+test comparison_2_1 ... ok
+test comparison_1_5 ... ok
+test comparison_1_4 ... ok
+test comparison_1_6 ... ok
+test comparison_2_2 ... ok
+test comparison_1_7 ... ok
+test comparison_2_4 ... ok
+test comparison_2_3 ... ok
+test comparison_2_5 ... ok
+test comparison_2_0 ... ok
+test comparison_2_6 ... ok
+test comparison_2_7 ... ok
+test comparison_3_0 ... ok
+test comparison_3_1 ... ok
+test comparison_3_2 ... ok
+test comparison_3_6 ... ok
+test comparison_3_7 ... ok
+test comparison_3_5 ... ok
+test comparison_3_3 ... ok
+test comparison_4_0 ... ok
+test comparison_4_3 ... ok
+test comparison_4_1 ... ok
+test comparison_4_4 ... ok
+test comparison_3_4 ... ok
+test comparison_4_6 ... ok
+test comparison_4_2 ... ok
+test comparison_5_0 ... ok
+test comparison_5_1 ... ok
+test comparison_5_2 ... ok
+test comparison_4_5 ... ok
+test comparison_4_7 ... ok
+test comparison_5_5 ... ok
+test comparison_5_3 ... ok
+test comparison_5_4 ... ok
+test comparison_5_6 ... ok
+test comparison_6_2 ... ok
+test comparison_5_7 ... ok
+test comparison_6_3 ... ok
+test comparison_6_0 ... ok
+test comparison_6_5 ... ok
+test comparison_6_6 ... ok
+test comparison_6_4 ... ok
+test comparison_6_1 ... ok
+test comparison_6_7 ... ok
+test comparison_7_1 ... ok
+test comparison_7_4 ... ok
+test comparison_7_0 ... ok
+test comparison_7_5 ... ok
+test comparison_7_2 ... ok
+test comparison_7_6 ... ok
+test comparison_8_0 ... ok
+test comparison_7_3 ... ok
+test comparison_8_2 ... ok
+test comparison_8_3 ... ok
+test comparison_7_7 ... ok
+test comparison_8_1 ... ok
+test comparison_8_6 ... ok
+test comparison_8_4 ... ok
+test comparison_8_5 ... ok
+test comparison_8_7 ... ok
+test comparison_9_1 ... ok
+test comparison_9_3 ... ok
+test comparison_9_4 ... ok
+test comparison_9_6 ... ok
+test comparison_9_0 ... ok
+test comparison_9_7 ... ok
+test comparison_9_5 ... ok
+test division_0_0 ... ok
+test division_0_1 ... ok
+test comparison_9_2 ... ok
+test division_0_2 ... ok
+test division_0_4 ... ok
+test division_0_5 ... ok
+test division_0_3 ... ok
+test division_0_7 ... ok
+test division_10_0 ... ok
+test division_0_6 ... ok
+test division_10_1 ... ok
+test division_10_3 ... ok
+test division_10_2 ... ok
+test division_10_4 ... ok
+test division_11_0 ... ok
+test division_10_5 ... ok
+test division_10_6 ... ok
+test division_11_1 ... ok
+test division_10_7 ... ok
+test division_11_4 ... ok
+test division_11_5 ... ok
+test division_11_2 ... ok
+test division_11_6 ... ok
+test division_11_3 ... ok
+test division_12_0 ... ok
+test division_11_7 ... ok
+test division_12_3 ... ok
+test division_12_1 ... ok
+test division_12_6 ... ok
+test division_12_2 ... ok
+test division_12_4 ... ok
+test division_12_5 ... ok
+test division_12_7 ... ok
+test division_13_4 ... ok
+test division_13_5 ... ok
+test division_13_0 ... ok
+test division_13_6 ... ok
+test division_13_7 ... ok
+test division_13_1 ... ok
+test division_13_2 ... ok
+test division_14_2 ... ok
+test division_14_1 ... ok
+test division_14_0 ... ok
+test division_13_3 ... ok
+test division_14_3 ... ok
+test division_14_4 ... ok
+test division_14_5 ... ok
+test division_14_6 ... ok
+test division_15_0 ... ok
+test division_15_3 ... ok
+test division_15_4 ... ok
+test division_14_7 ... ok
+test division_15_1 ... ok
+test division_15_2 ... ok
+test division_15_5 ... ok
+test division_15_6 ... ok
+test division_1_0 ... ok
+test division_1_1 ... ok
+test division_15_7 ... ok
+test division_1_6 ... ok
+test division_1_2 ... ok
+test division_1_3 ... ok
+test division_1_4 ... ok
+test division_1_7 ... ok
+test division_2_0 ... ok
+test division_1_5 ... ok
+test division_2_1 ... ok
+test division_2_2 ... ok
+test division_2_3 ... ok
+test division_2_5 ... ok
+test division_2_6 ... ok
+test division_2_7 ... ok
+test division_2_4 ... ok
+test division_3_1 ... ok
+test division_3_2 ... ok
+test division_3_3 ... ok
+test division_3_0 ... ok
+test division_3_4 ... ok
+test division_3_5 ... ok
+test division_3_6 ... ok
+test division_3_7 ... ok
+test division_4_0 ... ok
+test division_4_5 ... ok
+test division_4_4 ... ok
+test division_4_1 ... ok
+test division_4_6 ... ok
+test division_4_7 ... ok
+test division_5_0 ... ok
+test division_4_3 ... ok
+test division_5_1 ... ok
+test division_4_2 ... ok
+test division_5_2 ... ok
+test division_5_4 ... ok
+test division_5_3 ... ok
+test division_5_5 ... ok
+test division_5_6 ... ok
+test division_6_3 ... ok
+test division_6_6 ... ok
+test division_6_1 ... ok
+test division_6_0 ... ok
+test division_6_2 ... ok
+test division_6_4 ... ok
+test division_6_7 ... ok
+test division_5_7 ... ok
+test division_6_5 ... ok
+test division_7_0 ... ok
+test division_7_1 ... ok
+test division_7_2 ... ok
+test division_7_3 ... ok
+test division_7_4 ... ok
+test division_7_6 ... ok
+test division_7_5 ... ok
+test division_7_7 ... ok
+test division_8_0 ... ok
+test division_8_1 ... ok
+test division_8_2 ... ok
+test division_8_6 ... ok
+test division_8_4 ... ok
+test division_8_3 ... ok
+test division_9_1 ... ok
+test division_8_7 ... ok
+test division_9_0 ... ok
+test division_9_3 ... ok
+test division_9_4 ... ok
+test division_9_2 ... ok
+test division_8_5 ... ok
+test division_9_5 ... ok
+test division_9_6 ... ok
+test division_9_7 ... ok
+test index_0_0 ... ok
+test index_0_4 ... ok
+test index_0_5 ... ok
+test index_0_2 ... ok
+test index_1_0 ... ok
+test index_0_1 ... ok
+test index_1_1 ... ok
+test index_1_3 ... ok
+test index_1_4 ... ok
+test index_1_5 ... ok
+test index_1_2 ... ok
+test index_2_1 ... ok
+test index_0_3 ... ok
+test index_2_0 ... ok
+test index_2_4 ... ok
+test index_3_0 ... ok
+test index_2_5 ... ok
+test index_3_1 ... ok
+test index_2_2 ... ok
+test index_3_2 ... ok
+test index_3_3 ... ok
+test index_3_4 ... ok
+test index_3_5 ... ok
+test index_2_3 ... ok
+test index_4_0 ... ok
+test index_4_2 ... ok
+test index_4_3 ... ok
+test index_4_4 ... ok
+test index_4_5 ... ok
+test index_4_1 ... ok
+test index_5_0 ... ok
+test index_5_1 ... ok
+test index_5_2 ... ok
+test index_5_4 ... ok
+test index_5_3 ... ok
+test index_5_5 ... ok
+test range_0_0 ... ok
+test range_0_1 ... ok
+test range_0_2 ... ok
+test range_0_4 ... ok
+test range_0_5 ... ok
+test range_1_0 ... ok
+test range_0_3 ... ok
+test range_1_1 ... ok
+test range_1_3 ... ok
+test range_1_2 ... ok
+test range_1_5 ... ok
+test range_2_0 ... ok
+test range_1_4 ... ok
+test range_2_2 ... ok
+test range_2_1 ... ok
+test range_2_3 ... ok
+test range_2_4 ... ok
+test range_2_5 ... ok
+test range_3_0 ... ok
+test range_3_1 ... ok
+test range_3_4 ... ok
+test range_3_3 ... ok
+test range_3_5 ... ok
+test range_4_0 ... ok
+test range_4_1 ... ok
+test range_3_2 ... ok
+test range_4_3 ... ok
+test range_4_2 ... ok
+test range_4_5 ... ok
+test range_4_4 ... ok
+test range_5_0 ... ok
+test range_5_4 ... ok
+test range_5_1 ... ok
+test range_5_3 ... ok
+test range_5_5 ... ok
+test range_5_2 ... ok
+
+test result: ok. 400 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/pipeline.rs (target/debug/build/astra/763e15638f3c6931/out/pipeline-763e15638f3c6931)
+
+running 85 tests
+test arithmetic_and_variables ... ok
+test arity_callability_and_semantic_errors ... ok
+test calls_and_short_circuit ... ok
+test argument_binding_and_imports ... ok
+test break_continue_nested_loops ... ok
+test class_bound_method_and_constructor_are_gc_roots ... ok
+test class_diagnostics_and_field_shadowing ... ok
+test classes_constructor_methods_and_instance_fields ... ok
+test collection_return_and_rhs_before_target ... ok
+test collection_errors_are_diagnostics ... ok
+test collections_example_matches_expected_output ... ok
+test compiler_bytecode_passes_verifier ... ok
+[test classes_in_modules_and_methods_see_module_globals ... Logging.infook]
+ok
+test collections_iterate_and_unicode_strings ... ok
+test cycles_format_and_compare_without_recursion_overflow ... ok
+test dictionary_index_transition_preserves_replaced_values_and_order ... ok
+test exact_large_integer_comparison ... ok
+test dictionary_order_duplicates_and_structural_equality ... ok
+test dictionary_pass_by_reference_and_loop_return ... ok
+test automation_checks_limits_and_contracts ... ok
+test context_cleanup_and_immutable_collections ... ok
+test exceptions_cross_frames_and_keep_payload_alive ... ok
+test examples_match_expected_output ... ok
+test exceptions_require_complete_syntax ... ok
+test exceptions_local_and_normal_paths ... ok
+test exceptions_nested_handlers_and_loop_exits ... ok
+test exceptions_retry_module_initialization ... ok
+test function_disassembly_labels ... ok
+test exceptions_uncaught_report_origin ... ok
+test for_iterable_evaluated_once_and_builtin_aliasing ... ok
+test folded_values_preserve_failure_paths_and_unreachable_returns ... ok
+test exceptions_return_removes_handlers ... ok
+test fast_integer_ops_preserve_overflow_and_dynamic_fallback ... ok
+test functions_example_matches_expected_output ... ok
+test gc_preserves_stack_iterator_globals_and_locals ... ok
+test function_value_alias_and_mutual_recursion ... ok
+test globals_locals_and_implicit_return ... ok
+test indentation_and_branching ... ok
+test functions_parameters_and_recursive_calls ... ok
+test invalid_bytecode_is_reported ... ok
+test iteration_and_range_errors ... ok
+test iteration_example_matches_expected_output ... ok
+test instance_cycles_are_reclaimed ... ok
+test iterator_cleanup_when_returning_from_nested_loops ... ok
+test gc_reclaims_many_cyclic_temporaries ... ok
+test json_rejects_cycles_invalid_values_and_limits ... ok
+test json_roundtrip_shared_references_and_gc ... ok
+test list_dictionary_indexing_and_aliases ... ok
+test multiline_errors ... ok
+test math_more_functions_and_precision_cases ... ok
+test math_module_constants_functions_and_aliases ... ok
+test modules_initialize_once_and_use_separate_namespaces ... ok
+test modules_reject_missing_circular_and_readonly_exports ... ok
+test mathematical_domain_arity_and_type_errors ... ok
+test multiline_literals_and_operator_continuation ... ok
+test multiline_module_exports_and_defaults ... ok
+test nested_call_operands_and_evaluation_order ... ok
+test native_module_is_reserved_and_immutable ... ok
+test multiline_signature_and_method_stage ... ok
+test nested_module_import_and_local_alias ... ok
+test optimized_iteration_keeps_targets_and_closes_handlers ... ok
+test pipeline_order_and_short_circuit ... ok
+test pipeline_calls_and_defaults ... ok
+test polymorphic_method_cache_observes_shadowing ... ok
+test pooled_frames_do_not_keep_collected_objects_alive ... ok
+test random_seed_is_reproducible_and_state_is_vm_local ... ok
+test parser_limits_large_expressions_and_blocks ... ok
+test exceptions_do_not_hide_resource_limits ... ok
+test range_boundary_without_overflow ... ok
+test range_variants_and_empty_ranges ... ok
+test random_shuffle_and_random_errors ... ok
+test short_circuit_and_truthiness ... ok
+test recycled_locals_never_leak_values_between_calls ... ok
+test recursion_limit_and_early_return ... ok
+test signed_integer_boundary_and_invalid_not ... ok
+test statistics_bounds_and_native_budget ... ok
+test statistics_list_range_and_fsum ... ok
+test time_clocks_no_sleep_or_external_io ... ok
+test strings_and_comments ... ok
+test vars_scope_and_soft_keyword ... ok
+test unreachable_cycles_and_live_bound_receivers ... ok
+test runtime_diagnostics ... ok
+test shared_dags_do_not_expand_without_bound ... ok
+test object_and_dictionary_benchmarks_match_python ... ok
+test benchmark_fixtures_match_python_reference ... ok
+
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+     Running tests/stdlib_differential.rs (target/debug/build/astra/aaa66ecd17a9836d/out/stdlib_differential-aaa66ecd17a9836d)
+
+running 3 tests
+test python_stdlib_math ... ok
+test python_stdlib_json ... ok
+test python_stdlib_statistics ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/astra-bytecode/9956f281861848a0/out/astra_bytecode-9956f281861848a0)
+
+running 9 tests
+test verifier::tests::checks_exception_edges_and_protected_operands ... ok
+test verifier::tests::accepts_infinite_balanced_loop ... ok
+test verifier::tests::iterator_and_return_cleanup_stack_effects ... ok
+test verifier::tests::checks_function_metadata_and_chunk_context ... ok
+test codec::tests::rejects_corruption_and_invalid_programs ... ok
+test verifier::tests::rejects_bad_operands_and_stack ... ok
+test verifier::tests::rejects_inconsistent_join_and_growing_loop ... ok
+test verifier::tests::rejects_invalid_collection_bytecode ... ok
+test verifier::tests::validates_stack_and_reports_maximum ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/astra-compiler/cba7080666ec6ee4/out/astra_compiler-cba7080666ec6ee4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/astra-stdlib/2cea1b088b568db6/out/astra_stdlib-2cea1b088b568db6)
+
+running 2 tests
+test json::tests::strict_json_grammar_and_unicode ... ok
+test json::tests::json_limits ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/debug/build/astra-syntax/c1dd9d7f2dfd1799/out/astra_syntax-c1dd9d7f2dfd1799)
+
+running 3 tests
+test parser::tests::rejects_invalid_syntax ... ok
+test lexer::tests::indentation_and_comments ... ok
+test parser::fuzz_smoke::deterministic_small_malformed_sources_never_panic ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/astra-vm/eed8fb75535d17e4/out/astra_vm-eed8fb75535d17e4)
+
+running 2 tests
+test heap::tests::iterative_mark_walk_preserves_deep_graph_and_iterator_root ... ok
+test heap::tests::mark_sweep_reclaims_cycles_and_reuses_slots ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_bytecode
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_compiler
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_stdlib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_syntax
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_vm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
++ cargo test --locked --workspace --release
+   Compiling astra-syntax v0.10.0 (./crates/syntax)
+   Compiling astra-bytecode v0.10.0 (./crates/bytecode)
+   Compiling astra-compiler v0.10.0 (./crates/compiler)
+   Compiling astra-stdlib v0.10.0 (./crates/stdlib)
+   Compiling astra-vm v0.10.0 (./crates/vm)
+   Compiling astra v0.10.0 (./crates/cli)
+    Finished `release` profile [optimized] target(s) in 13.63s
+     Running unittests src/main.rs (target/release/build/astra/4f2c7903faa0f27b/out/astra-4f2c7903faa0f27b)
+
+running 1 test
+test tests::native_imports_never_require_sibling_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/commands.rs (target/release/build/astra/529669bad9441fe3/out/commands-529669bad9441fe3)
+
+running 7 tests
+test parser_reports_source_position ... ok
+test lsp_opens_and_clears_diagnostics ... ok
+test packages_files_and_arguments ... ok
+test locked_reinstall_rejects_changed_source ... ok
+test bytecode_survives_source_removal ... ok
+test repl_format_debug_profile ... ok
+test multiline_tools_and_image ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/differential.rs (target/release/build/astra/89968909b088021d/out/differential-89968909b088021d)
+
+running 5 tests
+test python_oracle_collections ... ok
+test python_oracle_arithmetic ... ok
+test python_oracle_functions ... ok
+test python_oracle_ranges ... ok
+test python_oracle_logic ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/f15.rs (target/release/build/astra/4ad5e67e02cefc6c/out/f15-4ad5e67e02cefc6c)
+
+running 11 tests
+test invalid_class_methods ... ok
+test malformed_method_metadata ... ok
+test method_kind_overrides ... ok
+test lexical_super_dynamic_class ... ok
+test polymorphism_and_shadowing ... ok
+test legacy_class_image ... ok
+test session_keeps_field_identity ... ok
+test inherited_factory_and_detached_method ... ok
+test list_store_and_arithmetic_fallback ... ok
+test fields_survive_promotion_and_collection ... ok
+test inherited_method_cache_and_instance_shadow ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/language07.rs (target/release/build/astra/095fa56875068e86/out/language07-095fa56875068e86)
+
+running 13 tests
+test field_promotion_keeps_references_and_shadowing ... ok
+test reject_invalid_bytecode ... ok
+test methods ... ok
+test match_literal_only ... ok
+test suspended_handlers_and_gc_roots ... ok
+test classes_and_operators ... ok
+test functions_and_annotations ... ok
+test reject_invalid_syntax_and_operands ... ok
+test slice_bounds_and_nested_capture ... ok
+test expressions_and_scope ... ok
+test dispatch_and_errors ... ok
+test generators_are_lazy_and_resumable ... ok
+test receiver_once_and_bound_methods ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/language09.rs (target/release/build/astra/8320ba1e563528e8/out/language09-8320ba1e563528e8)
+
+running 21 tests
+test classes ... ok
+test attempt ... ok
+test comprehensions ... ok
+test fallback_missing_file_with_permission ... ok
+test comprehension_shadow_and_nested_scope ... ok
+test forged_metadata_and_opcode ... ok
+test dictionary_index_after_removal ... ok
+test functions ... ok
+test attempt_multiline_and_compatibility ... ok
+test mapping ... ok
+test lexical_super_and_static_dispatch ... ok
+test grouped_empty_and_aliases ... ok
+test queries ... ok
+test no_bypass_of_limits_or_observers ... ok
+test sum_boundaries ... ok
+test grouping_is_stable_and_ordered ... ok
+test parallel ... ok
+test vectors ... ok
+test worker_cannot_modify_parent_or_open_host_files ... ok
+test malformed_cases ... ok
+test quick_and_generic_are_equivalent ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests/matrix.rs (target/release/build/astra/0a3b52fea60ca054/out/matrix-0a3b52fea60ca054)
+
+running 400 tests
+test alias_0_0 ... ok
+test alias_0_2 ... ok
+test alias_0_3 ... ok
+test alias_1_2 ... ok
+test alias_1_1 ... ok
+test alias_0_5 ... ok
+test alias_1_4 ... ok
+test alias_0_1 ... ok
+test alias_0_4 ... ok
+test alias_1_3 ... ok
+test alias_1_0 ... ok
+test alias_2_0 ... ok
+test alias_1_5 ... ok
+test alias_2_5 ... ok
+test alias_3_0 ... ok
+test alias_2_2 ... ok
+test alias_2_3 ... ok
+test alias_3_1 ... ok
+test alias_2_4 ... ok
+test alias_2_1 ... ok
+test alias_4_3 ... ok
+test alias_4_1 ... ok
+test alias_3_5 ... ok
+test alias_5_0 ... ok
+test alias_5_1 ... ok
+test alias_5_2 ... ok
+test alias_5_3 ... ok
+test alias_5_4 ... ok
+test alias_5_5 ... ok
+test call_0_0 ... ok
+test call_0_1 ... ok
+test call_0_2 ... ok
+test call_0_3 ... ok
+test call_0_4 ... ok
+test call_0_5 ... ok
+test call_1_0 ... ok
+test call_1_1 ... ok
+test call_1_2 ... ok
+test call_1_3 ... ok
+test call_1_4 ... ok
+test call_1_5 ... ok
+test call_2_0 ... ok
+test call_2_1 ... ok
+test call_2_2 ... ok
+test call_2_3 ... ok
+test call_2_4 ... ok
+test call_2_5 ... ok
+test call_3_0 ... ok
+test call_3_1 ... ok
+test call_3_2 ... ok
+test call_3_3 ... ok
+test call_3_4 ... ok
+test call_3_5 ... ok
+test call_4_0 ... ok
+test call_4_1 ... ok
+test call_4_2 ... ok
+test call_4_3 ... ok
+test call_4_4 ... ok
+test call_4_5 ... ok
+test call_5_0 ... ok
+test call_5_1 ... ok
+test call_5_2 ... ok
+test call_5_3 ... ok
+test call_5_4 ... ok
+test call_5_5 ... ok
+test comparison_0_0 ... ok
+test comparison_0_1 ... ok
+test comparison_0_2 ... ok
+test comparison_0_3 ... ok
+test comparison_0_4 ... ok
+test comparison_0_5 ... ok
+test comparison_0_6 ... ok
+test comparison_0_7 ... ok
+test comparison_10_0 ... ok
+test comparison_10_1 ... ok
+test comparison_10_2 ... ok
+test comparison_10_3 ... ok
+test comparison_10_4 ... ok
+test comparison_10_5 ... ok
+test comparison_10_6 ... ok
+test comparison_10_7 ... ok
+test comparison_11_0 ... ok
+test comparison_11_1 ... ok
+test comparison_11_2 ... ok
+test comparison_11_3 ... ok
+test comparison_11_4 ... ok
+test comparison_11_5 ... ok
+test comparison_11_6 ... ok
+test comparison_11_7 ... ok
+test comparison_12_0 ... ok
+test comparison_12_1 ... ok
+test comparison_12_2 ... ok
+test comparison_12_3 ... ok
+test comparison_12_4 ... ok
+test comparison_12_5 ... ok
+test alias_4_2 ... ok
+test alias_4_0 ... ok
+test alias_3_4 ... ok
+test alias_4_4 ... ok
+test comparison_12_6 ... ok
+test comparison_12_7 ... ok
+test comparison_13_3 ... ok
+test alias_4_5 ... ok
+test alias_3_3 ... ok
+test comparison_13_5 ... ok
+test comparison_13_4 ... ok
+test alias_3_2 ... ok
+test comparison_13_0 ... ok
+test comparison_13_7 ... ok
+test comparison_14_0 ... ok
+test comparison_14_1 ... ok
+test comparison_14_3 ... ok
+test comparison_13_6 ... ok
+test comparison_14_4 ... ok
+test comparison_14_2 ... ok
+test comparison_14_5 ... ok
+test comparison_15_0 ... ok
+test comparison_14_7 ... ok
+test comparison_15_1 ... ok
+test comparison_15_3 ... ok
+test comparison_15_2 ... ok
+test comparison_15_4 ... ok
+test comparison_15_6 ... ok
+test comparison_15_5 ... ok
+test comparison_15_7 ... ok
+test comparison_1_1 ... ok
+test comparison_1_3 ... ok
+test comparison_1_4 ... ok
+test comparison_1_5 ... ok
+test comparison_1_2 ... ok
+test comparison_2_1 ... ok
+test comparison_2_0 ... ok
+test comparison_2_2 ... ok
+test comparison_1_7 ... ok
+test comparison_1_6 ... ok
+test comparison_2_3 ... ok
+test comparison_2_5 ... ok
+test comparison_2_6 ... ok
+test comparison_2_7 ... ok
+test comparison_3_0 ... ok
+test comparison_2_4 ... ok
+test comparison_3_1 ... ok
+test comparison_3_3 ... ok
+test comparison_3_2 ... ok
+test comparison_3_5 ... ok
+test comparison_3_6 ... ok
+test comparison_3_7 ... ok
+test comparison_4_0 ... ok
+test comparison_4_1 ... ok
+test comparison_4_2 ... ok
+test comparison_4_3 ... ok
+test comparison_4_4 ... ok
+test comparison_4_5 ... ok
+test comparison_4_6 ... ok
+test comparison_4_7 ... ok
+test comparison_5_0 ... ok
+test comparison_5_1 ... ok
+test comparison_5_2 ... ok
+test comparison_5_3 ... ok
+test comparison_3_4 ... ok
+test comparison_5_4 ... ok
+test comparison_5_5 ... ok
+test comparison_5_6 ... ok
+test comparison_5_7 ... ok
+test comparison_6_1 ... ok
+test comparison_6_0 ... ok
+test comparison_6_2 ... ok
+test comparison_6_4 ... ok
+test comparison_6_3 ... ok
+test comparison_6_5 ... ok
+test comparison_6_6 ... ok
+test comparison_6_7 ... ok
+test comparison_7_2 ... ok
+test comparison_7_1 ... ok
+test comparison_7_0 ... ok
+test comparison_7_3 ... ok
+test comparison_7_4 ... ok
+test comparison_7_5 ... ok
+test comparison_7_6 ... ok
+test comparison_7_7 ... ok
+test comparison_8_0 ... ok
+test comparison_8_1 ... ok
+test comparison_8_2 ... ok
+test comparison_8_3 ... ok
+test comparison_8_4 ... ok
+test comparison_8_6 ... ok
+test comparison_9_0 ... ok
+test comparison_8_7 ... ok
+test comparison_9_1 ... ok
+test comparison_9_2 ... ok
+test comparison_9_3 ... ok
+test comparison_9_4 ... ok
+test comparison_9_5 ... ok
+test comparison_9_7 ... ok
+test division_0_2 ... ok
+test comparison_14_6 ... ok
+test comparison_13_2 ... ok
+test division_0_0 ... ok
+test comparison_1_0 ... ok
+test comparison_13_1 ... ok
+test division_0_1 ... ok
+test division_0_4 ... ok
+test division_0_3 ... ok
+test comparison_8_5 ... ok
+test comparison_9_6 ... ok
+test division_0_5 ... ok
+test division_10_0 ... ok
+test division_0_6 ... ok
+test division_0_7 ... ok
+test division_10_1 ... ok
+test division_10_7 ... ok
+test division_10_2 ... ok
+test division_10_3 ... ok
+test division_10_4 ... ok
+test division_10_6 ... ok
+test division_11_0 ... ok
+test division_11_2 ... ok
+test division_10_5 ... ok
+test division_12_0 ... ok
+test division_11_3 ... ok
+test division_12_3 ... ok
+test division_12_5 ... ok
+test division_12_6 ... ok
+test division_12_7 ... ok
+test division_13_0 ... ok
+test division_13_1 ... ok
+test division_13_2 ... ok
+test division_13_3 ... ok
+test division_13_4 ... ok
+test division_13_5 ... ok
+test division_11_5 ... ok
+test division_12_4 ... ok
+test division_11_1 ... ok
+test division_11_6 ... ok
+test division_12_2 ... ok
+test division_11_7 ... ok
+test division_11_4 ... ok
+test division_13_7 ... ok
+test division_13_6 ... ok
+test division_14_1 ... ok
+test division_12_1 ... ok
+test division_14_0 ... ok
+test division_14_5 ... ok
+test division_15_2 ... ok
+test division_14_7 ... ok
+test division_15_1 ... ok
+test division_15_5 ... ok
+test division_14_3 ... ok
+test division_1_0 ... ok
+test division_14_2 ... ok
+test division_15_6 ... ok
+test division_1_3 ... ok
+test division_1_4 ... ok
+test division_15_7 ... ok
+test division_14_6 ... ok
+test division_15_3 ... ok
+test division_14_4 ... ok
+test division_15_0 ... ok
+test division_15_4 ... ok
+test division_1_1 ... ok
+test division_1_6 ... ok
+test division_2_1 ... ok
+test division_1_2 ... ok
+test division_1_7 ... ok
+test division_1_5 ... ok
+test division_2_0 ... ok
+test division_2_2 ... ok
+test division_3_2 ... ok
+test division_3_4 ... ok
+test division_3_5 ... ok
+test division_3_6 ... ok
+test division_3_7 ... ok
+test division_4_0 ... ok
+test division_4_1 ... ok
+test division_4_2 ... ok
+test division_4_3 ... ok
+test division_4_4 ... ok
+test division_4_5 ... ok
+test division_4_6 ... ok
+test division_4_7 ... ok
+test division_5_0 ... ok
+test division_5_1 ... ok
+test division_5_2 ... ok
+test division_5_3 ... ok
+test division_5_4 ... ok
+test division_5_5 ... ok
+test division_5_6 ... ok
+test division_5_7 ... ok
+test division_6_0 ... ok
+test division_6_1 ... ok
+test division_6_2 ... ok
+test division_3_3 ... ok
+test division_2_4 ... ok
+test division_3_0 ... ok
+test division_2_6 ... ok
+test division_2_3 ... ok
+test division_3_1 ... ok
+test division_2_5 ... ok
+test division_2_7 ... ok
+test division_6_4 ... ok
+test division_6_3 ... ok
+test division_7_4 ... ok
+test division_7_2 ... ok
+test division_7_0 ... ok
+test division_7_3 ... ok
+test division_7_6 ... ok
+test division_8_0 ... ok
+test division_6_7 ... ok
+test division_7_7 ... ok
+test division_6_6 ... ok
+test division_7_1 ... ok
+test division_7_5 ... ok
+test division_6_5 ... ok
+test division_8_2 ... ok
+test division_8_7 ... ok
+test division_8_3 ... ok
+test division_8_4 ... ok
+test division_9_5 ... ok
+test division_8_1 ... ok
+test division_9_7 ... ok
+test division_9_1 ... ok
+test division_9_4 ... ok
+test index_0_0 ... ok
+test index_0_3 ... ok
+test index_0_1 ... ok
+test index_0_4 ... ok
+test division_9_0 ... ok
+test division_9_2 ... ok
+test division_9_6 ... ok
+test division_8_5 ... ok
+test division_8_6 ... ok
+test division_9_3 ... ok
+test index_0_2 ... ok
+test index_1_1 ... ok
+test index_0_5 ... ok
+test index_1_0 ... ok
+test index_1_2 ... ok
+test index_1_4 ... ok
+test index_1_3 ... ok
+test index_1_5 ... ok
+test index_2_5 ... ok
+test index_2_4 ... ok
+test index_3_1 ... ok
+test index_3_0 ... ok
+test index_3_2 ... ok
+test index_3_5 ... ok
+test index_3_4 ... ok
+test index_4_1 ... ok
+test index_4_0 ... ok
+test index_3_3 ... ok
+test index_2_0 ... ok
+test index_2_3 ... ok
+test index_2_1 ... ok
+test index_2_2 ... ok
+test index_4_2 ... ok
+test index_5_0 ... ok
+test index_5_4 ... ok
+test range_0_1 ... ok
+test index_5_2 ... ok
+test range_0_2 ... ok
+test range_0_4 ... ok
+test range_0_3 ... ok
+test range_1_0 ... ok
+test index_4_3 ... ok
+test index_4_4 ... ok
+test index_4_5 ... ok
+test range_1_1 ... ok
+test range_1_5 ... ok
+test range_0_5 ... ok
+test index_5_3 ... ok
+test range_1_2 ... ok
+test range_0_0 ... ok
+test index_5_5 ... ok
+test index_5_1 ... ok
+test range_1_3 ... ok
+test range_1_4 ... ok
+test range_2_0 ... ok
+test range_3_1 ... ok
+test range_3_0 ... ok
+test range_3_3 ... ok
+test range_2_5 ... ok
+test range_2_2 ... ok
+test range_2_1 ... ok
+test range_2_3 ... ok
+test range_3_4 ... ok
+test range_2_4 ... ok
+test range_4_4 ... ok
+test range_4_0 ... ok
+test range_4_1 ... ok
+test range_4_3 ... ok
+test range_4_2 ... ok
+test range_4_5 ... ok
+test range_5_0 ... ok
+test range_3_5 ... ok
+test range_3_2 ... ok
+test range_5_5 ... ok
+test range_5_3 ... ok
+test range_5_1 ... ok
+test range_5_4 ... ok
+test range_5_2 ... ok
+
+test result: ok. 400 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/pipeline.rs (target/release/build/astra/fc00d226531965a7/out/pipeline-fc00d226531965a7)
+
+running 85 tests
+test argument_binding_and_imports ... ok
+[Logging.info] ok
+test arithmetic_and_variables ... ok
+test calls_and_short_circuit ... ok
+test class_bound_method_and_constructor_are_gc_roots ... ok
+test class_diagnostics_and_field_shadowing ... ok
+test automation_checks_limits_and_contracts ... ok
+test classes_constructor_methods_and_instance_fields ... ok
+test break_continue_nested_loops ... ok
+test collection_return_and_rhs_before_target ... ok
+test classes_in_modules_and_methods_see_module_globals ... ok
+test collection_errors_are_diagnostics ... ok
+test arity_callability_and_semantic_errors ... ok
+test dictionary_order_duplicates_and_structural_equality ... ok
+test dictionary_pass_by_reference_and_loop_return ... ok
+test examples_match_expected_output ... ok
+test context_cleanup_and_immutable_collections ... ok
+test exceptions_cross_frames_and_keep_payload_alive ... ok
+test exceptions_local_and_normal_paths ... ok
+test compiler_bytecode_passes_verifier ... ok
+test exceptions_require_complete_syntax ... ok
+test cycles_format_and_compare_without_recursion_overflow ... ok
+test dictionary_index_transition_preserves_replaced_values_and_order ... ok
+test exceptions_return_removes_handlers ... ok
+test exceptions_nested_handlers_and_loop_exits ... ok
+test exceptions_retry_module_initialization ... ok
+test exceptions_do_not_hide_resource_limits ... ok
+test folded_values_preserve_failure_paths_and_unreachable_returns ... ok
+test function_value_alias_and_mutual_recursion ... ok
+test functions_example_matches_expected_output ... ok
+test functions_parameters_and_recursive_calls ... ok
+test gc_preserves_stack_iterator_globals_and_locals ... ok
+test exact_large_integer_comparison ... ok
+test collections_example_matches_expected_output ... ok
+test collections_iterate_and_unicode_strings ... ok
+test gc_reclaims_many_cyclic_temporaries ... ok
+test globals_locals_and_implicit_return ... ok
+test iteration_and_range_errors ... ok
+test instance_cycles_are_reclaimed ... ok
+test iteration_example_matches_expected_output ... ok
+test iterator_cleanup_when_returning_from_nested_loops ... ok
+test json_roundtrip_shared_references_and_gc ... ok
+test list_dictionary_indexing_and_aliases ... ok
+test math_module_constants_functions_and_aliases ... ok
+test math_more_functions_and_precision_cases ... ok
+test mathematical_domain_arity_and_type_errors ... ok
+test modules_initialize_once_and_use_separate_namespaces ... ok
+test modules_reject_missing_circular_and_readonly_exports ... ok
+test multiline_errors ... ok
+test multiline_literals_and_operator_continuation ... ok
+test multiline_module_exports_and_defaults ... ok
+test multiline_signature_and_method_stage ... ok
+test native_module_is_reserved_and_immutable ... ok
+test nested_call_operands_and_evaluation_order ... ok
+test nested_module_import_and_local_alias ... ok
+test indentation_and_branching ... ok
+test json_rejects_cycles_invalid_values_and_limits ... ok
+test invalid_bytecode_is_reported ... ok
+test exceptions_uncaught_report_origin ... ok
+test fast_integer_ops_preserve_overflow_and_dynamic_fallback ... ok
+test optimized_iteration_keeps_targets_and_closes_handlers ... ok
+test for_iterable_evaluated_once_and_builtin_aliasing ... ok
+test function_disassembly_labels ... ok
+test parser_limits_large_expressions_and_blocks ... ok
+test pipeline_order_and_short_circuit ... ok
+test pooled_frames_do_not_keep_collected_objects_alive ... ok
+test pipeline_calls_and_defaults ... ok
+test polymorphic_method_cache_observes_shadowing ... ok
+test recycled_locals_never_leak_values_between_calls ... ok
+test runtime_diagnostics ... ok
+test short_circuit_and_truthiness ... ok
+test signed_integer_boundary_and_invalid_not ... ok
+test recursion_limit_and_early_return ... ok
+test range_variants_and_empty_ranges ... ok
+test random_seed_is_reproducible_and_state_is_vm_local ... ok
+test random_shuffle_and_random_errors ... ok
+test range_boundary_without_overflow ... ok
+test statistics_bounds_and_native_budget ... ok
+test statistics_list_range_and_fsum ... ok
+test strings_and_comments ... ok
+test vars_scope_and_soft_keyword ... ok
+test time_clocks_no_sleep_or_external_io ... ok
+test unreachable_cycles_and_live_bound_receivers ... ok
+test shared_dags_do_not_expand_without_bound ... ok
+test object_and_dictionary_benchmarks_match_python ... ok
+test benchmark_fixtures_match_python_reference ... ok
+
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/stdlib_differential.rs (target/release/build/astra/2725bcbc6f95c00c/out/stdlib_differential-2725bcbc6f95c00c)
+
+running 3 tests
+test python_stdlib_json ... ok
+test python_stdlib_math ... ok
+test python_stdlib_statistics ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/astra-bytecode/37c2e421cfb0469a/out/astra_bytecode-37c2e421cfb0469a)
+
+running 9 tests
+test codec::tests::rejects_corruption_and_invalid_programs ... ok
+test verifier::tests::checks_exception_edges_and_protected_operands ... ok
+test verifier::tests::accepts_infinite_balanced_loop ... ok
+test verifier::tests::iterator_and_return_cleanup_stack_effects ... ok
+test verifier::tests::checks_function_metadata_and_chunk_context ... ok
+test verifier::tests::rejects_bad_operands_and_stack ... ok
+test verifier::tests::rejects_invalid_collection_bytecode ... ok
+test verifier::tests::rejects_inconsistent_join_and_growing_loop ... ok
+test verifier::tests::validates_stack_and_reports_maximum ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/astra-compiler/ca3e68465dcb9400/out/astra_compiler-ca3e68465dcb9400)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/astra-stdlib/d927f54727284d65/out/astra_stdlib-d927f54727284d65)
+
+running 2 tests
+test json::tests::strict_json_grammar_and_unicode ... ok
+test json::tests::json_limits ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/release/build/astra-syntax/7ddc73f62a279a19/out/astra_syntax-7ddc73f62a279a19)
+
+running 3 tests
+test parser::fuzz_smoke::deterministic_small_malformed_sources_never_panic ... ok
+test parser::tests::rejects_invalid_syntax ... ok
+test lexer::tests::indentation_and_comments ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/astra-vm/7421f3974ad317a7/out/astra_vm-7421f3974ad317a7)
+
+running 2 tests
+test heap::tests::iterative_mark_walk_preserves_deep_graph_and_iterator_root ... ok
+test heap::tests::mark_sweep_reclaims_cycles_and_reuses_slots ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests astra_bytecode
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_compiler
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_stdlib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_syntax
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra_vm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
++ cargo build --locked --workspace --release
+    Finished `release` profile [optimized] target(s) in 0.04s
++ cargo run --locked --release -p astra -- run examples/hello.astra
+    Finished `release` profile [optimized] target(s) in 0.04s
+     Running `target/release/astra run examples/hello.astra`
+Olá, Astra
+Versão: 0.1
++ cargo run --locked --release -p astra -- run examples/fibonacci.astra
+    Finished `release` profile [optimized] target(s) in 0.06s
+     Running `target/release/astra run examples/fibonacci.astra`
+0
+1
+1
+2
+3
+5
+8
+13
+21
+34
++ cargo run --locked --release -p astra -- run examples/stdlib.astra
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running `target/release/astra run examples/stdlib.astra`
+Square root: 12.0
+{"mean":54.19,"median":53.0,"stdev":27.136651945070135}
++ cargo run --locked --release -p astra -- run examples/exceptions.astra
+    Finished `release` profile [optimized] target(s) in 0.09s
+     Running `target/release/astra run examples/exceptions.astra`
+2
+negative input
+4
++ cargo run --locked --release -p astra -- run examples/automation.astra
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running `target/release/astra run examples/automation.astra`
+Astra True
+1970-01-01T00:00:00Z None
++ cargo run --locked --release -p astra -- run examples/collections.astra
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running `target/release/astra run examples/collections.astra`
+Astra 16.25
+["name", "scores", "average"]
++ cargo run --locked --release -p astra -- run examples/roadmap07.astra
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running `target/release/astra run examples/roadmap07.astra`
+REPORT [8, 5]
+ok
++ cargo run --locked --release -p astra -- run examples/declarations.astra
+    Finished `release` profile [optimized] target(s) in 0.07s
+     Running `target/release/astra run examples/declarations.astra`
+ADM = 1750
++ cargo run --locked --release -p astra -- run examples/total.astra
+    Finished `release` profile [optimized] target(s) in 0.08s
+     Running `target/release/astra run examples/total.astra`
+250.0
++ cargo run --locked --release -p astra -- run examples/relatorio09.astra
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running `target/release/astra run examples/relatorio09.astra`
+ADM 20000 2
+BPG 8000 1
+ADM = 20000 centavos
+BPG = 8000 centavos
+[16000, 40000]
++ cargo run --locked --release -p astra -- run examples/contas09.astra
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running `target/release/astra run examples/contas09.astra`
+ContaComTaxa True
+398
+True True
++ cargo run --locked --release -p astra -- run examples/paralelo09.astra
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running `target/release/astra run examples/paralelo09.astra`
+4
+16
+36
+64
++ cargo run --locked --release -p astra -- run examples/fabrica15.astra
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running `target/release/astra run examples/fabrica15.astra`
+Especial 110
+True
++ python tools/benchmark.py --reference-only
+{
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "processor": "",
+  "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+  "runs": 7,
+  "process_wall_time_includes_startup": true,
+  "cases": [
+    {
+      "name": "arithmetic",
+      "expected_stdout": "14399055\n"
+    },
+    {
+      "name": "calls",
+      "expected_stdout": "15000550000\n"
+    },
+    {
+      "name": "collections",
+      "expected_stdout": "1000350000 20001 20005\n"
+    },
+    {
+      "name": "dictionaries",
+      "expected_stdout": "2398830 50000\n"
+    },
+    {
+      "name": "objects",
+      "expected_stdout": "2499950000 100000\n"
+    },
+    {
+      "name": "startup",
+      "expected_stdout": "42\n"
+    }
+  ],
+  "note": "Python outputs only; no Astra executable or performance comparison."
+}
+=== Rust 1.74.0 • cargo test --locked --workspace em debug e release, dependências locais via cargo vendor ===
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling memchr v2.8.4
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+   Compiling itoa v1.0.19
+   Compiling serde_json v1.0.140
+   Compiling ryu v1.0.23
+   Compiling version_check v0.9.5
+   Compiling powerfmt v0.2.0
+   Compiling regex-syntax v0.8.12
+   Compiling typenum v1.20.1
+   Compiling deranged v0.3.11
+   Compiling astra-syntax v0.10.0 (./crates/syntax)
+   Compiling generic-array v0.14.7
+   Compiling time-core v0.1.2
+   Compiling num-conv v0.1.0
+   Compiling aho-corasick v1.1.5
+   Compiling csv-core v0.1.13
+   Compiling time v0.3.36
+   Compiling cpufeatures v0.2.17
+   Compiling cfg-if v1.0.5
+   Compiling syn v3.0.10
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling regex-automata v0.4.19
+   Compiling serde_derive v1.0.230
+   Compiling regex v1.13.2
+   Compiling csv v1.3.1
+   Compiling astra-bytecode v0.10.0 (./crates/bytecode)
+   Compiling astra-stdlib v0.10.0 (./crates/stdlib)
+   Compiling astra-compiler v0.10.0 (./crates/compiler)
+   Compiling astra-vm v0.10.0 (./crates/vm)
+   Compiling astra v0.10.0 (./crates/cli)
+    Finished test [unoptimized + debuginfo] target(s) in 18.56s
+     Running unittests src/main.rs (/tmp/target174/debug/deps/astra-5899013025b580cf)
+
+running 1 test
+test tests::native_imports_never_require_sibling_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commands.rs (/tmp/target174/debug/deps/commands-fce7a9f34aff3c4b)
+
+running 7 tests
+test lsp_opens_and_clears_diagnostics ... ok
+test packages_files_and_arguments ... ok
+test parser_reports_source_position ... ok
+test bytecode_survives_source_removal ... ok
+test multiline_tools_and_image ... ok
+test repl_format_debug_profile ... ok
+test locked_reinstall_rejects_changed_source ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/differential.rs (/tmp/target174/debug/deps/differential-e42a6b38c2882db1)
+
+running 5 tests
+test python_oracle_arithmetic ... ok
+test python_oracle_logic ... ok
+test python_oracle_functions ... ok
+test python_oracle_ranges ... ok
+test python_oracle_collections ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/f15.rs (/tmp/target174/debug/deps/f15-a4774623bcb9b7f1)
+
+running 11 tests
+test inherited_factory_and_detached_method ... ok
+test invalid_class_methods ... ok
+test method_kind_overrides ... ok
+test lexical_super_dynamic_class ... ok
+test fields_survive_promotion_and_collection ... ok
+test inherited_method_cache_and_instance_shadow ... ok
+test legacy_class_image ... ok
+test malformed_method_metadata ... ok
+test list_store_and_arithmetic_fallback ... ok
+test session_keeps_field_identity ... ok
+test polymorphism_and_shadowing ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/language07.rs (/tmp/target174/debug/deps/language07-92fb91e17a31cc42)
+
+running 13 tests
+test classes_and_operators ... ok
+test expressions_and_scope ... ok
+test field_promotion_keeps_references_and_shadowing ... ok
+test dispatch_and_errors ... ok
+test functions_and_annotations ... ok
+test reject_invalid_bytecode ... ok
+test methods ... ok
+test match_literal_only ... ok
+test generators_are_lazy_and_resumable ... ok
+test receiver_once_and_bound_methods ... ok
+test reject_invalid_syntax_and_operands ... ok
+test suspended_handlers_and_gc_roots ... ok
+test slice_bounds_and_nested_capture ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/language09.rs (/tmp/target174/debug/deps/language09-d15818447dea9d50)
+
+running 21 tests
+test attempt ... ok
+test attempt_multiline_and_compatibility ... ok
+test classes ... ok
+test lexical_super_and_static_dispatch ... ok
+test functions ... ok
+test dictionary_index_after_removal ... ok
+test comprehension_shadow_and_nested_scope ... ok
+test grouped_empty_and_aliases ... ok
+test comprehensions ... ok
+test fallback_missing_file_with_permission ... ok
+test forged_metadata_and_opcode ... ok
+test mapping ... ok
+test queries ... ok
+test no_bypass_of_limits_or_observers ... ok
+test parallel ... ok
+test vectors ... ok
+test grouping_is_stable_and_ordered ... ok
+test worker_cannot_modify_parent_or_open_host_files ... ok
+test sum_boundaries ... ok
+test malformed_cases ... ok
+test quick_and_generic_are_equivalent ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+
+     Running tests/matrix.rs (/tmp/target174/debug/deps/matrix-2328ad54ac3d4183)
+
+running 400 tests
+test alias_0_0 ... ok
+test alias_0_1 ... ok
+test alias_1_1 ... ok
+test alias_0_2 ... ok
+test alias_1_2 ... ok
+test alias_0_4 ... ok
+test alias_0_5 ... ok
+test alias_1_0 ... ok
+test alias_0_3 ... ok
+test alias_1_3 ... ok
+test alias_1_4 ... ok
+test alias_1_5 ... ok
+test alias_2_0 ... ok
+test alias_2_1 ... ok
+test alias_2_2 ... ok
+test alias_2_3 ... ok
+test alias_2_4 ... ok
+test alias_2_5 ... ok
+test alias_3_0 ... ok
+test alias_3_1 ... ok
+test alias_4_2 ... ok
+test alias_3_2 ... ok
+test alias_4_3 ... ok
+test alias_3_4 ... ok
+test alias_4_0 ... ok
+test alias_4_4 ... ok
+test alias_4_5 ... ok
+test alias_4_1 ... ok
+test alias_3_5 ... ok
+test alias_3_3 ... ok
+test alias_5_0 ... ok
+test alias_5_1 ... ok
+test alias_5_2 ... ok
+test alias_5_3 ... ok
+test alias_5_4 ... ok
+test alias_5_5 ... ok
+test call_0_0 ... ok
+test call_0_1 ... ok
+test call_0_2 ... ok
+test call_0_3 ... ok
+test call_0_4 ... ok
+test call_0_5 ... ok
+test call_1_0 ... ok
+test call_1_1 ... ok
+test call_1_2 ... ok
+test call_1_3 ... ok
+test call_1_4 ... ok
+test call_2_0 ... ok
+test call_1_5 ... ok
+test call_2_1 ... ok
+test call_2_2 ... ok
+test call_2_3 ... ok
+test call_2_4 ... ok
+test call_2_5 ... ok
+test call_3_0 ... ok
+test call_3_1 ... ok
+test call_3_2 ... ok
+test call_3_3 ... ok
+test call_3_4 ... ok
+test call_3_5 ... ok
+test call_4_0 ... ok
+test call_4_1 ... ok
+test call_4_5 ... ok
+test call_5_0 ... ok
+test call_5_1 ... ok
+test call_5_2 ... ok
+test call_5_3 ... ok
+test call_5_4 ... ok
+test call_5_5 ... ok
+test comparison_0_0 ... ok
+test comparison_0_1 ... ok
+test comparison_0_2 ... ok
+test comparison_0_3 ... ok
+test comparison_0_4 ... ok
+test comparison_0_5 ... ok
+test comparison_0_6 ... ok
+test comparison_0_7 ... ok
+test comparison_10_0 ... ok
+test comparison_10_1 ... ok
+test comparison_10_3 ... ok
+test comparison_10_4 ... ok
+test comparison_10_5 ... ok
+test comparison_10_6 ... ok
+test comparison_10_7 ... ok
+test comparison_11_0 ... ok
+test comparison_11_1 ... ok
+test comparison_11_2 ... ok
+test comparison_11_3 ... ok
+test comparison_11_4 ... ok
+test comparison_11_5 ... ok
+test comparison_10_2 ... ok
+test comparison_11_6 ... ok
+test call_4_2 ... ok
+test comparison_11_7 ... ok
+test call_4_4 ... ok
+test call_4_3 ... ok
+test comparison_12_3 ... ok
+test comparison_12_4 ... ok
+test comparison_12_5 ... ok
+test comparison_12_2 ... ok
+test comparison_12_1 ... ok
+test comparison_12_7 ... ok
+test comparison_13_0 ... ok
+test comparison_12_0 ... ok
+test comparison_12_6 ... ok
+test comparison_13_4 ... ok
+test comparison_13_2 ... ok
+test comparison_13_3 ... ok
+test comparison_13_1 ... ok
+test comparison_13_6 ... ok
+test comparison_13_7 ... ok
+test comparison_14_1 ... ok
+test comparison_14_3 ... ok
+test comparison_13_5 ... ok
+test comparison_15_1 ... ok
+test comparison_15_2 ... ok
+test comparison_15_3 ... ok
+test comparison_15_4 ... ok
+test comparison_14_7 ... ok
+test comparison_14_0 ... ok
+test comparison_15_0 ... ok
+test comparison_1_1 ... ok
+test comparison_1_0 ... ok
+test comparison_1_2 ... ok
+test comparison_1_3 ... ok
+test comparison_15_5 ... ok
+test comparison_15_6 ... ok
+test comparison_1_4 ... ok
+test comparison_1_5 ... ok
+test comparison_1_6 ... ok
+test comparison_2_0 ... ok
+test comparison_2_1 ... ok
+test comparison_2_2 ... ok
+test comparison_2_3 ... ok
+test comparison_14_2 ... ok
+test comparison_1_7 ... ok
+test comparison_14_4 ... ok
+test comparison_14_6 ... ok
+test comparison_2_4 ... ok
+test comparison_2_5 ... ok
+test comparison_14_5 ... ok
+test comparison_15_7 ... ok
+test comparison_2_6 ... ok
+test comparison_3_1 ... ok
+test comparison_2_7 ... ok
+test comparison_3_4 ... ok
+test comparison_3_7 ... ok
+test comparison_4_0 ... ok
+test comparison_4_2 ... ok
+test comparison_4_3 ... ok
+test comparison_4_5 ... ok
+test comparison_4_6 ... ok
+test comparison_4_7 ... ok
+test comparison_4_1 ... ok
+test comparison_5_0 ... ok
+test comparison_5_2 ... ok
+test comparison_5_4 ... ok
+test comparison_5_5 ... ok
+test comparison_5_6 ... ok
+test comparison_5_7 ... ok
+test comparison_6_0 ... ok
+test comparison_6_1 ... ok
+test comparison_6_2 ... ok
+test comparison_6_3 ... ok
+test comparison_6_4 ... ok
+test comparison_6_5 ... ok
+test comparison_6_6 ... ok
+test comparison_6_7 ... ok
+test comparison_7_0 ... ok
+test comparison_3_3 ... ok
+test comparison_3_5 ... ok
+test comparison_3_6 ... ok
+test comparison_3_0 ... ok
+test comparison_4_4 ... ok
+test comparison_7_2 ... ok
+test comparison_5_1 ... ok
+test comparison_3_2 ... ok
+test comparison_7_3 ... ok
+test comparison_5_3 ... ok
+test comparison_7_1 ... ok
+test comparison_7_5 ... ok
+test comparison_7_4 ... ok
+test comparison_8_3 ... ok
+test comparison_8_2 ... ok
+test comparison_8_1 ... ok
+test comparison_7_6 ... ok
+test comparison_8_0 ... ok
+test comparison_7_7 ... ok
+test comparison_9_2 ... ok
+test comparison_9_1 ... ok
+test comparison_8_6 ... ok
+test comparison_8_7 ... ok
+test comparison_9_0 ... ok
+test comparison_8_4 ... ok
+test comparison_8_5 ... ok
+test comparison_9_5 ... ok
+test division_0_0 ... ok
+test division_0_1 ... ok
+test division_0_2 ... ok
+test division_0_3 ... ok
+test comparison_9_6 ... ok
+test comparison_9_7 ... ok
+test comparison_9_3 ... ok
+test comparison_9_4 ... ok
+test division_0_4 ... ok
+test division_10_4 ... ok
+test division_10_0 ... ok
+test division_10_7 ... ok
+test division_0_5 ... ok
+test division_10_3 ... ok
+test division_10_6 ... ok
+test division_10_2 ... ok
+test division_10_5 ... ok
+test division_11_0 ... ok
+test division_0_6 ... ok
+test division_11_2 ... ok
+test division_0_7 ... ok
+test division_10_1 ... ok
+test division_11_7 ... ok
+test division_11_1 ... ok
+test division_12_2 ... ok
+test division_12_3 ... ok
+test division_11_6 ... ok
+test division_11_5 ... ok
+test division_12_1 ... ok
+test division_12_0 ... ok
+test division_11_3 ... ok
+test division_12_4 ... ok
+test division_11_4 ... ok
+test division_12_6 ... ok
+test division_12_7 ... ok
+test division_13_1 ... ok
+test division_13_2 ... ok
+test division_13_4 ... ok
+test division_13_0 ... ok
+test division_13_3 ... ok
+test division_13_5 ... ok
+test division_13_6 ... ok
+test division_14_0 ... ok
+test division_14_1 ... ok
+test division_14_2 ... ok
+test division_14_5 ... ok
+test division_14_3 ... ok
+test division_13_7 ... ok
+test division_14_7 ... ok
+test division_14_6 ... ok
+test division_15_4 ... ok
+test division_15_1 ... ok
+test division_12_5 ... ok
+test division_15_3 ... ok
+test division_15_6 ... ok
+test division_15_2 ... ok
+test division_15_0 ... ok
+test division_1_5 ... ok
+test division_1_2 ... ok
+test division_1_3 ... ok
+test division_1_1 ... ok
+test division_14_4 ... ok
+test division_1_4 ... ok
+test division_1_6 ... ok
+test division_2_1 ... ok
+test division_2_2 ... ok
+test division_1_7 ... ok
+test division_15_5 ... ok
+test division_2_4 ... ok
+test division_2_3 ... ok
+test division_2_5 ... ok
+test division_2_7 ... ok
+test division_3_0 ... ok
+test division_3_5 ... ok
+test division_3_6 ... ok
+test division_3_7 ... ok
+test division_4_0 ... ok
+test division_4_1 ... ok
+test division_4_2 ... ok
+test division_4_3 ... ok
+test division_4_4 ... ok
+test division_4_5 ... ok
+test division_4_6 ... ok
+test division_4_7 ... ok
+test division_5_0 ... ok
+test division_2_0 ... ok
+test division_3_2 ... ok
+test division_3_3 ... ok
+test division_3_1 ... ok
+test division_5_1 ... ok
+test division_5_3 ... ok
+test division_5_2 ... ok
+test division_3_4 ... ok
+test division_15_7 ... ok
+test division_1_0 ... ok
+test division_5_6 ... ok
+test division_5_7 ... ok
+test division_5_4 ... ok
+test division_6_4 ... ok
+test division_6_5 ... ok
+test division_6_6 ... ok
+test division_6_7 ... ok
+test division_6_2 ... ok
+test division_2_6 ... ok
+test division_6_0 ... ok
+test division_6_3 ... ok
+test division_5_5 ... ok
+test division_6_1 ... ok
+test division_7_0 ... ok
+test division_7_3 ... ok
+test division_7_1 ... ok
+test division_8_0 ... ok
+test division_7_6 ... ok
+test division_8_4 ... ok
+test division_8_2 ... ok
+test division_7_4 ... ok
+test division_7_7 ... ok
+test division_7_5 ... ok
+test division_8_3 ... ok
+test division_8_1 ... ok
+test division_7_2 ... ok
+test division_9_0 ... ok
+test division_9_4 ... ok
+test division_8_7 ... ok
+test division_8_5 ... ok
+test division_9_3 ... ok
+test division_9_2 ... ok
+test division_9_5 ... ok
+test division_8_6 ... ok
+test division_9_1 ... ok
+test division_9_7 ... ok
+test index_0_3 ... ok
+test index_0_1 ... ok
+test index_0_2 ... ok
+test index_0_4 ... ok
+test index_0_5 ... ok
+test division_9_6 ... ok
+test index_0_0 ... ok
+test index_1_1 ... ok
+test index_1_3 ... ok
+test index_1_5 ... ok
+test index_1_4 ... ok
+test index_2_0 ... ok
+test index_1_2 ... ok
+test index_1_0 ... ok
+test index_2_2 ... ok
+test index_2_1 ... ok
+test index_3_2 ... ok
+test index_3_3 ... ok
+test index_3_5 ... ok
+test index_3_1 ... ok
+test index_2_4 ... ok
+test index_2_3 ... ok
+test index_2_5 ... ok
+test index_3_4 ... ok
+test index_4_4 ... ok
+test index_4_3 ... ok
+test index_5_0 ... ok
+test index_5_2 ... ok
+test index_4_5 ... ok
+test index_5_1 ... ok
+test index_4_1 ... ok
+test index_4_0 ... ok
+test index_3_0 ... ok
+test index_5_3 ... ok
+test index_4_2 ... ok
+test index_5_5 ... ok
+test index_5_4 ... ok
+test range_0_1 ... ok
+test range_0_3 ... ok
+test range_1_0 ... ok
+test range_1_1 ... ok
+test range_0_2 ... ok
+test range_0_4 ... ok
+test range_1_3 ... ok
+test range_1_4 ... ok
+test range_2_0 ... ok
+test range_1_2 ... ok
+test range_1_5 ... ok
+test range_0_0 ... ok
+test range_0_5 ... ok
+test range_2_1 ... ok
+test range_2_5 ... ok
+test range_3_3 ... ok
+test range_3_0 ... ok
+test range_2_4 ... ok
+test range_3_1 ... ok
+test range_2_3 ... ok
+test range_3_4 ... ok
+test range_3_5 ... ok
+test range_3_2 ... ok
+test range_2_2 ... ok
+test range_5_0 ... ok
+test range_4_5 ... ok
+test range_4_0 ... ok
+test range_5_3 ... ok
+test range_4_4 ... ok
+test range_4_2 ... ok
+test range_4_1 ... ok
+test range_5_1 ... ok
+test range_5_2 ... ok
+test range_4_3 ... ok
+test range_5_4 ... ok
+test range_5_5 ... ok
+
+test result: ok. 400 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/pipeline.rs (/tmp/target174/debug/deps/pipeline-e7882063f6a10b2c)
+
+running 85 tests
+test argument_binding_and_imports ... ok
+test arithmetic_and_variables ... ok
+test arity_callability_and_semantic_errors ... ok
+[Logging.info] ok
+test break_continue_nested_loops ... ok
+test class_diagnostics_and_field_shadowing ... ok
+test class_bound_method_and_constructor_are_gc_roots ... ok
+test calls_and_short_circuit ... ok
+test automation_checks_limits_and_contracts ... ok
+test classes_constructor_methods_and_instance_fields ... ok
+test collection_errors_are_diagnostics ... ok
+test classes_in_modules_and_methods_see_module_globals ... ok
+test collection_return_and_rhs_before_target ... ok
+test cycles_format_and_compare_without_recursion_overflow ... ok
+test dictionary_index_transition_preserves_replaced_values_and_order ... ok
+test dictionary_order_duplicates_and_structural_equality ... ok
+test dictionary_pass_by_reference_and_loop_return ... ok
+test exact_large_integer_comparison ... ok
+test examples_match_expected_output ... ok
+test exceptions_cross_frames_and_keep_payload_alive ... ok
+test collections_iterate_and_unicode_strings ... ok
+test collections_example_matches_expected_output ... ok
+test compiler_bytecode_passes_verifier ... ok
+test context_cleanup_and_immutable_collections ... ok
+test exceptions_return_removes_handlers ... ok
+test folded_values_preserve_failure_paths_and_unreachable_returns ... ok
+test exceptions_local_and_normal_paths ... ok
+test exceptions_nested_handlers_and_loop_exits ... ok
+test exceptions_require_complete_syntax ... ok
+test for_iterable_evaluated_once_and_builtin_aliasing ... ok
+test fast_integer_ops_preserve_overflow_and_dynamic_fallback ... ok
+test exceptions_uncaught_report_origin ... ok
+test exceptions_retry_module_initialization ... ok
+test function_disassembly_labels ... ok
+test exceptions_do_not_hide_resource_limits ... ok
+test function_value_alias_and_mutual_recursion ... ok
+test functions_example_matches_expected_output ... ok
+test gc_preserves_stack_iterator_globals_and_locals ... ok
+test globals_locals_and_implicit_return ... ok
+test functions_parameters_and_recursive_calls ... ok
+test indentation_and_branching ... ok
+test json_roundtrip_shared_references_and_gc ... ok
+test instance_cycles_are_reclaimed ... ok
+test invalid_bytecode_is_reported ... ok
+test iteration_and_range_errors ... ok
+test math_more_functions_and_precision_cases ... ok
+test mathematical_domain_arity_and_type_errors ... ok
+test iteration_example_matches_expected_output ... ok
+test modules_initialize_once_and_use_separate_namespaces ... ok
+test modules_reject_missing_circular_and_readonly_exports ... ok
+test iterator_cleanup_when_returning_from_nested_loops ... ok
+test multiline_errors ... ok
+test list_dictionary_indexing_and_aliases ... ok
+test multiline_literals_and_operator_continuation ... ok
+test nested_call_operands_and_evaluation_order ... ok
+test math_module_constants_functions_and_aliases ... ok
+test json_rejects_cycles_invalid_values_and_limits ... ok
+test gc_reclaims_many_cyclic_temporaries ... ok
+test multiline_module_exports_and_defaults ... ok
+test native_module_is_reserved_and_immutable ... ok
+test multiline_signature_and_method_stage ... ok
+test optimized_iteration_keeps_targets_and_closes_handlers ... ok
+test nested_module_import_and_local_alias ... ok
+test pipeline_order_and_short_circuit ... ok
+test random_shuffle_and_random_errors ... ok
+test pooled_frames_do_not_keep_collected_objects_alive ... ok
+test range_variants_and_empty_ranges ... ok
+test range_boundary_without_overflow ... ok
+test pipeline_calls_and_defaults ... ok
+test polymorphic_method_cache_observes_shadowing ... ok
+test random_seed_is_reproducible_and_state_is_vm_local ... ok
+test recursion_limit_and_early_return ... ok
+test recycled_locals_never_leak_values_between_calls ... ok
+test short_circuit_and_truthiness ... ok
+test signed_integer_boundary_and_invalid_not ... ok
+test statistics_bounds_and_native_budget ... ok
+test statistics_list_range_and_fsum ... ok
+test strings_and_comments ... ok
+test time_clocks_no_sleep_or_external_io ... ok
+test unreachable_cycles_and_live_bound_receivers ... ok
+test vars_scope_and_soft_keyword ... ok
+test parser_limits_large_expressions_and_blocks ... ok
+test runtime_diagnostics ... ok
+test shared_dags_do_not_expand_without_bound ... ok
+test object_and_dictionary_benchmarks_match_python ... ok
+test benchmark_fixtures_match_python_reference ... ok
+
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+     Running tests/stdlib_differential.rs (/tmp/target174/debug/deps/stdlib_differential-0893a4406e88aa6d)
+
+running 3 tests
+test python_stdlib_json ... ok
+test python_stdlib_math ... ok
+test python_stdlib_statistics ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/tmp/target174/debug/deps/astra_bytecode-db473ab0134bef82)
+
+running 9 tests
+test verifier::tests::accepts_infinite_balanced_loop ... ok
+test verifier::tests::checks_exception_edges_and_protected_operands ... ok
+test verifier::tests::iterator_and_return_cleanup_stack_effects ... ok
+test verifier::tests::rejects_bad_operands_and_stack ... ok
+test codec::tests::rejects_corruption_and_invalid_programs ... ok
+test verifier::tests::rejects_inconsistent_join_and_growing_loop ... ok
+test verifier::tests::rejects_invalid_collection_bytecode ... ok
+test verifier::tests::checks_function_metadata_and_chunk_context ... ok
+test verifier::tests::validates_stack_and_reports_maximum ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/debug/deps/astra_compiler-06a4ad98ed87914e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/debug/deps/astra_stdlib-0b7ba618428a244d)
+
+running 2 tests
+test json::tests::strict_json_grammar_and_unicode ... ok
+test json::tests::json_limits ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (/tmp/target174/debug/deps/astra_syntax-e4ce1cb7f3254d00)
+
+running 3 tests
+test parser::tests::rejects_invalid_syntax ... ok
+test lexer::tests::indentation_and_comments ... ok
+test parser::fuzz_smoke::deterministic_small_malformed_sources_never_panic ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/debug/deps/astra_vm-46a3e81ed82de00e)
+
+running 2 tests
+test heap::tests::mark_sweep_reclaims_cycles_and_reuses_slots ... ok
+test heap::tests::iterative_mark_walk_preserves_deep_graph_and_iterator_root ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-bytecode
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-compiler
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-stdlib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-syntax
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-vm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling memchr v2.8.4
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+   Compiling itoa v1.0.19
+   Compiling serde_json v1.0.140
+   Compiling ryu v1.0.23
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling powerfmt v0.2.0
+   Compiling regex-syntax v0.8.12
+   Compiling astra-syntax v0.10.0 (./crates/syntax)
+   Compiling deranged v0.3.11
+   Compiling generic-array v0.14.7
+   Compiling time-core v0.1.2
+   Compiling num-conv v0.1.0
+   Compiling aho-corasick v1.1.5
+   Compiling csv-core v0.1.13
+   Compiling syn v3.0.10
+   Compiling cpufeatures v0.2.17
+   Compiling cfg-if v1.0.5
+   Compiling time v0.3.36
+   Compiling block-buffer v0.10.4
+   Compiling regex-automata v0.4.19
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling serde_derive v1.0.230
+   Compiling regex v1.13.2
+   Compiling csv v1.3.1
+   Compiling astra-bytecode v0.10.0 (./crates/bytecode)
+   Compiling astra-stdlib v0.10.0 (./crates/stdlib)
+   Compiling astra-compiler v0.10.0 (./crates/compiler)
+   Compiling astra-vm v0.10.0 (./crates/vm)
+   Compiling astra v0.10.0 (./crates/cli)
+    Finished release [optimized] target(s) in 21.93s
+     Running unittests src/main.rs (/tmp/target174/release/deps/astra-1f39afc5902c8a8d)
+
+running 1 test
+test tests::native_imports_never_require_sibling_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/commands.rs (/tmp/target174/release/deps/commands-8bb1ab969a393f9b)
+
+running 7 tests
+test parser_reports_source_position ... ok
+test lsp_opens_and_clears_diagnostics ... ok
+test packages_files_and_arguments ... ok
+test bytecode_survives_source_removal ... ok
+test locked_reinstall_rejects_changed_source ... ok
+test repl_format_debug_profile ... ok
+test multiline_tools_and_image ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/differential.rs (/tmp/target174/release/deps/differential-07ac1dd490cd707f)
+
+running 5 tests
+test python_oracle_functions ... ok
+test python_oracle_logic ... ok
+test python_oracle_arithmetic ... ok
+test python_oracle_collections ... ok
+test python_oracle_ranges ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/f15.rs (/tmp/target174/release/deps/f15-d3dc3ebff32e131b)
+
+running 11 tests
+test invalid_class_methods ... ok
+test inherited_factory_and_detached_method ... ok
+test fields_survive_promotion_and_collection ... ok
+test inherited_method_cache_and_instance_shadow ... ok
+test legacy_class_image ... ok
+test lexical_super_dynamic_class ... ok
+test malformed_method_metadata ... ok
+test list_store_and_arithmetic_fallback ... ok
+test method_kind_overrides ... ok
+test session_keeps_field_identity ... ok
+test polymorphism_and_shadowing ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/language07.rs (/tmp/target174/release/deps/language07-26092b48500942fd)
+
+running 13 tests
+test dispatch_and_errors ... ok
+test classes_and_operators ... ok
+test expressions_and_scope ... ok
+test field_promotion_keeps_references_and_shadowing ... ok
+test functions_and_annotations ... ok
+test generators_are_lazy_and_resumable ... ok
+test match_literal_only ... ok
+test methods ... ok
+test receiver_once_and_bound_methods ... ok
+test reject_invalid_bytecode ... ok
+test reject_invalid_syntax_and_operands ... ok
+test slice_bounds_and_nested_capture ... ok
+test suspended_handlers_and_gc_roots ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/language09.rs (/tmp/target174/release/deps/language09-03bdf4c55a86b3dc)
+
+running 21 tests
+test attempt_multiline_and_compatibility ... ok
+test attempt ... ok
+test comprehension_shadow_and_nested_scope ... ok
+test classes ... ok
+test dictionary_index_after_removal ... ok
+test fallback_missing_file_with_permission ... ok
+test comprehensions ... ok
+test forged_metadata_and_opcode ... ok
+test functions ... ok
+test grouped_empty_and_aliases ... ok
+test lexical_super_and_static_dispatch ... ok
+test mapping ... ok
+test queries ... ok
+test vectors ... ok
+test no_bypass_of_limits_or_observers ... ok
+test grouping_is_stable_and_ordered ... ok
+test worker_cannot_modify_parent_or_open_host_files ... ok
+test parallel ... ok
+test sum_boundaries ... ok
+test malformed_cases ... ok
+test quick_and_generic_are_equivalent ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/matrix.rs (/tmp/target174/release/deps/matrix-61810399383ef225)
+
+running 400 tests
+test alias_0_4 ... ok
+test alias_0_1 ... ok
+test alias_0_2 ... ok
+test alias_0_0 ... ok
+test alias_0_5 ... ok
+test alias_0_3 ... ok
+test alias_1_0 ... ok
+test alias_1_1 ... ok
+test alias_1_2 ... ok
+test alias_1_3 ... ok
+test alias_1_4 ... ok
+test alias_1_5 ... ok
+test alias_2_0 ... ok
+test alias_2_1 ... ok
+test alias_2_2 ... ok
+test alias_2_3 ... ok
+test alias_2_4 ... ok
+test alias_2_5 ... ok
+test alias_3_0 ... ok
+test alias_3_1 ... ok
+test alias_3_2 ... ok
+test alias_3_3 ... ok
+test alias_3_4 ... ok
+test alias_3_5 ... ok
+test alias_4_0 ... ok
+test alias_4_1 ... ok
+test alias_4_2 ... ok
+test alias_4_3 ... ok
+test alias_4_4 ... ok
+test alias_4_5 ... ok
+test alias_5_0 ... ok
+test alias_5_1 ... ok
+test alias_5_2 ... ok
+test alias_5_3 ... ok
+test alias_5_4 ... ok
+test alias_5_5 ... ok
+test call_0_0 ... ok
+test call_0_1 ... ok
+test call_0_2 ... ok
+test call_0_3 ... ok
+test call_0_4 ... ok
+test call_0_5 ... ok
+test call_1_0 ... ok
+test call_1_1 ... ok
+test call_1_2 ... ok
+test call_1_3 ... ok
+test call_1_4 ... ok
+test call_1_5 ... ok
+test call_2_0 ... ok
+test call_2_1 ... ok
+test call_2_2 ... ok
+test call_2_3 ... ok
+test call_2_4 ... ok
+test call_2_5 ... ok
+test call_3_0 ... ok
+test call_3_1 ... ok
+test call_3_2 ... ok
+test call_3_3 ... ok
+test call_3_4 ... ok
+test call_3_5 ... ok
+test call_4_0 ... ok
+test call_4_1 ... ok
+test call_4_2 ... ok
+test call_4_3 ... ok
+test call_4_4 ... ok
+test call_4_5 ... ok
+test call_5_0 ... ok
+test call_5_1 ... ok
+test call_5_2 ... ok
+test call_5_3 ... ok
+test call_5_4 ... ok
+test call_5_5 ... ok
+test comparison_0_0 ... ok
+test comparison_0_1 ... ok
+test comparison_0_2 ... ok
+test comparison_0_3 ... ok
+test comparison_0_4 ... ok
+test comparison_0_5 ... ok
+test comparison_0_6 ... ok
+test comparison_0_7 ... ok
+test comparison_10_0 ... ok
+test comparison_10_1 ... ok
+test comparison_10_2 ... ok
+test comparison_10_3 ... ok
+test comparison_10_4 ... ok
+test comparison_10_5 ... ok
+test comparison_10_6 ... ok
+test comparison_10_7 ... ok
+test comparison_11_0 ... ok
+test comparison_11_1 ... ok
+test comparison_11_2 ... ok
+test comparison_11_3 ... ok
+test comparison_11_4 ... ok
+test comparison_11_5 ... ok
+test comparison_11_6 ... ok
+test comparison_11_7 ... ok
+test comparison_12_0 ... ok
+test comparison_12_1 ... ok
+test comparison_12_2 ... ok
+test comparison_12_3 ... ok
+test comparison_12_4 ... ok
+test comparison_12_5 ... ok
+test comparison_12_6 ... ok
+test comparison_12_7 ... ok
+test comparison_13_0 ... ok
+test comparison_13_1 ... ok
+test comparison_13_2 ... ok
+test comparison_13_3 ... ok
+test comparison_13_4 ... ok
+test comparison_13_5 ... ok
+test comparison_13_6 ... ok
+test comparison_13_7 ... ok
+test comparison_14_0 ... ok
+test comparison_14_1 ... ok
+test comparison_14_2 ... ok
+test comparison_14_3 ... ok
+test comparison_14_4 ... ok
+test comparison_14_5 ... ok
+test comparison_14_6 ... ok
+test comparison_14_7 ... ok
+test comparison_15_0 ... ok
+test comparison_15_1 ... ok
+test comparison_15_2 ... ok
+test comparison_15_3 ... ok
+test comparison_15_4 ... ok
+test comparison_15_5 ... ok
+test comparison_15_6 ... ok
+test comparison_15_7 ... ok
+test comparison_1_0 ... ok
+test comparison_1_1 ... ok
+test comparison_1_2 ... ok
+test comparison_1_3 ... ok
+test comparison_1_4 ... ok
+test comparison_1_5 ... ok
+test comparison_1_6 ... ok
+test comparison_1_7 ... ok
+test comparison_2_0 ... ok
+test comparison_2_1 ... ok
+test comparison_2_2 ... ok
+test comparison_2_3 ... ok
+test comparison_2_4 ... ok
+test comparison_2_5 ... ok
+test comparison_2_6 ... ok
+test comparison_2_7 ... ok
+test comparison_3_0 ... ok
+test comparison_3_1 ... ok
+test comparison_3_2 ... ok
+test comparison_3_3 ... ok
+test comparison_3_4 ... ok
+test comparison_3_5 ... ok
+test comparison_3_6 ... ok
+test comparison_3_7 ... ok
+test comparison_4_0 ... ok
+test comparison_4_1 ... ok
+test comparison_4_2 ... ok
+test comparison_4_3 ... ok
+test comparison_4_4 ... ok
+test comparison_4_5 ... ok
+test comparison_4_6 ... ok
+test comparison_4_7 ... ok
+test comparison_5_0 ... ok
+test comparison_5_1 ... ok
+test comparison_5_2 ... ok
+test comparison_5_3 ... ok
+test comparison_5_4 ... ok
+test comparison_5_5 ... ok
+test comparison_5_6 ... ok
+test comparison_5_7 ... ok
+test comparison_6_0 ... ok
+test comparison_6_1 ... ok
+test comparison_6_2 ... ok
+test comparison_6_3 ... ok
+test comparison_6_4 ... ok
+test comparison_6_5 ... ok
+test comparison_6_6 ... ok
+test comparison_6_7 ... ok
+test comparison_7_0 ... ok
+test comparison_7_1 ... ok
+test comparison_7_3 ... ok
+test comparison_7_2 ... ok
+test comparison_7_4 ... ok
+test comparison_7_5 ... ok
+test comparison_7_6 ... ok
+test comparison_8_0 ... ok
+test comparison_8_2 ... ok
+test comparison_8_1 ... ok
+test comparison_7_7 ... ok
+test comparison_8_4 ... ok
+test comparison_8_5 ... ok
+test comparison_8_3 ... ok
+test comparison_8_6 ... ok
+test comparison_8_7 ... ok
+test comparison_9_0 ... ok
+test comparison_9_3 ... ok
+test comparison_9_1 ... ok
+test comparison_9_4 ... ok
+test comparison_9_5 ... ok
+test comparison_9_6 ... ok
+test division_0_0 ... ok
+test comparison_9_7 ... ok
+test division_0_1 ... ok
+test comparison_9_2 ... ok
+test division_0_4 ... ok
+test division_0_5 ... ok
+test division_0_2 ... ok
+test division_0_6 ... ok
+test division_10_1 ... ok
+test division_10_0 ... ok
+test division_0_3 ... ok
+test division_0_7 ... ok
+test division_10_2 ... ok
+test division_10_3 ... ok
+test division_10_4 ... ok
+test division_10_5 ... ok
+test division_10_6 ... ok
+test division_10_7 ... ok
+test division_11_0 ... ok
+test division_11_1 ... ok
+test division_11_2 ... ok
+test division_11_3 ... ok
+test division_11_4 ... ok
+test division_11_5 ... ok
+test division_11_6 ... ok
+test division_11_7 ... ok
+test division_12_0 ... ok
+test division_12_1 ... ok
+test division_12_2 ... ok
+test division_12_3 ... ok
+test division_12_4 ... ok
+test division_12_5 ... ok
+test division_12_6 ... ok
+test division_12_7 ... ok
+test division_13_0 ... ok
+test division_13_1 ... ok
+test division_13_2 ... ok
+test division_13_3 ... ok
+test division_13_5 ... ok
+test division_13_4 ... ok
+test division_13_6 ... ok
+test division_13_7 ... ok
+test division_14_0 ... ok
+test division_14_1 ... ok
+test division_14_2 ... ok
+test division_14_4 ... ok
+test division_14_3 ... ok
+test division_14_5 ... ok
+test division_14_6 ... ok
+test division_15_0 ... ok
+test division_15_1 ... ok
+test division_15_2 ... ok
+test division_14_7 ... ok
+test division_15_3 ... ok
+test division_15_4 ... ok
+test division_15_5 ... ok
+test division_15_6 ... ok
+test division_15_7 ... ok
+test division_1_0 ... ok
+test division_1_1 ... ok
+test division_1_2 ... ok
+test division_1_3 ... ok
+test division_1_4 ... ok
+test division_1_5 ... ok
+test division_1_6 ... ok
+test division_1_7 ... ok
+test division_2_0 ... ok
+test division_2_1 ... ok
+test division_2_2 ... ok
+test division_2_3 ... ok
+test division_2_4 ... ok
+test division_2_5 ... ok
+test division_2_6 ... ok
+test division_2_7 ... ok
+test division_3_0 ... ok
+test division_3_1 ... ok
+test division_3_2 ... ok
+test division_3_3 ... ok
+test division_3_4 ... ok
+test division_3_5 ... ok
+test division_3_7 ... ok
+test division_4_0 ... ok
+test division_4_1 ... ok
+test division_4_3 ... ok
+test division_4_2 ... ok
+test division_4_4 ... ok
+test division_4_5 ... ok
+test division_4_6 ... ok
+test division_4_7 ... ok
+test division_5_0 ... ok
+test division_3_6 ... ok
+test division_5_4 ... ok
+test division_5_5 ... ok
+test division_5_6 ... ok
+test division_5_2 ... ok
+test division_6_0 ... ok
+test division_5_7 ... ok
+test division_5_1 ... ok
+test division_6_2 ... ok
+test division_6_1 ... ok
+test division_5_3 ... ok
+test division_6_3 ... ok
+test division_6_4 ... ok
+test division_6_5 ... ok
+test division_6_6 ... ok
+test division_6_7 ... ok
+test division_7_0 ... ok
+test division_7_1 ... ok
+test division_7_2 ... ok
+test division_7_3 ... ok
+test division_7_4 ... ok
+test division_7_5 ... ok
+test division_7_6 ... ok
+test division_7_7 ... ok
+test division_8_0 ... ok
+test division_8_1 ... ok
+test division_8_2 ... ok
+test division_8_3 ... ok
+test division_8_4 ... ok
+test division_8_5 ... ok
+test division_8_6 ... ok
+test division_8_7 ... ok
+test division_9_0 ... ok
+test division_9_1 ... ok
+test division_9_2 ... ok
+test division_9_3 ... ok
+test division_9_4 ... ok
+test division_9_5 ... ok
+test division_9_6 ... ok
+test division_9_7 ... ok
+test index_0_0 ... ok
+test index_0_1 ... ok
+test index_0_3 ... ok
+test index_0_2 ... ok
+test index_0_4 ... ok
+test index_0_5 ... ok
+test index_1_1 ... ok
+test index_1_0 ... ok
+test index_1_2 ... ok
+test index_1_3 ... ok
+test index_1_4 ... ok
+test index_1_5 ... ok
+test index_2_0 ... ok
+test index_2_1 ... ok
+test index_2_3 ... ok
+test index_2_2 ... ok
+test index_2_4 ... ok
+test index_2_5 ... ok
+test index_3_0 ... ok
+test index_3_1 ... ok
+test index_3_4 ... ok
+test index_3_3 ... ok
+test index_3_2 ... ok
+test index_3_5 ... ok
+test index_4_0 ... ok
+test index_4_2 ... ok
+test index_4_3 ... ok
+test index_4_4 ... ok
+test index_4_5 ... ok
+test index_4_1 ... ok
+test index_5_1 ... ok
+test index_5_2 ... ok
+test index_5_0 ... ok
+test index_5_4 ... ok
+test index_5_3 ... ok
+test index_5_5 ... ok
+test range_0_0 ... ok
+test range_0_1 ... ok
+test range_0_2 ... ok
+test range_0_3 ... ok
+test range_0_4 ... ok
+test range_0_5 ... ok
+test range_1_0 ... ok
+test range_1_1 ... ok
+test range_1_2 ... ok
+test range_1_3 ... ok
+test range_1_4 ... ok
+test range_1_5 ... ok
+test range_2_0 ... ok
+test range_2_1 ... ok
+test range_2_2 ... ok
+test range_2_3 ... ok
+test range_2_4 ... ok
+test range_2_5 ... ok
+test range_3_0 ... ok
+test range_3_1 ... ok
+test range_3_2 ... ok
+test range_3_3 ... ok
+test range_3_4 ... ok
+test range_3_5 ... ok
+test range_4_0 ... ok
+test range_4_1 ... ok
+test range_4_2 ... ok
+test range_4_3 ... ok
+test range_4_4 ... ok
+test range_4_5 ... ok
+test range_5_0 ... ok
+test range_5_1 ... ok
+test range_5_2 ... ok
+test range_5_3 ... ok
+test range_5_4 ... ok
+test range_5_5 ... ok
+
+test result: ok. 400 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/pipeline.rs (/tmp/target174/release/deps/pipeline-5c63a5407f2d41c5)
+
+running 85 tests
+[Logging.info] ok
+test argument_binding_and_imports ... ok
+test arithmetic_and_variables ... ok
+test calls_and_short_circuit ... ok
+test automation_checks_limits_and_contracts ... ok
+test arity_callability_and_semantic_errors ... ok
+test break_continue_nested_loops ... ok
+test class_bound_method_and_constructor_are_gc_roots ... ok
+test class_diagnostics_and_field_shadowing ... ok
+test classes_constructor_methods_and_instance_fields ... ok
+test classes_in_modules_and_methods_see_module_globals ... ok
+test collection_errors_are_diagnostics ... ok
+test collection_return_and_rhs_before_target ... ok
+test compiler_bytecode_passes_verifier ... ok
+test context_cleanup_and_immutable_collections ... ok
+test collections_example_matches_expected_output ... ok
+test collections_iterate_and_unicode_strings ... ok
+test dictionary_index_transition_preserves_replaced_values_and_order ... ok
+test exact_large_integer_comparison ... ok
+test cycles_format_and_compare_without_recursion_overflow ... ok
+test dictionary_pass_by_reference_and_loop_return ... ok
+test examples_match_expected_output ... ok
+test exceptions_cross_frames_and_keep_payload_alive ... ok
+test dictionary_order_duplicates_and_structural_equality ... ok
+test exceptions_nested_handlers_and_loop_exits ... ok
+test exceptions_do_not_hide_resource_limits ... ok
+test exceptions_local_and_normal_paths ... ok
+test exceptions_require_complete_syntax ... ok
+test exceptions_retry_module_initialization ... ok
+test exceptions_return_removes_handlers ... ok
+test exceptions_uncaught_report_origin ... ok
+test fast_integer_ops_preserve_overflow_and_dynamic_fallback ... ok
+test for_iterable_evaluated_once_and_builtin_aliasing ... ok
+test function_disassembly_labels ... ok
+test folded_values_preserve_failure_paths_and_unreachable_returns ... ok
+test functions_example_matches_expected_output ... ok
+test function_value_alias_and_mutual_recursion ... ok
+test functions_parameters_and_recursive_calls ... ok
+test gc_preserves_stack_iterator_globals_and_locals ... ok
+test globals_locals_and_implicit_return ... ok
+test indentation_and_branching ... ok
+test invalid_bytecode_is_reported ... ok
+test instance_cycles_are_reclaimed ... ok
+test iteration_and_range_errors ... ok
+test iteration_example_matches_expected_output ... ok
+test gc_reclaims_many_cyclic_temporaries ... ok
+test iterator_cleanup_when_returning_from_nested_loops ... ok
+test json_rejects_cycles_invalid_values_and_limits ... ok
+test json_roundtrip_shared_references_and_gc ... ok
+test list_dictionary_indexing_and_aliases ... ok
+test mathematical_domain_arity_and_type_errors ... ok
+test modules_initialize_once_and_use_separate_namespaces ... ok
+test math_module_constants_functions_and_aliases ... ok
+test multiline_module_exports_and_defaults ... ok
+test modules_reject_missing_circular_and_readonly_exports ... ok
+test multiline_signature_and_method_stage ... ok
+test native_module_is_reserved_and_immutable ... ok
+test multiline_errors ... ok
+test math_more_functions_and_precision_cases ... ok
+test nested_call_operands_and_evaluation_order ... ok
+test nested_module_import_and_local_alias ... ok
+test multiline_literals_and_operator_continuation ... ok
+test optimized_iteration_keeps_targets_and_closes_handlers ... ok
+test pipeline_calls_and_defaults ... ok
+test pipeline_order_and_short_circuit ... ok
+test polymorphic_method_cache_observes_shadowing ... ok
+test parser_limits_large_expressions_and_blocks ... ok
+test pooled_frames_do_not_keep_collected_objects_alive ... ok
+test random_seed_is_reproducible_and_state_is_vm_local ... ok
+test range_boundary_without_overflow ... ok
+test random_shuffle_and_random_errors ... ok
+test range_variants_and_empty_ranges ... ok
+test recursion_limit_and_early_return ... ok
+test recycled_locals_never_leak_values_between_calls ... ok
+test short_circuit_and_truthiness ... ok
+test signed_integer_boundary_and_invalid_not ... ok
+test statistics_bounds_and_native_budget ... ok
+test strings_and_comments ... ok
+test statistics_list_range_and_fsum ... ok
+test vars_scope_and_soft_keyword ... ok
+test time_clocks_no_sleep_or_external_io ... ok
+test unreachable_cycles_and_live_bound_receivers ... ok
+test runtime_diagnostics ... ok
+test shared_dags_do_not_expand_without_bound ... ok
+test object_and_dictionary_benchmarks_match_python ... ok
+test benchmark_fixtures_match_python_reference ... ok
+
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/stdlib_differential.rs (/tmp/target174/release/deps/stdlib_differential-f559e68442574ee1)
+
+running 3 tests
+test python_stdlib_math ... ok
+test python_stdlib_statistics ... ok
+test python_stdlib_json ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/release/deps/astra_bytecode-bc45ce3a7629227c)
+
+running 9 tests
+test verifier::tests::checks_exception_edges_and_protected_operands ... ok
+test verifier::tests::checks_function_metadata_and_chunk_context ... ok
+test verifier::tests::accepts_infinite_balanced_loop ... ok
+test codec::tests::rejects_corruption_and_invalid_programs ... ok
+test verifier::tests::iterator_and_return_cleanup_stack_effects ... ok
+test verifier::tests::rejects_inconsistent_join_and_growing_loop ... ok
+test verifier::tests::rejects_bad_operands_and_stack ... ok
+test verifier::tests::rejects_invalid_collection_bytecode ... ok
+test verifier::tests::validates_stack_and_reports_maximum ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/release/deps/astra_compiler-b456425c52943219)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/release/deps/astra_stdlib-6123da50cd601ff3)
+
+running 2 tests
+test json::tests::strict_json_grammar_and_unicode ... ok
+test json::tests::json_limits ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/tmp/target174/release/deps/astra_syntax-d624806b5c8886d1)
+
+running 3 tests
+test lexer::tests::indentation_and_comments ... ok
+test parser::tests::rejects_invalid_syntax ... ok
+test parser::fuzz_smoke::deterministic_small_malformed_sources_never_panic ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/tmp/target174/release/deps/astra_vm-76066573eb8b1ace)
+
+running 2 tests
+test heap::tests::iterative_mark_walk_preserves_deep_graph_and_iterator_root ... ok
+test heap::tests::mark_sweep_reclaims_cycles_and_reuses_slots ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-bytecode
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-compiler
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-stdlib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-syntax
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests astra-vm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+=== cargo check --locked --workspace --all-targets --target x86_64-pc-windows-gnu ===
+    Checking astra-syntax v0.10.0 (./crates/syntax)
+    Checking astra-bytecode v0.10.0 (./crates/bytecode)
+    Checking astra-stdlib v0.10.0 (./crates/stdlib)
+    Checking astra-compiler v0.10.0 (./crates/compiler)
+    Checking astra-vm v0.10.0 (./crates/vm)
+    Checking astra v0.10.0 (./crates/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.62s
+=== cargo check --locked --workspace --all-targets --target aarch64-apple-darwin ===
+    Checking astra-syntax v0.10.0 (./crates/syntax)
+    Checking astra-bytecode v0.10.0 (./crates/bytecode)
+    Checking astra-stdlib v0.10.0 (./crates/stdlib)
+    Checking astra-compiler v0.10.0 (./crates/compiler)
+    Checking astra-vm v0.10.0 (./crates/vm)
+    Checking astra v0.10.0 (./crates/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.30s
+=== Linux x64 • python installer/test_install.py -v ===
+test_language (__main__.Install.test_language) ... ok
+test_portable (__main__.Install.test_portable) ... ok
+test_runtime (__main__.Install.test_runtime) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.439s
+
+OK

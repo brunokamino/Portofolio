@@ -17,6 +17,7 @@ pub enum NativeModule {
     Argparse,
     Re,
     Tkinter,
+    AstraNum,
 }
 
 macro_rules! native_functions {
@@ -24,7 +25,8 @@ macro_rules! native_functions {
         #[derive(serde::Serialize,serde::Deserialize,Clone, Copy, Debug, PartialEq, Eq)]
         pub enum NativeFunction { $($variant),+ }
         impl NativeFunction {
-            pub fn name(self) -> &'static str {
+            pub fn module(self)->NativeModule{match self { $(Self::$variant => NativeModule::$module,)+ }}
+pub fn name(self) -> &'static str {
                 match self { $(Self::$variant => concat!(stringify!($module), ".", $name)),+ }
             }
         }
@@ -44,6 +46,21 @@ macro_rules! native_functions {
 }
 
 native_functions! {
+NumArray => (AstraNum, "array"),
+NumZeros => (AstraNum, "zeros"),
+NumShape => (AstraNum, "shape"),
+NumDtype => (AstraNum, "dtype"),
+NumNbytes => (AstraNum, "nbytes"),
+NumTranspose => (AstraNum, "transpose"),
+NumGet => (AstraNum, "get"),
+NumTolist => (AstraNum, "tolist"),
+NumSum => (AstraNum, "sum"),
+NumDot => (AstraNum, "dot"),
+NumMatmul => (AstraNum, "matmul"),
+NumAdd => (AstraNum, "add"),
+NumSubtract => (AstraNum, "subtract"),
+NumMultiply => (AstraNum, "multiply"),
+NumDivide => (AstraNum, "divide"),
 PathlibJoin => (Pathlib, "join"),
 PathlibName => (Pathlib, "name"),
 PathlibExists => (Pathlib, "exists"),
@@ -81,6 +98,9 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     Choice => (Random, "choice"), Shuffle => (Random, "shuffle"),
     JsonLoads => (Json, "loads"), JsonDumps => (Json, "dumps"),
     Time => (Time, "time"), Monotonic => (Time, "monotonic"), PerfCounter => (Time, "perf_counter"),
+    Expm1 => (Math, "expm1"), Log1p => (Math, "log1p"), Copysign => (Math, "copysign"),
+    Fmod => (Math, "fmod"), Prod => (Math, "prod"),
+    MedianLow => (Statistics, "median_low"), MedianHigh => (Statistics, "median_high"),
 }
 
 impl NativeModule {
@@ -95,6 +115,7 @@ impl NativeModule {
             "argparse" => Some(Self::Argparse),
             "re" => Some(Self::Re),
             "tkinter" => Some(Self::Tkinter),
+            "astranum" => Some(Self::AstraNum),
             "math" => Some(Self::Math),
             "statistics" => Some(Self::Statistics),
             "random" => Some(Self::Random),
@@ -114,6 +135,7 @@ impl NativeModule {
             Self::Argparse => "argparse",
             Self::Re => "re",
             Self::Tkinter => "tkinter",
+            Self::AstraNum => "astranum",
             Self::Math => "math",
             Self::Statistics => "statistics",
             Self::Random => "random",

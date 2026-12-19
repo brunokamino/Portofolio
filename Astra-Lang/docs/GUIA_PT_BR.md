@@ -1,8 +1,12 @@
-# Astra 0.8 · Guia da linguagem e biblioteca padrão
+# Astra 0.12 · Guia da linguagem e biblioteca padrão
+
+[Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
+
+[Astra 0.10 · F15 — fábricas herdadas, memória, testes e desempenho](F15.md)
 
 [Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
 
-14 módulos, 67 funções e 3 constantes. Versão 0.8.0-dev. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
+15 módulos, 89 funções (incluindo a [AstraNum](ASTRANUM.md)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
 
 ## Índice
 
@@ -35,7 +39,7 @@ Salve o código em inicio.astra, em UTF-8. Abra o terminal na pasta da Astra, co
 
 | Assinatura ou recurso | O que faz | Exemplo curto |
 |---|---|---|
-| `astra --version` | Mostra a versão instalada. O manual usa a build 0.8.0 em desenvolvimento. | `astra --version` |
+| `astra --version` | Mostra a versão instalada. O manual usa a build 0.12.0 em desenvolvimento. | `astra --version` |
 | `astra check arquivo.astra` | Verifica o programa sem executá-lo. | `astra check inicio.astra` |
 | `astra run arquivo.astra` | Compila e executa o código-fonte. | `astra run inicio.astra` |
 | `astra build arquivo.astra` | Gera bytecode ASTC v2. Use run para abrir o arquivo .astc. | `astra build inicio.astra` |
@@ -709,7 +713,7 @@ Clique ou Enter → Confirmado
 Esc ou fechar → Cancelado
 ```
 
-Exemplo conferido com eventos simulados, sem janela real. Informe aceitar sem parênteses para adiar a execução até o clique. A função pode ser um método vinculado a uma instância. A versão 0.8 oferece este botão modal. Tk(), mainloop() e a coleção de widgets do Python não estão disponíveis.
+Exemplo conferido com eventos simulados, sem janela real. Informe aceitar sem parênteses para adiar a execução até o clique. A função pode ser um método vinculado a uma instância. A versão 0.12 oferece este botão modal. Tk(), mainloop() e a coleção de widgets do Python não estão disponíveis.
 
 [Voltar ao índice](#índice)
 
@@ -795,7 +799,7 @@ Sem dados
 20.0
 ```
 
-O conteúdo foi conferido na Astra 0.8.0-dev, revisão 574785d. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 67 funções dos módulos. Os exemplos usam dados fictícios.
+O conteúdo foi conferido na Astra 0.12.0. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 89 funções dos módulos. Os exemplos usam dados fictícios.
 
 [Voltar ao índice](#índice)
 
@@ -811,7 +815,7 @@ A sintaxe descreve como escrever o código. A semântica define o que ele faz. A
 | `Consulta de chaves` | Astra devolve uma lista com as chaves atuais. Python devolve uma visão que acompanha mudanças no dicionário. | `d.keys()` |
 | `Inteiros` | Astra usa inteiros com sinal de 64 bits e sinaliza estouro. Em Python o inteiro pode crescer além desse limite. | `2 * 9223372036854775807` |
 | `Condições numéricas` | Astra separa booleanos de números. No Python, True + 1 resulta em 2. | `True + 1` |
-| `Erros` | Na Astra 0.8, except trata lançamentos explícitos. No Python, except ZeroDivisionError também pode tratar falhas de divisão geradas pelo interpretador. | `except ZeroDivisionError:` |
+| `Erros` | Na F27, except também captura divisão por zero e falhas de leitura de índices e chaves. Estouro de i64 continua fatal. | `except ZeroDivisionError:` |
 
 ```astra
 d = {True: "ativo", 1: "um"}
@@ -835,3 +839,65 @@ Saída no terminal
 No Python 3, a primeira linha imprime 1 um e a segunda imprime 3. Observe também a sintaxe exclusiva em relação ao Python. O bloco vars, o operador ?? e o encadeamento |> exigem a Astra. Os exemplos de estouro e soma booleana na tabela ilustram operações rejeitadas pela Astra.
 
 [Voltar ao índice](#índice)
+
+
+## F27 · Fluxo de execução
+
+```astra
+def classificar(valor):
+    if valor < 0:
+        return "negativo"
+    elif 0 <= valor < 1e3:
+        return "normal"
+    else:
+        return "alto"
+
+def media(total, quantidade):
+    try:
+        return total / quantidade
+    except ZeroDivisionError:
+        return 0
+    finally:
+        print("fim do cálculo")
+
+valor = media(2 ** 8, 4)
+print(classificar(valor), f"{valor:.2f}")
+print(media(2, 0))
+```
+
+Saída esperada
+
+```text
+fim do cálculo
+normal 64.00
+fim do cálculo
+0
+```
+
+## F28 · AstraNum
+
+A [biblioteca numérica nativa](ASTRANUM.md) importa vetores e matrizes de listas. Em matmul, o terceiro argumento opcional limita a quantidade de threads. A última linha soma o mesmo vetor às duas linhas da matriz.
+
+```astra
+import astranum as an
+
+a = an.array([[1, 2], [3, 4]])
+b = an.array([[5, 6], [7, 8]])
+produto = an.matmul(a, b, 2)
+
+print(produto)
+print(an.shape(produto), an.dtype(produto), an.nbytes(produto))
+print(an.transpose(produto))
+print(an.dot([1, 2, 3], [4, 5, 6]))
+print(produto .+ an.array([10, 20]))
+```
+
+Saída esperada
+
+```text
+[[19, 22], [43, 50]]
+[2, 2] int64 32
+[[19, 43], [22, 50]]
+32
+[[29, 42], [53, 70]]
+```

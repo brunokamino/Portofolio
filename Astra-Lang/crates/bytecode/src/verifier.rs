@@ -39,11 +39,13 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             | Value::Closure { .. }
             | Value::Module(_)
             | Value::Instance(_)
+            | Value::ClassMethod { .. }
             | Value::BoundMethod { .. }
             | Value::Iterator(_)
             | Value::Tuple(_)
             | Value::Bytes(_)
             | Value::Set(_)
+            | Value::Array(..)
             | Value::List(_)
             | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
@@ -63,10 +65,39 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             });
         }
 
+        class
+            .validate_members(program, id)
+            .map_err(|message| VerificationError {
+                location: default_location,
+                message,
+            })?;
+        let mut tagged = std::collections::HashSet::new();
+        let mut owned = std::collections::HashSet::new();
+        for (name, id) in &class.methods {
+            if !owned.insert(*id) || !tagged.insert(name) {
+                return Err(VerificationError {
+                    location: default_location,
+                    message: "duplicate method".into(),
+                });
+            }
+        }
+        let mut decorated = std::collections::HashSet::new();
+        if class
+            .statics
+            .iter()
+            .chain(&class.class_methods)
+            .any(|id| !owned.contains(id) || !decorated.insert(*id))
+        {
+            return Err(VerificationError {
+                location: default_location,
+                message: "invalid method metadata".into(),
+            });
+        }
         for (name, id) in &class.methods {
             let is_static = class.statics.contains(id);
             if !program.functions.get(*id).is_some_and(|f| {
-                (f.arity > 0 || is_static) && (name != "__init__" || (!is_static && !f.generator))
+                (f.arity > 0 || is_static)
+                    && (name != "__init__" || (!decorated.contains(id) && !f.generator))
             }) {
                 return Err(VerificationError {
                     location: default_location,
@@ -94,6 +125,8 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
     let mut max_stack = verify_chunk(program, &program.code, None)?;
     for function in &program.functions {
         if (!function.generator && function.code.iter().any(|i| matches!(i.op, Op::Yield)))
+            || (!function.parameter_types.is_empty()
+                && function.parameter_types.len() != function.arity)
             || function.defaults.len() > function.arity
             || function.defaults.iter().any(|v| {
                 !matches!(
@@ -136,6 +169,7 @@ fn verify_chunk(
     for instruction in code {
         let op = instruction.op;
         let message = match op {
+            Op::Fixed(n) if n > 18 => Some("invalid fixed precision"),
             Op::Unpack(n) if !(2..=256).contains(&n) => Some("invalid binding count"),
             Op::Parallel(id)
                 if local_count.is_some()
@@ -177,7 +211,7 @@ fn verify_chunk(
                 Some("invalid closure layout")
             }
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
-            Op::GetAttr(i) | Op::StoreAttr(i)
+            Op::CheckType(i) | Op::GetAttr(i) | Op::StoreAttr(i)
                 if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
             {
                 Some("invalid attribute name operand")
@@ -243,12 +277,13 @@ fn verify_chunk(
             Op::Format(n) | Op::Closure(_, n) => (n, n, 1),
             Op::ListPush => (3, 1, 0),
             Op::Yield => (1, 1, 0),
-            Op::GetAttr(_) => (1, 1, 1),
+            Op::CheckType(_) | Op::GetAttr(_) => (1, 1, 1),
             Op::StoreAttr(_) => (2, 2, 0),
             Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
             Op::Add
             | Op::Sub
             | Op::Mul
+            | Op::Pow
             | Op::Div
             | Op::FloorDiv
             | Op::Mod
@@ -258,7 +293,7 @@ fn verify_chunk(
             | Op::Le
             | Op::Gt
             | Op::Ge => (2, 2, 1),
-            Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
+            Op::Fixed(_) | Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::ForGlobal(..) | Op::ForLocal(..) | Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => {
                 (1, 0, 0)
@@ -350,6 +385,115 @@ fn verify_chunk(
     Ok(max_stack)
 }
 
+// Shared by source compilation and deserialization. Validate indices before dereferencing.
+impl crate::Class {
+    pub fn validate_members(&self, program: &Program, index: usize) -> Result<(), String> {
+        if !self.variants.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            if self.interface
+                || self.parent.is_some()
+                || !self.methods.is_empty()
+                || !self.contracts.is_empty()
+                || !self.properties.is_empty()
+                || !self.statics.is_empty()
+                || !self.class_methods.is_empty()
+                || self
+                    .variants
+                    .iter()
+                    .any(|v| v.is_empty() || !seen.insert(v))
+            {
+                return Err("invalid enum declaration".into());
+            }
+        }
+        if self.interface
+            && (self.parent.is_some()
+                || !self.contracts.is_empty()
+                || !self.properties.is_empty()
+                || !self.class_methods.is_empty()
+                || !self.statics.is_empty())
+        {
+            return Err("invalid interface declaration".into());
+        }
+        if let Some(base) = self.parent {
+            let p = program.classes.get(base).ok_or("invalid parent")?;
+            if !p.variants.is_empty() {
+                return Err("cannot extend enum".into());
+            }
+            if p.interface || !p.contracts.iter().all(|c| self.contracts.contains(c)) {
+                return Err("invalid inherited interface".into());
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for prop in &self.properties {
+            if !seen.insert(&prop.name)
+                || prop.name == "__init__"
+                || self.methods.iter().any(|(n, _)| n == &prop.name)
+            {
+                return Err("invalid property name".into());
+            }
+            for (id, arity) in [(Some(prop.get), 1), (prop.set, 2)] {
+                if let Some(i) = id {
+                    if !program.functions.get(i).is_some_and(|f| {
+                        !f.generator
+                            && f.arity == arity
+                            && f.defaults.is_empty()
+                            && f.locals.len() >= arity
+                    }) {
+                        return Err(format!("invalid accessor for {}", prop.name));
+                    }
+                }
+            }
+        }
+        let mut required = std::collections::HashSet::new();
+        for &id in &self.contracts {
+            let contract = program
+                .classes
+                .get(id)
+                .filter(|c| id < index && c.interface && required.insert(id))
+                .ok_or("invalid interface reference")?;
+            for (name, want) in &contract.methods {
+                let message = || {
+                    format!(
+                        "{} must implement {}.{} with compatible parameters",
+                        self.name, contract.name, name
+                    )
+                };
+                let (_, got) = self
+                    .methods
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .ok_or_else(message)?;
+                let a = program.functions.get(*want).ok_or_else(message)?;
+                let b = program.functions.get(*got).ok_or_else(message)?;
+                let compatible = |want: Option<&String>, actual: Option<&String>| {
+                    want.map_or(true, |t| t == "Any" || actual == Some(t))
+                };
+                if !compatible(a.result_type.as_ref(), b.result_type.as_ref())
+                    || a.parameter_types
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .any(|(i, want)| {
+                            !compatible(
+                                want.as_ref(),
+                                b.parameter_types.get(i).and_then(Option::as_ref),
+                            )
+                        })
+                    || self.class_methods.contains(got)
+                    || self.statics.contains(got)
+                    || b.generator
+                    || a.arity != b.arity
+                    || b.defaults.len() < a.defaults.len()
+                    || a.locals.get(1..a.arity) != b.locals.get(1..b.arity)
+                {
+                    return Err(message());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,6 +574,8 @@ mod tests {
     fn checks_function_metadata_and_chunk_context() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            parameter_types: vec![],
+            result_type: None,
             generator: false,
             defaults: vec![],
             name: "f".into(),
@@ -457,6 +603,8 @@ mod tests {
     fn iterator_and_return_cleanup_stack_effects() {
         let mut p = program(&[Op::Halt]);
         p.functions.push(Function {
+            parameter_types: vec![],
+            result_type: None,
             generator: false,
             defaults: vec![],
             name: "bad".into(),

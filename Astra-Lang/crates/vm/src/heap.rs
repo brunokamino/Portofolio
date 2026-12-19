@@ -69,6 +69,7 @@ impl Dictionary {
         self.position(key).map(|i| &self.entries[i].1)
     }
 }
+pub(super) mod astranum;
 mod extras;
 mod query;
 mod sequences;
@@ -84,40 +85,54 @@ enum State {
     Running,
     Done,
 }
-// Most instances have only a few fields. Promote once, preserving shadowing and GC roots.
+// Use canonical constant indices, never per-instance copies of field names.
+// The common one-field case fits inside the arena slot without a second allocation.
+#[derive(Default)]
 enum Fields {
-    Small(Vec<(String, Value)>),
-    Large(HashMap<String, Value>),
+    #[default]
+    Empty,
+    One(usize, Value),
+    Small(Vec<(usize, Value)>),
+    Large(HashMap<usize, Value>),
 }
 impl Fields {
-    fn get(&self, name: &str) -> Option<&Value> {
+    fn get(&self, key: usize) -> Option<&Value> {
         match self {
-            Self::Small(entries) => entries.iter().find(|(key, _)| key == name).map(|(_, v)| v),
-            Self::Large(map) => map.get(name),
+            Self::One(k, v) if *k == key => Some(v),
+            Self::Small(entries) => entries.iter().find(|(k, _)| *k == key).map(|(_, v)| v),
+            Self::Large(map) => map.get(&key),
+            _ => None,
         }
     }
-    fn set(&mut self, name: &str, value: Value) {
-        if let Self::Small(entries) = self {
-            if let Some((_, slot)) = entries.iter_mut().find(|(key, _)| key == name) {
-                *slot = value;
-                return;
+    fn set(&mut self, key: usize, value: Value) {
+        match self {
+            Self::Empty => *self = Self::One(key, value),
+            Self::One(k, v) if *k == key => *v = value,
+            Self::One(..) => {
+                let Self::One(k, v) = std::mem::take(self) else {
+                    unreachable!()
+                };
+                *self = Self::Small(vec![(k, v), (key, value)]);
             }
-            if entries.len() < 4 {
-                entries.push((name.to_owned(), value));
-                return;
+            Self::Small(entries) => {
+                if let Some((_, v)) = entries.iter_mut().find(|(k, _)| *k == key) {
+                    *v = value;
+                } else if entries.len() < 4 {
+                    entries.push((key, value));
+                } else {
+                    let mut map: HashMap<_, _> = std::mem::take(entries).into_iter().collect();
+                    map.insert(key, value);
+                    *self = Self::Large(map);
+                }
             }
-            *self = Self::Large(std::mem::take(entries).into_iter().collect());
-        }
-        if let Self::Large(map) = self {
-            if let Some(slot) = map.get_mut(name) {
-                *slot = value;
-            } else {
-                map.insert(name.to_owned(), value);
+            Self::Large(map) => {
+                map.insert(key, value);
             }
         }
     }
 }
 enum Object {
+    Array(astranum::Array),
     Generator(State),
     List(Vec<Value>),
     Dict(Dictionary),
@@ -126,6 +141,8 @@ enum Object {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeapStats {
+    pub array_bytes: usize,
+    pub peak_array_bytes: usize,
     pub allocations: usize,
     pub collections: usize,
     pub reclaimed: usize,
@@ -134,6 +151,7 @@ pub struct HeapStats {
     pub arena_slots: usize,
 }
 pub struct Heap {
+    pub(super) array_limit: usize,
     objects: Vec<Option<Object>>,
     free: Vec<usize>,
     marks: Vec<bool>,
@@ -146,6 +164,7 @@ pub struct Heap {
 impl Default for Heap {
     fn default() -> Self {
         Self {
+            array_limit: 64 * 1024 * 1024,
             objects: Vec::new(),
             free: Vec::new(),
             marks: vec![],
@@ -159,7 +178,8 @@ impl Default for Heap {
 }
 fn handle(value: &Value) -> Option<usize> {
     match value {
-        Value::Tuple(id)
+        Value::Array(id, _)
+        | Value::Tuple(id)
         | Value::Bytes(id)
         | Value::Set(id)
         | Value::List(id)
@@ -298,12 +318,14 @@ impl Heap {
                             .chain(s.locals.iter().flatten())
                             .filter_map(handle),
                     ),
-                    Object::Generator(_) => {}
+                    Object::Array(_) | Object::Generator(_) => {}
                     Object::List(items) => pending.extend(items.iter().filter_map(handle)),
                     Object::Dict(dict) => {
                         pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
                     }
                     Object::Instance { fields, .. } => match fields {
+                        Fields::Empty => {}
+                        Fields::One(_, v) => pending.extend(handle(v)),
                         Fields::Small(entries) => {
                             pending.extend(entries.iter().filter_map(|(_, v)| handle(v)))
                         }
@@ -313,7 +335,13 @@ impl Heap {
             }
         }
         for (id, slot) in self.objects.iter_mut().enumerate() {
-            if !marked[id] && slot.take().is_some() {
+            if marked[id] {
+                continue;
+            }
+            if let Some(object) = slot.take() {
+                if let Object::Array(a) = object {
+                    self.stats.array_bytes -= a.bytes();
+                }
                 self.free.push(id);
                 self.stats.live_objects -= 1;
                 self.stats.reclaimed = self.stats.reclaimed.saturating_add(1);
@@ -349,10 +377,16 @@ impl Heap {
     pub fn new_instance(&mut self, class: usize) -> Value {
         Value::Instance(self.allocate(Object::Instance {
             class,
-            fields: Fields::Small(Vec::new()),
+            fields: Fields::Empty,
         }))
     }
-    pub fn instance_attr(&self, id: usize, name: &str) -> Result<(usize, Option<Value>), String> {
+    pub fn instance_class(&self, id: usize) -> Result<usize, String> {
+        match self.objects.get(id) {
+            Some(Some(Object::Instance { class, .. })) => Ok(*class),
+            _ => Err("invalid instance handle".into()),
+        }
+    }
+    pub fn instance_attr(&self, id: usize, name: usize) -> Result<(usize, Option<Value>), String> {
         match self.objects.get(id) {
             Some(Some(Object::Instance { class, fields })) => {
                 Ok((*class, fields.get(name).cloned()))
@@ -360,7 +394,12 @@ impl Heap {
             _ => Err("invalid instance handle".into()),
         }
     }
-    pub fn set_instance_attr(&mut self, id: usize, name: &str, value: Value) -> Result<(), String> {
+    pub fn set_instance_attr(
+        &mut self,
+        id: usize,
+        name: usize,
+        value: Value,
+    ) -> Result<(), String> {
         match self.objects.get_mut(id) {
             Some(Some(Object::Instance { fields, .. })) => {
                 fields.set(name, value);
@@ -418,7 +457,10 @@ impl Heap {
         if items.len() % 2 != 0 {
             return Err("dictionary expects key/value pairs".into());
         }
-        let mut dict = Dictionary::default();
+        let mut dict = Dictionary {
+            entries: Vec::with_capacity((items.len() / 2).min(Dictionary::INLINE)),
+            ..Default::default()
+        };
         let mut values = items.into_iter();
         while let Some(key) = values.next() {
             let value = values
@@ -493,6 +535,7 @@ impl Heap {
             [Value::Tuple(id) | Value::Set(id) | Value::Bytes(id) | Value::List(id)] => {
                 self.list(*id)?.len() as i128
             }
+            [v @ Value::Array(..)] => self.array_len(v)? as i128,
             [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
             [Value::Str(s)] => s.chars().count() as i128,
             [Value::Range(range)] => {
@@ -659,6 +702,7 @@ impl Heap {
             return Ok("...".into());
         }
         match value {
+            v @ Value::Array(..) => self.array_display(v, remaining),
             Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
                 if !path.insert(*id) {
                     return Ok("[...]".into());
@@ -695,6 +739,51 @@ impl Heap {
             Value::Str(s) if nested => Ok(format!("{s:?}")),
             v => Ok(v.to_string()),
         }
+    }
+}
+
+impl Heap {
+    pub(super) fn check_collection(
+        &self,
+        value: &Value,
+        expected: &str,
+        budget: &mut Option<u64>,
+    ) -> Result<(), String> {
+        let check = |t: &str, actual: &str, i: usize| {
+            if t == "Any" || t == actual {
+                Ok(())
+            } else {
+                Err(format!("{expected} entry {i}: expected {t}, got {actual}"))
+            }
+        };
+        match value {
+            Value::List(id) if expected.starts_with("list[") => {
+                let items = self.list(*id)?;
+                super::native::charge(budget, items.len())?;
+                for (i, item) in items.iter().enumerate() {
+                    check(&expected[5..expected.len() - 1], item.type_name(), i)?;
+                }
+            }
+            Value::Dict(id) if expected.starts_with("dict[") => {
+                let (kt, vt) = expected[5..expected.len() - 1]
+                    .split_once(',')
+                    .ok_or("invalid dict annotation")?;
+                let entries = &self.dict(*id)?.entries;
+                super::native::charge(budget, entries.len().saturating_mul(2))?;
+                for (i, (key, item)) in entries.iter().enumerate() {
+                    let t = match key {
+                        Key::None => "None",
+                        Key::Int(_) => "int",
+                        Key::Bool(_) => "bool",
+                        Key::Str(_) => "str",
+                    };
+                    check(kt, t, i)?;
+                    check(vt, item.type_name(), i)?;
+                }
+            }
+            _ => return Err(format!("expected {expected}, got {}", value.type_name())),
+        }
+        Ok(())
     }
 }
 

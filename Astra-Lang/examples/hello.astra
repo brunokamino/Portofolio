@@ -1,5 +1,5 @@
 # Welcome to Astra.
 name = "Astra"
-version = 0.1
+version = "0.12.0"
 print("Olá,", name)
 print("Versão:", version)

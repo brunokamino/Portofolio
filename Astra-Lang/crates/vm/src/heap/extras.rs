@@ -145,6 +145,9 @@ impl Heap {
         b: &Value,
         budget: &mut Option<u64>,
     ) -> Result<Value, String> {
+        if matches!(a, Value::Array(..)) || matches!(b, Value::Array(..)) {
+            return self.array_binary(op, a, b, budget);
+        }
         let values = |v: &Value| match v {
             Value::List(id) => self.list(*id).map(Some),
             _ => Ok(None),
@@ -223,20 +226,22 @@ impl Heap {
                 b,
                 budget,
             ),
+            (ClassOf, [Value::Instance(i)]) => Ok(Value::Class(self.instance_class(*i)?)),
+            (ClassOf, [Value::Class(i)]) => Ok(Value::Class(*i)),
             (TypeName, [Value::Instance(i)]) => {
-                Ok(Str(p.classes[self.instance_attr(*i, "")?.0].name.clone()))
+                Ok(Str(p.classes[self.instance_class(*i)?].name.clone()))
             }
             (TypeName, [v]) => Ok(Str(v.type_name().into())),
             (IsInstance | IsSubclass, [v, Value::Class(parent)]) => {
                 let mut class = match (op, v) {
-                    (IsInstance, Value::Instance(id)) => self.instance_attr(*id, "")?.0,
+                    (IsInstance, Value::Instance(id)) => self.instance_class(*id)?,
                     (IsInstance, _) => return Ok(Bool(false)),
                     (IsSubclass, Value::Class(id)) => *id,
                     _ => return Err(invalid()),
                 };
                 loop {
                     charge(budget, 1)?;
-                    if class == *parent {
+                    if class == *parent || p.classes[class].contracts.contains(parent) {
                         return Ok(Bool(true));
                     }
                     let Some(base) = p.classes[class].parent else {
@@ -312,26 +317,53 @@ impl Heap {
                 Ok(sum)
             }
             (Min | Max, [first, rest @ ..]) => {
-                let items = if rest.is_empty() {
-                    self.snapshot(first, budget)?
+                let wanted = if op == Min {
+                    Ordering::Less
                 } else {
-                    args.to_vec()
+                    Ordering::Greater
                 };
-                let mut iter = items.into_iter();
-                let mut best = iter.next().ok_or("empty sequence")?;
-                for item in iter {
-                    let cmp = operations::compare(&item, &best).ok_or("incomparable values")?;
-                    if cmp
-                        == if op == Min {
-                            Ordering::Less
-                        } else {
-                            Ordering::Greater
+                let owned;
+                let items = match (first, rest) {
+                    (_, [_, ..]) => args,
+                    (Value::Range(r), []) => {
+                        let Int(n) = self.len(args)? else {
+                            return Err(invalid());
+                        };
+                        if n == 0 {
+                            return Err("empty sequence".into());
                         }
-                    {
+                        if n > LIMIT as i64 {
+                            return Err("sequence limit exceeded".into());
+                        }
+                        charge(budget, n as usize)?;
+                        let end = (op == Max) == (r.step > 0);
+                        let offset = if end { n - 1 } else { 0 };
+                        let x = r.start as i128 + r.step as i128 * offset as i128;
+                        return Ok(Int(i64::try_from(x).map_err(|_| "range overflow")?));
+                    }
+                    (
+                        Value::List(id) | Value::Tuple(id) | Value::Set(id) | Value::Bytes(id),
+                        [],
+                    ) => {
+                        let values = self.list(*id)?;
+                        if values.len() > LIMIT {
+                            return Err("sequence limit exceeded".into());
+                        }
+                        charge(budget, values.len())?;
+                        values.as_slice()
+                    }
+                    _ => {
+                        owned = self.snapshot(first, budget)?;
+                        &owned
+                    }
+                };
+                let (mut best, tail) = items.split_first().ok_or("empty sequence")?;
+                for item in tail {
+                    if operations::compare(item, best).ok_or("incomparable values")? == wanted {
                         best = item;
                     }
                 }
-                Ok(best)
+                Ok(best.clone())
             }
             (Sorted, [seq] | [seq, Bool(_)]) => {
                 let mut values = self.snapshot(seq, budget)?;

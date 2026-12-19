@@ -11,6 +11,9 @@ pub enum Kind {
     False,
     None,
     If,
+    Elif,
+    Finally,
+    Power,
     Else,
     While,
     Print,
@@ -103,11 +106,24 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
     let mut continuation = None;
     let mut query = false;
     let mut projection = false;
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity((source.len() / 4).min(4096));
+    let mut chars = Vec::new();
+    let mut end_line = 1;
     let mut levels = vec![0usize];
     for (li, line) in source.lines().enumerate() {
         let line_num = li + 1;
-        let chars: Vec<char> = line.chars().collect();
+        end_line = line_num + 1;
+        chars.clear();
+        chars.extend(line.chars());
+        let ascii = line.is_ascii();
+        // Token positions count Unicode scalar values, not UTF-8 bytes.
+        let word = |start: usize, end: usize| -> std::borrow::Cow<'_, str> {
+            if ascii {
+                line[start..end].into()
+            } else {
+                std::borrow::Cow::Owned(chars[start..end].iter().collect())
+            }
+        };
         let len = chars.len();
         let mut i = 0;
         while i < len && chars[i] == ' ' {
@@ -183,14 +199,28 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     while i < len && chars[i].is_ascii_digit() {
                         i += 1;
                     }
-                    let is_float = i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
+                    let mut is_float =
+                        i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
                     if is_float {
                         i += 1;
                         while i < len && chars[i].is_ascii_digit() {
                             i += 1;
                         }
                     }
-                    let text: String = chars[start..i].iter().collect();
+                    if matches!(chars.get(i), Some('e' | 'E')) {
+                        is_float = true;
+                        i += 1;
+                        if matches!(chars.get(i), Some('+' | '-')) {
+                            i += 1;
+                        }
+                        if !chars.get(i).is_some_and(char::is_ascii_digit) {
+                            return Err(Diagnostic::new(span, "missing exponent digits"));
+                        }
+                        while i < len && chars[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    }
+                    let text = word(start, i);
                     if is_float {
                         let number: f64 = text
                             .parse()
@@ -211,8 +241,8 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     while i < len && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
                         i += 1;
                     }
-                    let text: String = chars[start..i].iter().collect();
-                    match text.as_str() {
+                    let text = word(start, i);
+                    match text.as_ref() {
                         "True" => Kind::True,
                         "False" => Kind::False,
                         "None" => Kind::None,
@@ -220,6 +250,8 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         "except" => Kind::Except,
                         "raise" => Kind::Raise,
                         "if" => Kind::If,
+                        "elif" => Kind::Elif,
+                        "finally" => Kind::Finally,
                         "else" => Kind::Else,
                         "while" => Kind::While,
                         "print" => Kind::Print,
@@ -240,7 +272,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         "in" => Kind::In,
                         "break" => Kind::Break,
                         "continue" => Kind::Continue,
-                        _ => Kind::Name(text),
+                        _ => Kind::Name(text.into_owned()),
                     }
                 }
                 '\'' | '"' => {
@@ -314,6 +346,10 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 }
                 '+' => Kind::Plus,
                 '-' => Kind::Minus,
+                '*' if chars.get(i) == Some(&'*') => {
+                    i += 1;
+                    Kind::Power
+                }
                 '*' => Kind::Star,
                 '%' => Kind::Percent,
                 '(' => Kind::LParen,
@@ -425,6 +461,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         | Kind::Plus
                         | Kind::Minus
                         | Kind::Star
+                        | Kind::Power
                         | Kind::Slash
                         | Kind::FloorDiv
                         | Kind::Percent
@@ -449,7 +486,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
         });
     }
     let end = Span {
-        line: source.lines().count() + 1,
+        line: end_line,
         column: 1,
     };
     while levels.len() > 1 {

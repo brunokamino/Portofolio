@@ -97,6 +97,17 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
             Op::Add => x.checked_add(y),
             Op::Sub => x.checked_sub(y),
             Op::Mul => x.checked_mul(y),
+            Op::Pow if y >= 0 => match x {
+                0 if y > 0 => Some(0),
+                1 => Some(1),
+                -1 => Some(if y % 2 == 0 { 1 } else { -1 }),
+                _ => u32::try_from(y).ok().and_then(|n| x.checked_pow(n)),
+            },
+            Op::Pow if x == 0 => return Err("division by zero".into()),
+            Op::Pow => {
+                let v = (x.unsigned_abs() as f64).powf(y as f64);
+                return finite(if x < 0 && y % 2 != 0 { -v } else { v });
+            }
             Op::FloorDiv | Op::Mod => {
                 if y == 0 {
                     return Err("division by zero".to_owned());
@@ -137,6 +148,8 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
         Op::Add => x + y,
         Op::Sub => x - y,
         Op::Mul => x * y,
+        Op::Pow if x == 0.0 && y < 0.0 => return Err("division by zero".into()),
+        Op::Pow => x.powf(y),
         Op::Div => x / y,
         Op::FloorDiv => (x / y).floor(),
         Op::Mod => {

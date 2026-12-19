@@ -1,0 +1,66 @@
+"""Verify release examples and documented output offline, in a temporary directory."""
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+target = root / os.environ.get("CARGO_TARGET_DIR", "target")
+exe = target / "release" / ("astra.exe" if os.name == "nt" else "astra")
+
+
+def invoke(folder, *args):
+    result = subprocess.run([exe, *args], cwd=folder, capture_output=True, timeout=20)
+    if result.returncode:
+        raise RuntimeError(f"{args}: {result.stderr.decode('utf-8')}")
+    return result.stdout.decode("utf-8").replace("\r\n", "\n")
+
+
+def verify_examples(folder):
+    samples = sorted((root / "examples").glob("*.astra"))
+    for path in samples:
+        shutil.copyfile(path, folder / path.name)
+    for path in samples:
+        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27"} else []
+        invoke(folder, "check", path.name, *flags)
+        invoke(folder, "build", path.name, *flags)
+        if path.name == "button.astra":
+            continue
+        result = invoke(folder, "run", path.name, *flags)
+        for args in [[path.with_suffix(".astc").name], [path.name, *flags, "--no-specialize"]]:
+            if invoke(folder, "run", *args) != result:
+                raise ValueError(f"output differs for {path.name}, {args}")
+    print(f"{len(samples)} examples checked and built, {len(samples)-1} compared across 3 modes")
+
+
+def verify_manual(folder):
+    guide = (root / "docs/GUIA_PT_BR.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^`{3}astra\n(.*?)^`{3}\n(.*?)^`{3}text\n(.*?)^`{3}", guide, re.M | re.S)
+    if not blocks or len(blocks) != guide.count("```astra\n"):
+        raise ValueError("every Astra guide snippet needs an expected text block")
+    runs = 0
+    for i, (src, instructions, expected) in enumerate(blocks, 1):
+        path = folder / f"guide{i}.astra"
+        path.write_text(src, encoding="utf-8")
+        invoke(folder, "check", path.name)
+        if "import tkinter" in src:
+            continue
+        flags = []
+        if "--allow-io" in instructions:
+            flags.append("--allow-io")
+        if "--carteira" in instructions:
+            flags.extend(["--", "--carteira", "BPG", "--detalhes"])
+        actual = invoke(folder, "run", path.name, *flags)
+        if actual != expected:
+            raise ValueError(f"block {i}: expected {expected!r}, got {actual!r}")
+        runs += 1
+    print(f"{len(blocks)} guide snippets checked, {runs} outputs verified")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        verify_examples(Path(work))
+    with tempfile.TemporaryDirectory() as work:
+        verify_manual(Path(work))

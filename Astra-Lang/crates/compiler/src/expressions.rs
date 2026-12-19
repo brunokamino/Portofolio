@@ -7,7 +7,8 @@ fn reads(expr: &Expr, name: &str) -> bool {
     match &expr.kind {
         Name(n) => n == name,
         Literal(_) => false,
-        Unary(_, x) | Attr(x, _) => has(x),
+        Chain(x, rest) => has(x) || rest.iter().any(|(_, e)| has(e)),
+        Fixed(x, _) | Unary(_, x) | Attr(x, _) => has(x),
         Index(x, y) | Binary(_, x, y) => has(x) || has(y),
         Lambda(params, body) => !params.iter().any(|n| n == name) && has(body),
         Comprehension {
@@ -72,6 +73,7 @@ impl Compiler {
             }
         }
         let outer = self.locals.replace(scope);
+        let outer_types = std::mem::take(&mut self.types);
         let previous = std::mem::take(&mut self.program.code);
         let base = self.base_class.take();
         if let Some((names, test)) = iteration {
@@ -108,12 +110,15 @@ impl Compiler {
         }
         self.emit(Op::Return, span);
         self.base_class = base;
+        self.types = outer_types;
         let code = std::mem::replace(&mut self.program.code, previous);
         let locals = std::mem::replace(&mut self.locals, outer)
             .expect("anonymous scope")
             .names;
         let id = self.program.functions.len();
         self.program.functions.push(Function {
+            parameter_types: vec![],
+            result_type: None,
             name: if iteration.is_some() {
                 "<listcomp>"
             } else {
@@ -144,7 +149,7 @@ impl Compiler {
             ExprKind::Attr(obj, n) => {
                 self.expression(obj);
                 self.emit(Op::Dup, span);
-                let index = self.constant(Value::Str(n.clone()));
+                let index = self.attribute(n);
                 self.emit(Op::GetAttr(index), span);
                 Some(index)
             }

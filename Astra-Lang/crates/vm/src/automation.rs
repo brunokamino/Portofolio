@@ -35,6 +35,7 @@ pub struct Host {
     pub io: bool,
     pub gui: bool,
     pub args: Vec<String>,
+    pub(super) last_regex: Option<regex::Regex>,
 }
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -48,7 +49,7 @@ fn check(n: usize) -> Result<(), String> {
 }
 impl Host {
     pub fn call(
-        &self,
+        &mut self,
         f: F,
         args: &[Value],
         heap: &mut Heap,
@@ -113,10 +114,16 @@ impl Host {
                 if pattern.len() > 4096 {
                     return Err("regex pattern too large".into());
                 }
-                let re = regex::RegexBuilder::new(pattern)
-                    .size_limit(CAP)
-                    .build()
-                    .map_err(err)?;
+                // Keep just one successful pattern per VM. Charge input bytes even on hits.
+                if self.last_regex.as_ref().map(regex::Regex::as_str) != Some(pattern.as_str()) {
+                    self.last_regex = Some(
+                        regex::RegexBuilder::new(pattern)
+                            .size_limit(CAP)
+                            .build()
+                            .map_err(err)?,
+                    );
+                }
+                let re = self.last_regex.as_ref().ok_or("missing regex")?;
                 if f == ReSearch {
                     Bool(re.is_match(s))
                 } else {
@@ -134,12 +141,11 @@ impl Host {
             (CsvLoads, [Str(s)]) => {
                 let mut rows = Vec::new();
                 let mut fields = 0;
-                for row in csv::ReaderBuilder::new()
+                let mut reader = csv::ReaderBuilder::new()
                     .has_headers(false)
-                    .from_reader(s.as_bytes())
-                    .records()
-                {
-                    let row = row.map_err(err)?;
+                    .from_reader(s.as_bytes());
+                let mut row = csv::StringRecord::new();
+                while reader.read_record(&mut row).map_err(err)? {
                     fields += row.len();
                     if fields > 100000 {
                         return Err("CSV field limit".into());
@@ -183,7 +189,7 @@ impl Host {
         if !self.gui {
             return Err("desktop disabled (requires --gui)".into());
         }
-        let [Value::Str(title), Value::Str(label), cb @ (Value::Function(_) | Value::BoundMethod { .. })] =
+        let [Value::Str(title), Value::Str(label), cb @ (Value::Function(_) | Value::ClassMethod { .. } | Value::BoundMethod { .. })] =
             args
         else {
             return Err("button expects title, label, callback".into());

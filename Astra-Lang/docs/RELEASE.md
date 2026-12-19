@@ -1,12 +1,16 @@
-# Astra 0.9.0 em desenvolvimento
+# Astra 0.12.0 em desenvolvimento
+
+**19/12/2026 · F26–F27.** O compilador emite ASTC 7. A VM aceita imagens de 1 a 7 sujeitas à verificação. [Notas e limites](F26_F27.md).
+
+**Histórico de 19/12/2026 · F21–F25.** O compilador emite ASTC 6 e a VM lê arquivos de 1 a 6. Use compilador e VM da mesma revisão para os novos recursos. A [revisão da candidata](../validation/f21-f25/REVISAO.md) documenta testes locais e pendências.
 
 Os pacotes desta versão são experimentais. Extraia o ZIP antes de executar. A pasta inclui o programa, exemplos, documentação, a extensão em código-fonte e as licenças das dependências. BUILD.txt informa a plataforma e o compilador. SHA256SUMS registra o conteúdo do pacote.
 
 | Plataforma | Como iniciar no terminal | O que foi verificado |
 | --- | --- | --- |
 | Linux x86_64 com glibc | `./astra run examples/hello.astra` | Compilação e execução nativas |
-| Windows x64 | `.\\astra.exe run examples/hello.astra` | Compilação cruzada e formato PE32+ |
-| macOS Apple Silicon | `./astra run examples/hello.astra` | Compilação cruzada e formato Mach-O arm64 |
+| Windows x64 | `.\\astra.exe run examples/hello.astra` | cargo check para Windows GNU |
+| macOS Apple Silicon | `./astra run examples/hello.astra` | cargo check para Apple Darwin |
 
 Os binários de Windows e macOS não foram executados nesses sistemas, assinados para distribuição ou notarizados. Os testes visuais de Tk e a integração com o editor real continuam pendentes. O programa pode ler módulos locais. Use apenas código de confiança. A opção `--allow-io` habilita leitura e gravação de arquivos com as permissões da conta. A opção `--gui` permite iniciar o processo tclsh com Tk 8.6 ou superior disponível.
 
@@ -31,7 +35,7 @@ A validação cruzada usou Rust 1.100.1 e Zig 0.13.0 no Linux. O alvo Apple usou
 - Conferir as medições em [PERFORMANCE.md](PERFORMANCE.md) e investigar a inicialização e o acesso a coleções.
 - Obter CI sem falhas, revisão independente e reprodução dos binários.
 
-## Instaladores por usuário da Astra 0.8
+## Instaladores por usuário da Astra 0.10
 
 O [guia de instalação](INSTALACAO.md) descreve as duas edições e a distribuição Python portátil. Para montar os instaladores, gere primeiro os arquivos de release com tools/package_release.py para os alvos desejados. O exemplo abaixo compila e testa no Linux x64.
 
@@ -42,3 +46,5 @@ ASTRA_DIST=target/setup python installer/test_install.py -v
 ```
 
 Sem --targets a montagem requer os três arquivos de release. Instale as bibliotecas Rust dos alvos. Para compilação cruzada forneça as variáveis CARGO_TARGET_*_LINKER correspondentes. Para Windows, use --zig com o caminho do Zig para gerar o recurso de manifesto. O instalador inclui os arquivos na compilação. Os testes usam diretórios temporários e verificam a execução, a recusa de sobrescrita e a detecção de arquivos modificados. Execute os testes em cada plataforma antes de promover uma versão estável.
+
+Para incluir os testes de atualização, defina também `ASTRA_PREVIOUS_DIST` com o diretório dos instaladores Language e Runtime da versão 0.11 para o mesmo sistema. Sem esse diretório, dois testes ficam marcados como ignorados. Confira o [relatório atual](F17_F19.md).

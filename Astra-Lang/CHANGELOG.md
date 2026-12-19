@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.12.0 em desenvolvimento
+
+### F21–F25 · 19/12/2026 · Brasília
+
+- F21 reduz alocações em min e max. A revisão inclui escrita de inteiros em dicionários e leitura de atributos locais.
+- F22 verifica chamadas diretas, list[T] e dict[K,V] de um nível com tipos primitivos.
+- F23 adiciona enumerações textuais, métodos e funções com um parâmetro genérico T. A leitura de assinaturas foi isolada para controlar o consumo de pilha.
+- F24 divide intervalos por índice em parallel for e move os escalares dos lotes.
+- F25 acrescenta math.expm1, log1p, copysign, fmod, prod e statistics.median_low e median_high. Revisa soma, médias, mediana, regex e CSV.
+- Os novos arquivos usam ASTC 6. A VM carrega versões 1–6. [Guia e limites](docs/F21_F25.md) · [Horários e testes](validation/f21-f25/REVISAO.md).
+
+### F17–F20
+
+- **F17** — reutilização de buffers de linha, transferência de texto dos tokens e compartilhamento de constantes e nomes.
+- **F18** — `--types` em check, run e build para arquivos fonte. Inferência local e verificação dinâmica de anotações. ASTC 5 lê imagens 1–4.
+- **F19** — `interface`, `implements`, `@property`, `@nome.setter` e membros privados com dois sublinhados iniciais. Uma atribuição externa a um campo privado ou a um método de interface agora falha.
+- **F20** — [inferência entre ramos](docs/F20.md), parâmetros e valores padrão com `--types`. Corrige tipos herdados de outro `case` e de valores anteriores a declarações em `vars`.
+- [Compatibilidade e validação](docs/F17_F19.md).
+
+## 0.11.0 em desenvolvimento
+
+- **F16** — instaladores Language e Runtime com `--upgrade`, `--rollback` e verificação em blocos. A versão do pacote é lida do Cargo.toml.
+- **F14** — projeções usam índices de linha compactos. Consultas sem ordenação deixam de reservar espaço para as chaves de ordenação.
+- **F15** — métodos de classe guardados em variáveis globais passam a funcionar em `parallel for`. Métodos vinculados a instâncias continuam locais. ASTC permanece na versão 4.
+- [Medições e limites](docs/F16.md).
+
+## 0.10.0 em desenvolvimento
+
+- **F15** — `@classmethod`, `classof` e fábricas herdadas com `super()`.
+- **Memória e tempo** — campos compactos, capacidade inicial de mapas pequenos ajustada ao literal, operações inteiras e gravações em listas com menos instruções despachadas.
+- **Correções** — rejeição de métodos duplicados e marcações inválidas de métodos no bytecode. A conversão de índices no caminho rápido agora verifica se o valor cabe em `usize`.
+- **Compatibilidade** — o leitor ASTC 4 aceita as versões 1 a 3. Arquivos gerados pela 0.10 exigem o novo leitor. [Relatório F15](docs/F15.md).
+
 ## 0.9.0 em desenvolvimento
 
 - **F13.2–10** — mapas, compreensões, desempacotamento, testes de pertinência, agregações, especialização da VM, cache e reaproveitamento de memória do coletor.
