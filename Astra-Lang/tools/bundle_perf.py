@@ -35,6 +35,7 @@ def main():
         assert '"#' not in value
         return 'r#"' + value + '"#'
     runner = re.sub(r'include_str!\("\.\./benchmarks/([^"]+)"\)', embed, runner)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(core + "\n" + module("astra_vm_baseline", qualify(vm)) + runner, encoding="utf-8")
 
 if __name__ == "__main__":

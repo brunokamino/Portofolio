@@ -30,11 +30,16 @@
 | F4.1 Heap hardening | Mark/sweep GC and runtime metrics | Reclaim unreachable cycles, preserve all operand/local/global/iterator roots, bound arena growth in allocation loops |
 | F5.1 Modules | Local imports and isolated namespaces | Explicit sibling resolution/caching; circular imports and missing exports diagnosed |
 | F5.2 Objects | Classes, constructors, fields, methods | Correct binding, arity and lifecycle; GC roots and cycle reclamation |
+| F5.P Performance checkpoint (prioritized before F5.3) | Same-host A/B, reference benchmark, hot-path optimization and performance regression gate | Semantic equivalence, release samples, repeat measurements, profile before representation changes, native baseline before stable progression |
 | F5.3 Exceptions and standard library | try/except/raise; selected stdlib functions | Exceptions unwind across frames; resource limits remain fatal; contracts tested |
 | F6 Runtime | Heap/GC, serialized bytecode, verifier, safe resource limits | Cycle reclamation, malformed bytecode rejection, compatible version headers, observable failure modes |
 | F7 Tooling | REPL, formatter, debugger, LSP/VS Code, package management | End-to-end CLI, tooling integration tests and reproducible installs |
 | F8 Performance | Benchmarks; profile, optimize, repeat | Comparable inputs; release builds; semantic-equivalence tests; time/memory reported; no unsupported speed claims |
 | F9 Release | Versioned documentation, distribution, compatibility | All gates green on Linux/Windows/macOS; documented unsupported cases; release artifacts reproducible |
+
+## Performance checkpoint (prioritized)
+
+Before extending exceptions, the standard library or the serialized-bytecode ABI, establish a reproducible performance baseline, run refactoring experiments one at a time, and preserve stack/verifier and GC contracts. See [PERFORMANCE.md](PERFORMANCE.md) for the measured results, native CPython comparison procedure, regression threshold and next optimization targets. Report microbenchmark limitations and do not claim a Python speedup without same-host measurements.
 
 ## Required validation commands
 

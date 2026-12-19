@@ -87,3 +87,11 @@ Keep the pull request as draft until native checks and review are complete. Cont
 - The suite retains the previous 150 deterministic Python oracle cases, 1,000-input parser fuzz smoke test and four benchmark output comparisons.
 - The bundle generated warnings for unused items due to its single-crate test layout; no claim of clean Clippy or rustfmt results is made. The CLI module loader compiled as part of the bundle, but native CLI invocation, Cargo workspace and cross-platform verification are still pending.
 - No runtime speed comparison against Python has been measured. F5.3 (exceptions and stdlib) remains planned. Keep the pull request a draft.
+
+## F5.P performance checkpoint
+
+- Candidate code checkpoint: cbf16522583206157d9d570cd8053fa1437b3c3a.
+- Rust Playground stable, edition 2021: **67 tests passed in debug and 67 in release**, with zero failures. New checks cover reused locals, GC collection with pooled locals, checked integer fast paths and Python reference output for dictionary/class workloads.
+- Two same-process release A/B benchmark executions, seven samples per implementation per case: calls took 17.03–18.27% less time, objects 7.88–8.43%, arithmetic 3.52–5.64%, dictionaries 1.93–3.65%; collection timings were inconclusive (-0.45% to +1.84% time reduction). Native Rust references matched outputs. See PERFORMANCE.md for actual medians and limitations.
+- All six Python reference fixtures executed locally, and Python harness unit tests cover mocked pass/fail/output-mismatch gates. These are not native Astra-versus-Python speed tests.
+- Native controlled-host A/B and Python timings, Cargo, formatting and lint gates remain pending, so the PR stays draft. No representation rewrite or new opcodes were introduced.

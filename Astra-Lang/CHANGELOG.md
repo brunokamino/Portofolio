@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 Development — performance checkpoint
+
+- Bounded reusable call-local storage, direct argument movement and checked integer fast paths.
+- Two in-process A/B benchmark rounds against the previous VM, with equivalent native Rust references.
+- Native Python comparison and configurable baseline regression gate in the benchmark harness.
+- Full debug/release regression suite; native workspace/host performance verification remains pending.
+
 ## 0.5.0 Development
 
 - Local sibling module resolution, isolated namespaces, import aliases and one-time initialization.

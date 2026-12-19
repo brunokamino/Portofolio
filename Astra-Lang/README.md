@@ -2,7 +2,7 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.5.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. Seu desempenho ainda não foi medido.
+Versão: **0.5.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. O desempenho da VM foi medido contra a versão anterior e referências em Rust; a comparação nativa contra Python ainda não foi medida.
 
 ## Quick start
 
@@ -145,3 +145,5 @@ python tools/benchmark.py --runs 7 --json benchmark-results.json
 ```
 
 O último comando compila Astra em release e compara programas equivalentes com o Python do mesmo computador; verifica a saída antes de medir e alterna a ordem das repetições. O tempo medido inclui o startup de cada processo. Não foram medidos ganhos de velocidade nesta versão. Os testes diferenciais usam apenas a parte da sintaxe compatível com Python.
+
+O checkpoint de desempenho antecipado, resultados A/B e critérios de regressão estão em [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
