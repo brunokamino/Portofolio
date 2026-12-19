@@ -1,0 +1,10 @@
+def revenue(units, price):
+    return units * price + 5
+
+def scale(factor):
+    def apply(x):
+        return x * factor
+    return apply
+
+times = scale(3)
+print(revenue(3, 4), times(6))

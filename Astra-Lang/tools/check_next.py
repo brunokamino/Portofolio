@@ -52,3 +52,23 @@ print(m12.calculate("99999999999999999999", "+", "1"))
     result = invoke(app, "run", src.name, "--python", sys.executable)
     assert result.strip() == "100000000000000000000", result
 print("project, local lock, embedded modules and Python permissions verified")
+
+if sys.platform.startswith("linux"):
+    from astra_kernel import Kernel
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "sample.astra"
+        src.write_bytes((repository / "examples/kernel_next.astra").read_bytes())
+        assert invoke(tmp, "run", src.name).strip() == "17 18"
+        invoke(tmp, "build", src.name)
+        native = Kernel(src.with_suffix(".astc"), "revenue")
+        assert native(3, 4) == 17 and native(-2, 5) == -5
+        try:
+            native(2**62, 2)
+        except OverflowError:
+            pass
+        else:
+            raise AssertionError("unchecked overflow")
+        binary = Path(tmp) / "revenue"
+        native.build(binary)
+        assert subprocess.check_output([binary, "3", "4"], timeout=10).strip() == b"17"
+    print("ASTC numeric JIT and AOT verified")
