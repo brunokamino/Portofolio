@@ -1,5 +1,7 @@
 # Performance gate before expanding Astra
 
+[Resultados da Astra 0.12 contra o CPython em Linux, macOS e Windows](BENCHMARKS.md). Abaixo estão os experimentos anteriores e os critérios usados durante o desenvolvimento.
+
 [Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
 
 [Astra 0.11 · F16 — atualização, regressões e medições de consultas](F16.md)
