@@ -879,6 +879,17 @@ impl Compiler {
                 self.program.classes[id]
                     .validate_members(&self.program, id)
                     .map_err(|e| Diagnostic::new(span, e))?;
+                for hook in modifiers.iter().filter_map(|m| m.strip_prefix("meta:")) {
+                    self.expression(&Expr {
+                        span,
+                        kind: ExprKind::Name(hook.to_owned()),
+                    });
+                    let attr = self.string_constant("prepare");
+                    self.emit(Op::GetAttr(attr), span);
+                    self.emit_constant(Value::Class(id), span);
+                    self.emit(Op::Call(1), span);
+                    self.emit(Op::Pop, span);
+                }
                 self.emit_constant(Value::Class(id), span);
                 self.store_name(name, span);
             }

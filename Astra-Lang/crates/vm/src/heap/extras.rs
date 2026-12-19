@@ -253,6 +253,16 @@ impl Heap {
                         .map(|&i| Str(p.classes[i].name.clone()))
                         .collect(),
                 );
+                let mut entries = vec![];
+                if let Value::Instance(receiver) = v {
+                    for (n, f) in &c.methods {
+                        if !n.starts_with('$') && !n.starts_with("__") {
+                            entries.push(Str(n.clone()));
+                            entries.push(c.bind(id, *receiver, *f));
+                        }
+                    }
+                }
+                let bindings = self.new_dict(entries)?;
                 let fields = self.new_list(c.rules.fields.iter().cloned().map(Str).collect());
                 self.new_dict(vec![
                     Str("name".into()),
@@ -263,6 +273,8 @@ impl Heap {
                     properties,
                     Str("bases".into()),
                     order,
+                    Str("bindings".into()),
+                    bindings,
                     Str("fields".into()),
                     fields,
                     Str("abstract".into()),

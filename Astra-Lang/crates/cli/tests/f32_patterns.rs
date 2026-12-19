@@ -395,3 +395,51 @@ print(p.k, p.v, p.sum_of(2), p.sum_of(2,3))
     let bad = format!("{src}p.set_value('oops')");
     assert!(run(&bad, false).unwrap_err().contains("mismatch"));
 }
+
+#[test]
+fn migrations_relations_and_filters() {
+    let src = r#"from astra.orm import migrate
+from astra.orm import Table
+import sqlite3 as db
+@dataclass
+class Parent:
+    id: int
+@dataclass
+class Child:
+    id: int
+    owner: int
+c = db.connect(":memory:")
+ddl = ["CREATE TABLE parents (id INTEGER PRIMARY KEY)", "CREATE TABLE children (id INTEGER PRIMARY KEY, owner INTEGER)"]
+print(migrate(c, 1, ddl), migrate(c, 1, ddl))
+try:
+    migrate(c, 2, ["CREATE TABLE temp_test (n INTEGER)", "CREATE TABLE temp_test (n INTEGER)"])
+except DatabaseError:
+    print("rolled back")
+print(migrate(c, 2, ["CREATE TABLE temp_test (n INTEGER)"]))
+parents = Table(c, Parent, "parents", "id")
+children = Table(c, Child, "children", "id")
+p = Parent(10)
+parents.insert(p)
+children.insert(Child(1, 10))
+children.insert(Child(2, 10))
+print(len(parents.has_many(p, children, "owner")))
+print(children.belongs_to(Child(1, 10), "owner", parents).id)
+print(len(children.select([["owner","=",10],["id",">",1]])))
+db.close(c)"#;
+    let expected = "True False\nrolled back\nTrue\n2\n10\n1\n";
+    assert_eq!(run(src, true).unwrap(), expected);
+}
+
+#[test]
+fn class_hook_and_dynamic_binding() {
+    let src = r#"class Registry:
+    @staticmethod
+    def prepare(cls):
+        print(inspect_class(cls)["name"])
+class Invoice(metaclass=Registry):
+    def total(self, amount):
+        return amount + 5
+method = inspect_class(Invoice())["bindings"]["total"]
+print(method(10))"#;
+    assert_eq!(run(src, false).unwrap(), "Invoice\n15\n");
+}

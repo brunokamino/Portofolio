@@ -560,16 +560,26 @@ impl Parser {
                 decorators.push("generic".into());
             }
             let mut mixins = Vec::new();
-            let parent = if self.accept(&Kind::LParen) {
-                let n = self.identifier("base class")?;
-                while self.accept(&Kind::Comma) {
-                    mixins.push(self.identifier("additional base")?);
+            let mut parent = None;
+            if self.accept(&Kind::LParen) {
+                loop {
+                    let n = self.identifier("base class")?;
+                    if n == "metaclass" && self.accept(&Kind::Equal) {
+                        let hook = self.identifier("metaclass")?;
+                        decorators.push(format!("meta:{hook}"));
+                        break;
+                    }
+                    if parent.is_none() {
+                        parent = Some(n);
+                    } else {
+                        mixins.push(n);
+                    }
+                    if !self.accept(&Kind::Comma) {
+                        break;
+                    }
                 }
                 self.expect(&Kind::RParen, ")")?;
-                Some(n)
-            } else {
-                None
-            };
+            }
             let mut implements = Vec::new();
             if matches!(&self.current().kind,Kind::Name(n) if n=="implements") {
                 self.advance();

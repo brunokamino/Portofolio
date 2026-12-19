@@ -1,3 +1,4 @@
+import sqlite3 as db
 from astra.dao import SQLiteDAO
 
 def identifier(name):
@@ -65,22 +66,83 @@ class Table(SQLiteDAO):
         return items[0]
 
     def where(self, field, op, value, limit=100):
-        if field not in self.__fields or op not in ["=", "!=", "<", "<=", ">", ">="]:
-            raise ValueError("unsupported filter")
+        return self.select([[field, op, value]], limit)
+
+    def select(self, filters, limit=100):
+        query = self.plan(filters, limit)
+        sql = query[0]
+        values = query[1]
+        return self.objects(sql, values, self.__entity.from_row)
+
+    def plan(self, filters, limit=100):
         if type_name(limit) != "int" or limit < 1 or limit > 10000:
             raise ValueError("invalid page size")
-        clause = identifier(field)
+        if len(filters) > 32:
+            raise ValueError("too many conditions")
+        terms = []
         values = []
-        if value == None:
-            if op == "=":
-                clause = clause + " IS NULL"
-            elif op == "!=":
-                clause = clause + " IS NOT NULL"
+        for item in filters:
+            if len(item) != 3:
+                raise ValueError("invalid filter")
+            field = item[0]
+            op = item[1]
+            value = item[2]
+            if field not in self.__fields or op not in ["=", "!=", "<", "<=", ">", ">="]:
+                raise ValueError("unsupported filter")
+            clause = identifier(field)
+            if value == None:
+                if op == "=":
+                    clause = clause + " IS NULL"
+                elif op == "!=":
+                    clause = clause + " IS NOT NULL"
+                else:
+                    raise ValueError("invalid NULL comparison")
             else:
-                raise ValueError("invalid NULL comparison")
-        else:
-            clause = clause + " " + op + " ?"
-            append(values, value)
+                clause = clause + " " + op + " ?"
+                append(values, value)
+            append(terms, clause)
+        sql = "SELECT " + self.__names + " FROM " + self.__table
+        if len(terms) > 0:
+            sql = sql + " WHERE " + " AND ".join(terms)
         append(values, limit)
-        sql = "SELECT " + self.__names + " FROM " + self.__table + " WHERE " + clause + " ORDER BY " + identifier(self.__key) + " LIMIT ?"
-        return self.objects(sql, values, self.__entity.from_row)
+        return [sql + " ORDER BY " + identifier(self.__key) + " LIMIT ?", values]
+
+    def has_many(self, parent, child_table, foreign_key, limit=100):
+        key = self.__check(parent)[self.__key]
+        if key == None:
+            return []
+        return child_table.where(foreign_key, "=", key, limit)
+
+    def belongs_to(self, child, foreign_key, parent_table):
+        key = self.__check(child)[foreign_key]
+        if key == None:
+            return None
+        return parent_table.find(key)
+
+def migrate(c, version, statements):
+    if type_name(version) != "int" or version < 1 or len(statements) == 0:
+        raise ValueError("expected positive migration and nonempty statements")
+    for sql in statements:
+        if type_name(sql) != "str" or sql.strip().upper().split(" ")[0] not in ["CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"]:
+            raise ValueError("unsupported migration statement")
+    db.begin(c)
+    try:
+        db.execute(c, "CREATE TABLE IF NOT EXISTS astra_migrations (version INTEGER PRIMARY KEY)")
+        current = db.query(c, "SELECT COALESCE(MAX(version), 0) FROM astra_migrations")[0][0]
+        if version <= current:
+            db.rollback(c)
+            return False
+        if version != current + 1:
+            db.rollback(c)
+            raise ValueError("migration version gap")
+        for sql in statements:
+            db.execute(c, sql)
+        db.execute(c, "INSERT INTO astra_migrations VALUES (?)", [version])
+        db.commit(c)
+    except DatabaseError:
+        db.rollback(c)
+        raise DatabaseError("migration failed")
+    return True
+
+def sqlserver_request(schema, table, fields, filters, limit=100):
+    return {"schema":schema, "table":table, "fields":fields, "filters":filters, "limit":limit}
