@@ -17,6 +17,7 @@ def run(*args):
 run(sys.executable, "tools/check_workspace.py")
 run(sys.executable, "tools/test_benchmark.py")
 run(sys.executable, "tools/test_astra_odbc.py")
+run(sys.executable, "tools/test_bridge.py")
 run("cargo", "fmt", "--all", "--", "--check")
 run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings")
 for flags in [[], ["--release"]]:

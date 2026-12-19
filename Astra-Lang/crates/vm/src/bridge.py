@@ -116,6 +116,15 @@ def window(title, controls):
             widget = ttk.Entry(panel, textvariable=inputs[name])
         elif kind == "button":
             widget = ttk.Button(panel, text=value, command=lambda n=name: submit(n))
+        elif kind == "bars":
+            widget = tk.Canvas(panel, height=max(45, 26 * len(value)), width=470, bg="white")
+            peak = max([1] + [abs(float(v)) for v in value.values()])
+            for i, (label, v) in enumerate(value.items()):
+                y = 5 + i * 26
+                widget.create_text(8, y+9, text=label, anchor="w")
+                widget.create_rectangle(135, y, 135 + 230*abs(float(v))/peak, y+18,
+                                        fill="#127c75" if v >= 0 else "#ae3948", outline="")
+                widget.create_text(375, y+9, text=str(v), anchor="w")
         elif kind == "table":
             keys = list(value[0]) if value else []
             widget = ttk.Treeview(panel, columns=keys, show="headings", height=8)
@@ -172,6 +181,24 @@ def dispatch(req, flags):
         import pandas
         rows, group, field = args
         return pandas.DataFrame(rows).groupby(group, as_index=False)[field].sum().to_dict("records")
+    if io and op == "async.hashes":
+        import asyncio
+        import hashlib
+        def hash_file(path):
+            digest = hashlib.sha256()
+            with open(path, "rb") as source:
+                for chunk in iter(lambda: source.read(65536), b""):
+                    digest.update(chunk)
+            return digest.hexdigest()
+        async def hashes(paths):
+            gate = asyncio.Semaphore(4)
+            async def task(path):
+                async with gate:
+                    return await asyncio.to_thread(hash_file, path)
+            return await asyncio.gather(*(task(p) for p in paths))
+        if len(args[0]) > 256:
+            raise ValueError("max 256 files")
+        return asyncio.run(hashes(args[0]))
     if op == "async.squares":
         import asyncio
         async def compute():

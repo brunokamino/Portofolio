@@ -1,0 +1,39 @@
+import astra.ui as ui
+import astra.excel as excel
+import astra.pdf as pdf
+from astra.dataframe import DataFrame
+
+def active(row):
+    return row["risco"] > 0
+
+base = DataFrame([
+    {"contrato":"0001", "carteira":"ADM", "risco":13000},
+    {"contrato":"0001", "carteira":"ADM", "risco":10000},
+    {"contrato":"0002", "carteira":"BPG", "risco":9200},
+    {"contrato":"0003", "carteira":"ADM", "risco":7000}
+])
+linhas = base.filter(active).drop_duplicates("contrato").rows
+resumo =
+    from linhas
+    group by carteira
+    order by total desc
+    select carteira, count() as contratos, sum(risco) as total
+barras = {}
+for item in resumo:
+    barras[item["carteira"]] = item["total"]
+tela = ui.window("Astra | MIS", [
+    ui.title("Risco por carteira em centavos"),
+    ui.bars(barras),
+    ui.table(resumo),
+    ui.button("xlsx", "Exportar Excel"),
+    ui.button("pdf", "Exportar PDF")
+])
+if tela.get("action") == "xlsx":
+    excel.write("resumo.xlsx", resumo)
+if tela.get("action") == "pdf":
+    texto = ["Risco em centavos"]
+    for item in resumo:
+        nome = item["carteira"]
+        soma = item["total"]
+        append(texto, f"{nome} = {soma}")
+    pdf.write("resumo.pdf", texto)

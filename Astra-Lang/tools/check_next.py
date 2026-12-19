@@ -1,5 +1,5 @@
 """Integration tests using the freshly built executable, without external services."""
-from check_examples import invoke
+from check_examples import invoke, root as repository
 from pathlib import Path
 import subprocess
 import sys
@@ -7,6 +7,7 @@ import tempfile
 
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
+    invoke(root, "check", str(repository / "demos" / "mis.astra"), "--types")
     invoke(root, "new", "sample")
     app = root / "sample"
     invoke(app, "test")

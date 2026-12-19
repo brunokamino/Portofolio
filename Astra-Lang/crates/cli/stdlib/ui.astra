@@ -3,3 +3,18 @@ import json
 
 def window(title, controls):
     return json.loads(os.bridge(json.dumps(["window", [title, controls]])))
+
+def title(text):
+    return ["label", "", text]
+
+def field(name, initial=""):
+    return ["input", name, initial]
+
+def button(name, text):
+    return ["button", name, text]
+
+def table(rows):
+    return ["table", "", rows]
+
+def bars(values):
+    return ["bars", "", values]

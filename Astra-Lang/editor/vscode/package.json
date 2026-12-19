@@ -1,0 +1,73 @@
+{
+  "name": "astra-local",
+  "displayName": "Astra Local",
+  "version": "0.1.0",
+  "publisher": "astra-local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:astra"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "astra",
+        "aliases": [
+          "Astra"
+        ],
+        "extensions": [
+          ".astra"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "astra",
+        "scopeName": "source.astra",
+        "path": "./astra.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Astra",
+      "properties": {
+        "astra.executable": {
+          "type": "string",
+          "default": "astra",
+          "description": "Caminho do executável da Astra"
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "astra.run",
+        "title": "Astra: Executar"
+      },
+      {
+        "command": "astra.profile",
+        "title": "Astra: Medir desempenho"
+      },
+      {
+        "command": "astra.check",
+        "title": "Astra: Verificar"
+      },
+      {
+        "command": "astra.compile",
+        "title": "Astra: Compilar"
+      },
+      {
+        "command": "astra.test",
+        "title": "Astra: Testar projeto"
+      }
+    ]
+  }
+}
