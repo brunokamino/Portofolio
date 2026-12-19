@@ -19,6 +19,32 @@ fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
         _ => None,
     }
 }
+// Fuse d[k] = d[k] op literal only for the same global receiver and key.
+// Unsupported operations and overflow fall back to the source-level dispatcher.
+#[inline]
+fn writeback(
+    tail: &[Instruction],
+    constants: &[Value],
+    receiver: usize,
+    key: usize,
+    slot: &Value,
+) -> Option<i64> {
+    let Value::Int(lhs) = slot else { return None };
+    let ops = tail.get(..5)?;
+    let (Op::Constant(rhs), Op::LoadGlobal(dst), Op::Constant(key2), Op::StoreIndex) =
+        (ops[0].op, ops[2].op, ops[3].op, ops[4].op)
+    else {
+        return None;
+    };
+    if dst != receiver || key2 != key {
+        return None;
+    }
+    let Value::Int(n) = constants[rhs] else {
+        return None;
+    };
+    calc(ops[1].op, *lhs, n)
+}
+
 impl Cache {
     pub fn warm(p: &Program) -> Self {
         let functions = p
@@ -142,6 +168,18 @@ impl Cache {
                                         break;
                                     };
                                     if next.op == Op::GetIndex {
+                                        if let Some(n) = writeback(
+                                            &code[ip + 3..],
+                                            &vm.program.constants,
+                                            i,
+                                            *k,
+                                            slot,
+                                        ) {
+                                            *slot = Value::Int(n);
+                                            cost += 8;
+                                            ip += 8;
+                                            continue;
+                                        }
                                         stack.push(slot.clone())
                                     } else {
                                         *slot = stack.pop().unwrap();
@@ -159,6 +197,16 @@ impl Cache {
                 }
                 Op::LoadLocal(i) => {
                     let Some(v) = &frame.locals[i] else { break };
+                    // A stored field needs no temporary receiver on the stack.
+                    // Missing fields (including properties) use the regular path.
+                    if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
+                        if let Ok((_, Some(value))) = vm.heap.instance_attr(*id, vm.field_keys[k]) {
+                            stack.push(value);
+                            ip += 2;
+                            cost += 2;
+                            continue;
+                        }
+                    }
                     stack.push(v.clone());
                 }
                 Op::StoreGlobal(i) => vm.globals[i] = stack.pop(),

@@ -236,3 +236,32 @@ fn cached_regex_and_csv() {
         "2\n"
     );
 }
+
+#[test]
+fn specialized_dictionary_writeback() {
+    let sources=[
+        "d={'n':0,'v':1}\ne={'n':3}\nfor i in range(3000):\n    d['n']=d['n']+2\n    d['v']=d['n']-1\n    e['n']=d['n']+3\nprint(d,e)",
+        "d={'n':0}\nfor i in range(3000):\n    if i==2500:\n        d['n']=0.5\n    d['n']=d['n']+1\nprint(d['n'])",
+        "d={'n':0}\nfor i in range(3000):\n    if i==2500:\n        d['n']=9223372036854775807\n    d['n']=d['n']+1"
+    ];
+    for (i, src) in sources.iter().enumerate() {
+        let p = compile_mode(&parse(src).unwrap(), &Default::default(), false).unwrap();
+        let run = |fast| {
+            let mut out = Vec::new();
+            let result = Vm::new(&p)
+                .with_specialization(fast)
+                .run_with_stats(&mut out);
+            (out, result)
+        };
+        let (out, fast) = run(true);
+        let (reference, slow) = run(false);
+        assert_eq!(out, reference);
+        if i == 2 {
+            assert_eq!(fast.unwrap_err(), slow.unwrap_err());
+        } else {
+            let stats = fast.unwrap();
+            assert!(stats.specialized > 0);
+            assert_eq!(stats.instructions, slow.unwrap().instructions);
+        }
+    }
+}

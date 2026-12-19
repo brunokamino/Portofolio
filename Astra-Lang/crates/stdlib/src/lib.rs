@@ -47,7 +47,8 @@ impl State {
         self.below(length as u128).map(|i| i as usize)
     }
 }
-#[inline]
+// Keep the scalar conversion inside tight VM loops even with one codegen unit.
+#[inline(always)]
 pub fn number(value: &Value) -> Result<f64, String> {
     let v = match value {
         Value::Int(i) => *i as f64,
