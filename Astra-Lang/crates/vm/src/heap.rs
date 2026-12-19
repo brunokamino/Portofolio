@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use super::operations;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-enum Key { None, Bool(bool), Int(i64), Str(String) }
+pub(super) enum Key { None, Bool(bool), Int(i64), Str(String) }
 impl Key {
     fn new(value: Value) -> Result<Self, String> {
         match value {
@@ -85,13 +85,13 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
     Ok(i as usize)
 }
 impl Heap {
-    fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
+    pub(super) fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
         match self.objects.get(id) {
             Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
         }
     }
-    fn list_mut(&mut self, id: usize) -> Result<&mut Vec<Value>, String> {
+    pub(super) fn list_mut(&mut self, id: usize) -> Result<&mut Vec<Value>, String> {
         match self.objects.get_mut(id) {
             Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
@@ -156,6 +156,9 @@ impl Heap {
         self.stats.collections = self.stats.collections.saturating_add(1);
         self.since_collection = 0;
         self.next_threshold = self.min_threshold.max(self.stats.live_objects);
+    }
+    pub(super) fn dict_entries(&self, id: usize) -> Result<&[(Key, Value)], String> {
+        Ok(&self.dict(id)?.entries)
     }
     pub fn new_instance(&mut self, class: usize) -> Value {
         Value::Instance(self.allocate(Object::Instance { class, fields: HashMap::new() }))

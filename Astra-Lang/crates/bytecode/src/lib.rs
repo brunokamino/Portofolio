@@ -1,10 +1,12 @@
 mod verifier;
+mod native;
+pub use native::{NativeFunction, NativeModule};
 pub use verifier::{verify, VerificationError, Verified};
 
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Builtin { Range, Len, Append, Keys }
+pub enum Builtin { Range, Len, Append, Keys, Native(NativeFunction) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeValue { pub start: i64, pub stop: i64, pub step: i64 }
@@ -38,13 +40,13 @@ pub enum IteratorValue {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue), Class(usize), Instance(usize), BoundMethod { receiver: usize, function: usize }, Module(usize),
+    None, Bool(bool), Int(i64), Float(f64), Str(String), Function(usize), Builtin(Builtin), Range(RangeValue), List(usize), Dict(usize), Iterator(IteratorValue), Class(usize), Instance(usize), BoundMethod { receiver: usize, function: usize }, Module(usize), NativeModule(NativeModule),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false, Self::Bool(v) => *v, Self::Int(v) => *v != 0,
-            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) | Self::Class(_) | Self::Instance(_) | Self::BoundMethod { .. } | Self::Module(_) => true, Self::Range(v) => v.contains_first(),
+            Self::Float(v) => *v != 0.0, Self::Str(v) => !v.is_empty(), Self::Function(_) | Self::Builtin(_) | Self::Iterator(_) | Self::List(_) | Self::Dict(_) | Self::Class(_) | Self::Instance(_) | Self::BoundMethod { .. } | Self::Module(_) | Self::NativeModule(_) => true, Self::Range(v) => v.contains_first(),
         }
     }
     pub fn type_name(&self) -> &'static str {
@@ -52,7 +54,7 @@ impl Value {
             Self::None => "None", Self::Bool(_) => "bool", Self::Int(_) => "int",
             Self::Float(_) => "float", Self::Str(_) => "str", Self::Function(_) => "function",
             Self::Builtin(_) => "builtin", Self::Range(_) => "range", Self::List(_) => "list", Self::Dict(_) => "dict", Self::Iterator(_) => "iterator",
-            Self::Class(_) => "class", Self::Instance(_) => "instance", Self::BoundMethod { .. } => "method", Self::Module(_) => "module",
+            Self::Class(_) => "class", Self::Instance(_) => "instance", Self::BoundMethod { .. } => "method", Self::Module(_) | Self::NativeModule(_) => "module",
         }
     }
 }
@@ -70,13 +72,13 @@ impl fmt::Display for Value {
             }
             Self::Str(v) => write!(f, "{v}"),
             Self::Function(id) => write!(f, "<function #{id}>"),
-            Self::Builtin(builtin) => write!(f, "<builtin {}>", match builtin { Builtin::Range => "range", Builtin::Len => "len", Builtin::Append => "append", Builtin::Keys => "keys" }),
+            Self::Builtin(builtin) => write!(f, "<builtin {}>", match builtin { Builtin::Range => "range", Builtin::Len => "len", Builtin::Append => "append", Builtin::Keys => "keys", Builtin::Native(function) => function.name() }),
             Self::Range(r) => write!(f, "range({}, {}, {})", r.start, r.stop, r.step),
             Self::List(id) => write!(f, "<list #{id}>"),
             Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
             Self::Class(i) => write!(f, "<class #{i}>"), Self::Instance(i) => write!(f, "<instance #{i}>"),
-            Self::BoundMethod { function, .. } => write!(f, "<bound method #{function}>"), Self::Module(i) => write!(f, "<module #{i}>"),
+            Self::BoundMethod { function, .. } => write!(f, "<bound method #{function}>"), Self::Module(i) => write!(f, "<module #{i}>"), Self::NativeModule(module) => write!(f, "<module {}>", module.name()),
         }
     }
 }

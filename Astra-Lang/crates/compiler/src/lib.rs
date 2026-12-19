@@ -1,4 +1,4 @@
-use astra_bytecode::{Class, Module, Function, Instruction, Location, Op, Program, Value};
+use astra_bytecode::{Class, Module, NativeModule, Function, Instruction, Location, Op, Program, Value};
 use astra_syntax::{Binary, Diagnostic, Expr, ExprKind, Literal, Span, Stmt, StmtKind, Unary};
 use std::collections::{BTreeMap, HashMap};
 
@@ -9,6 +9,9 @@ pub fn compile(statements: &[Stmt]) -> Result<Program, Diagnostic> {
 pub fn compile_with_modules(statements: &[Stmt], sources: &BTreeMap<String, Vec<Stmt>>) -> Result<Program, Diagnostic> {
     let mut compiler = Compiler { program: Program::default(), slots: HashMap::new(), locals: None, loops: Vec::new(), namespace: None, module_ids: HashMap::new() };
     for name in sources.keys() {
+        if NativeModule::from_name(name).is_some() {
+            return Err(Diagnostic::new(Span { line: 1, column: 1 }, format!("reserved standard module name '{name}'")));
+        }
         compiler.module_ids.insert(name.clone(), compiler.program.modules.len());
         compiler.program.modules.push(Module { name: name.clone(), init: 0, exports: Vec::new() });
     }
@@ -158,8 +161,12 @@ impl Compiler {
                 self.emit(Op::StoreAttr(attr), span);
             }
             StmtKind::Import { module, alias } => {
-                let id = *self.module_ids.get(module).ok_or_else(|| Diagnostic::new(span, format!("module '{module}' not found")))?;
-                self.emit(Op::ImportModule(id), span);
+                if let Some(module) = NativeModule::from_name(module) {
+                    self.emit_constant(Value::NativeModule(module), span);
+                } else {
+                    let id = *self.module_ids.get(module).ok_or_else(|| Diagnostic::new(span, format!("module '{module}' not found")))?;
+                    self.emit(Op::ImportModule(id), span);
+                }
                 self.store_name(alias, span);
             }
             StmtKind::Class { name, body } => {

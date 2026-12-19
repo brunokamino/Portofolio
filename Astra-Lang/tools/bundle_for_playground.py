@@ -16,7 +16,7 @@ def read(rel: str) -> str:
 
 def qualify(text: str) -> str:
     # Match use paths and qualified references, but not existing crate:: paths.
-    return re.sub(r"(?<![\w:])(astra_(?:syntax|bytecode|compiler|vm))::", r"crate::\1::", text)
+    return re.sub(r"(?<![\w:])(astra_(?:syntax|bytecode|compiler|stdlib|vm))::", r"crate::\1::", text)
 
 def mod(name: str, contents: str) -> str:
     return f"mod {name} {{\n{contents}\n}}\n"
@@ -24,13 +24,14 @@ def mod(name: str, contents: str) -> str:
 syntax = read("syntax/src/lib.rs")
 syntax = syntax.replace("mod lexer;", mod("lexer", read("syntax/src/lexer.rs").replace("use crate::", "use super::", 1)))
 syntax = syntax.replace("mod parser;", mod("parser", read("syntax/src/parser.rs").replace("use crate::", "use super::", 1)))
-vm = read("vm/src/lib.rs").replace("mod operations;", mod("operations", read("vm/src/operations.rs"))).replace("mod heap;", mod("heap", read("vm/src/heap.rs")))
+vm = read("vm/src/lib.rs").replace("mod operations;", mod("operations", read("vm/src/operations.rs"))).replace("mod heap;", mod("heap", read("vm/src/heap.rs"))).replace("mod native;", mod("native", read("vm/src/native.rs")))
 
 bundle = "// GENERATED validation bundle; see tools/bundle_for_playground.py.\n"
 for name, content in [
     ("astra_syntax", syntax),
-    ("astra_bytecode", read("bytecode/src/lib.rs").replace("mod verifier;", mod("verifier", read("bytecode/src/verifier.rs").replace("use crate::", "use astra_bytecode::")))),
+    ("astra_bytecode", read("bytecode/src/lib.rs").replace("mod native;", mod("native", read("bytecode/src/native.rs"))).replace("mod verifier;", mod("verifier", read("bytecode/src/verifier.rs").replace("use crate::", "use astra_bytecode::")))),
     ("astra_compiler", read("compiler/src/lib.rs")),
+    ("astra_stdlib", read("stdlib/src/lib.rs").replace("pub mod json;", "pub " + mod("json", read("stdlib/src/json.rs")))),
     ("astra_vm", vm),
 ]:
     bundle += mod(name, qualify(content))
@@ -56,6 +57,8 @@ if len(sys.argv) > 2:
     print("usage: bundle_for_playground.py [output.rs]", file=sys.stderr)
     raise SystemExit(2)
 if len(sys.argv) == 2:
-    Path(sys.argv[1]).write_text(bundle, encoding="utf-8")
+    output = Path(sys.argv[1])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(bundle, encoding="utf-8")
 else:
     sys.stdout.write(bundle)

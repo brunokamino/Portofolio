@@ -387,3 +387,85 @@ fn object_and_dictionary_benchmarks_match_python() {
         assert_eq!(String::from_utf8(output).unwrap(), expected);
     }
 }
+
+#[test]
+fn math_module_constants_functions_and_aliases() {
+    let source = "import math as m\nimport math\nf = m.sqrt\nprint(f(81), m.factorial(5), m.gcd(84, 18), m.lcm(12, 18), m.isqrt(9223372036854775807))\nprint(m.isclose(m.sin(m.pi / 2), 1), m.isclose(m.log(1024, 2), 10), m.isclose(m.tau, 2 * m.pi), m.ceil(-2.7), m.floor(-2.7), m.trunc(-2.7), m.hypot(3, 4), math == m)";
+    assert_eq!(run(source).unwrap(), "9.0 120 6 36 3037000499\nTrue True True -2 -3 -2 5.0 True\n");
+}
+#[test]
+fn mathematical_domain_arity_and_type_errors() {
+    for expr in ["m.sqrt(-1)", "m.log(0)", "m.log(4, 1)", "m.exp(1000)", "m.factorial(21)", "m.factorial(-1)", "m.isqrt(-1)", "m.gcd(-9223372036854775808, 0)", "m.ceil(9223372036854775808.0)", "m.sqrt(True)", "m.sqrt()", "m.isclose(1, 2, -1)"] {
+        assert!(run(&format!("import math as m\n{expr}")).is_err(), "{expr}");
+    }
+    assert_eq!(run("import math\nprint(math.ceil(9223372036854775807), math.isclose(1.0, 1.0))").unwrap(), "9223372036854775807 True\n");
+}
+#[test]
+fn math_more_functions_and_precision_cases() {
+    assert_eq!(run("import math as m\nprint(m.isclose(m.cos(0), 1), m.isclose(m.tan(0), 0), m.isclose(m.asin(1), m.pi/2), m.isclose(m.acos(0), m.pi/2), m.isclose(m.atan(1), m.pi/4), m.isclose(m.atan2(1, 1), m.pi/4), m.isclose(m.degrees(m.pi), 180), m.isclose(m.radians(180), m.pi), m.isclose(m.log2(16), 4), m.isclose(m.log10(1000), 3), m.isclose(m.exp(0), 1), m.isclose(m.pow(2, 5), 32), m.isclose(m.sinh(0), 0), m.isclose(m.cosh(0), 1), m.isclose(m.tanh(0), 0), m.fabs(-2), m.isfinite(10))").unwrap(),
+        "True True True True True True True True True True True True True True True 2.0 True\n");
+}
+#[test]
+fn statistics_list_range_and_fsum() {
+    let source = "import statistics as s\nimport math as m\na = [1, 2, 3, 4, 5]\nprint(s.mean(a), s.fmean(range(1, 6)), s.median(a), s.median([4, 1, 3, 2]), s.variance(a), s.pvariance(a))\nprint(m.isclose(s.stdev(a), m.sqrt(2.5)), m.isclose(s.pstdev(a), m.sqrt(2)), m.fsum([10000000000000000.0, 1.0, -10000000000000000.0]), m.fsum([]))\nprint(a)";
+    // Population/sample variance are floating point; assert tolerance rather than display precision.
+    let source = source.replace("s.variance(a), s.pvariance(a)", "m.isclose(s.variance(a), 2.5), m.isclose(s.pvariance(a), 2.0)");
+    assert_eq!(run(&source).unwrap(), "3.0 3.0 3.0 2.5 True True\nTrue True 1.0 0.0\n[1, 2, 3, 4, 5]\n");
+}
+#[test]
+fn statistics_bounds_and_native_budget() {
+    for expr in ["s.mean([])", "s.variance([1])", "s.mean([1, 'x'])", "s.median(range(100001))", "s.mean(5)"] {
+        assert!(run(&format!("import statistics as s\n{expr}")).is_err(), "{expr}");
+    }
+    let program = compile(&parse("import statistics\nprint(statistics.mean(range(1000)))").unwrap()).unwrap();
+    let err = Vm::new(&program).with_step_limit(100).run(&mut Vec::new()).unwrap_err();
+    assert!(err.message.contains("step limit"));
+}
+#[test]
+fn native_module_is_reserved_and_immutable() {
+    assert!(run("import math\nmath.pi = 4").unwrap_err().contains("requires instance"));
+    assert!(run("import math\nmath.no_such_function()").unwrap_err().contains("unknown attribute"));
+    assert!(run_modules("import math", &[("math", "x = 1")]).unwrap_err().contains("reserved standard module"));
+    assert_eq!(run_modules("import util\nprint(util.result)", &[("util", "import math\nresult = math.sqrt(16)")]).unwrap(), "4.0\n");
+}
+#[test]
+fn random_seed_is_reproducible_and_state_is_vm_local() {
+    let source = "import random as r\nr.seed(42)\na = [r.random(), r.randint(-9, 9), r.randrange(20, 0, -3), r.uniform(1, 7)]\nr.seed(42)\nb = [r.random(), r.randint(-9, 9), r.randrange(20, 0, -3), r.uniform(1, 7)]\nprint(a == b, a[0] >= 0 and a[0] < 1, a[1] >= -9 and a[1] <= 9, a[2] > 0 and a[2] <= 20, a[3] >= 1 and a[3] <= 7)\nprint(r.randint(3, 3), r.choice([42]), r.choice(range(5, 6)))";
+    assert_eq!(run_modules(source, &[]).unwrap(), "True True True True True\n3 42 5\n");
+    assert_eq!(run("import random\nprint(random.random())").unwrap(), run("import random\nprint(random.random())").unwrap());
+}
+#[test]
+fn random_shuffle_and_random_errors() {
+    assert_eq!(run("import random as r\nr.seed(7)\na = [1, 2, 3, 4, 5]\nb = a\nprint(r.shuffle(a))\ntotal = 0\nfor n in a:\n    total = total + n\nprint(total, len(a), a == b)").unwrap(), "None\n15 5 True\n");
+    for expr in ["r.randint(3, 2)", "r.randrange(0)", "r.randrange(1, 10, 0)", "r.choice([])", "r.shuffle(1)", "r.seed('x')", "r.random(1)"] {
+        assert!(run(&format!("import random as r\n{expr}")).is_err(), "{expr}");
+    }
+}
+#[test]
+fn time_clocks_no_sleep_or_external_io() {
+    assert_eq!(run("import time\na = time.monotonic()\nb = time.perf_counter()\nprint(time.time() > 0, b >= a, time.monotonic() >= b)").unwrap(), "True True True\n");
+    assert!(run("import time\ntime.time(1)").is_err());
+}
+#[test]
+fn json_roundtrip_shared_references_and_gc() {
+    let source = r#"import json
+a = {"name": "Astra", "values": [1, 2.5, True, None], "unicode": "Olá 😃"}
+b = json.loads(json.dumps(a))
+print(a == b, b["values"][2], b["unicode"])
+shared = [7]
+print(json.dumps([shared, shared]))
+print(json.loads('{"x":1,"x":2}')["x"])
+"#;
+    assert_eq!(run_modules(source, &[]).unwrap(), "True True Olá 😃\n[[7],[7]]\n2\n");
+}
+#[test]
+fn json_rejects_cycles_invalid_values_and_limits() {
+    let circular = "import json\na = []\nappend(a, a)\njson.dumps(a)";
+    assert!(run(circular).unwrap_err().contains("circular"));
+    assert!(run("import json\njson.dumps({1: 2})").unwrap_err().contains("keys must be strings"));
+    for data in ["'[1,]'", "'NaN'", "'01'", "'null false'", "'9223372036854775808'"] {
+        assert!(run(&format!("import json\njson.loads({data})")).is_err(), "{data}");
+    }
+    let program = compile(&parse("import json\njson.loads('[1,2,3,4,5,6,7]')").unwrap()).unwrap();
+    assert!(Vm::new(&program).with_step_limit(10).run(&mut Vec::new()).unwrap_err().message.contains("step limit"));
+}

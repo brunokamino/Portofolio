@@ -3,7 +3,7 @@ version = 3
 
 [[package]]
 name = "astra"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "astra-bytecode",
  "astra-compiler",
@@ -13,11 +13,11 @@ dependencies = [
 
 [[package]]
 name = "astra-bytecode"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "astra-compiler"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "astra-bytecode",
  "astra-syntax",
@@ -25,11 +25,19 @@ dependencies = [
 
 [[package]]
 name = "astra-syntax"
-version = "0.5.0"
+version = "0.6.0"
+
+[[package]]
+name = "astra-stdlib"
+version = "0.6.0"
+dependencies = [
+ "astra-bytecode",
+]
 
 [[package]]
 name = "astra-vm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "astra-bytecode",
+ "astra-stdlib",
 ]

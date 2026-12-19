@@ -4,7 +4,7 @@ use astra_syntax::{parse, Stmt, StmtKind};
 use std::{collections::{BTreeMap, BTreeSet}, path::Path};
 use astra_vm::Vm;
 
-const HELP: &str = "Astra 0.5.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--stats]\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -86,7 +86,7 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
     collect_imports(ast, &mut pending);
     while let Some(name) = pending.iter().next().cloned() {
         pending.remove(&name);
-        if loaded.contains_key(&name) { continue; }
+        if loaded.contains_key(&name) || astra_bytecode::NativeModule::from_name(&name).is_some() { continue; }
         if loaded.len() >= 128 { return Err("module count limit exceeded".into()); }
         let path = base.join(format!("{name}.astra"));
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;

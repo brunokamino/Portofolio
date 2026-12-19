@@ -6,3 +6,4 @@ rust-version.workspace = true
 
 [dependencies]
 astra-bytecode = { path = "../bytecode" }
+astra-stdlib = { path = "../stdlib" }

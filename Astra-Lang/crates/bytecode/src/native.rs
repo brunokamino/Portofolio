@@ -1,0 +1,64 @@
+//! Immutable native module/function identities shared by compiler, verifier and VM.
+use super::{Builtin, Value};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeModule { Math, Statistics, Random, Time, Json }
+
+macro_rules! native_functions {
+    ($( $variant:ident => ($module:ident, $name:literal) ),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum NativeFunction { $($variant),+ }
+        impl NativeFunction {
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$variant => concat!(stringify!($module), ".", $name)),+ }
+            }
+        }
+        impl NativeModule {
+            pub fn attribute(self, name: &str) -> Option<Value> {
+                let function = match (self, name) {
+                    (Self::Math, "pi") => return Some(Value::Float(std::f64::consts::PI)),
+                    (Self::Math, "e") => return Some(Value::Float(std::f64::consts::E)),
+                    (Self::Math, "tau") => return Some(Value::Float(std::f64::consts::TAU)),
+                    $((Self::$module, $name) => NativeFunction::$variant,)+
+                    _ => return None,
+                };
+                Some(Value::Builtin(Builtin::Native(function)))
+            }
+        }
+    }
+}
+
+native_functions! {
+    Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
+    Log2 => (Math, "log2"), Log10 => (Math, "log10"), Pow => (Math, "pow"),
+    Sin => (Math, "sin"), Cos => (Math, "cos"), Tan => (Math, "tan"),
+    Asin => (Math, "asin"), Acos => (Math, "acos"), Atan => (Math, "atan"),
+    Atan2 => (Math, "atan2"), Sinh => (Math, "sinh"), Cosh => (Math, "cosh"), Tanh => (Math, "tanh"),
+    Degrees => (Math, "degrees"), Radians => (Math, "radians"),
+    Ceil => (Math, "ceil"), Floor => (Math, "floor"), Trunc => (Math, "trunc"),
+    Fabs => (Math, "fabs"), Hypot => (Math, "hypot"),
+    Factorial => (Math, "factorial"), Gcd => (Math, "gcd"), Lcm => (Math, "lcm"),
+    Isqrt => (Math, "isqrt"), Isfinite => (Math, "isfinite"), Isclose => (Math, "isclose"),
+    Fsum => (Math, "fsum"),
+    Mean => (Statistics, "mean"), Fmean => (Statistics, "fmean"), Median => (Statistics, "median"),
+    Variance => (Statistics, "variance"), Pvariance => (Statistics, "pvariance"),
+    Stdev => (Statistics, "stdev"), Pstdev => (Statistics, "pstdev"),
+    Seed => (Random, "seed"), Random => (Random, "random"), Randint => (Random, "randint"),
+    Randrange => (Random, "randrange"), Uniform => (Random, "uniform"),
+    Choice => (Random, "choice"), Shuffle => (Random, "shuffle"),
+    JsonLoads => (Json, "loads"), JsonDumps => (Json, "dumps"),
+    Time => (Time, "time"), Monotonic => (Time, "monotonic"), PerfCounter => (Time, "perf_counter"),
+}
+
+impl NativeModule {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "math" => Some(Self::Math), "statistics" => Some(Self::Statistics),
+            "random" => Some(Self::Random), "time" => Some(Self::Time), "json" => Some(Self::Json),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self { Self::Math => "math", Self::Statistics => "statistics", Self::Random => "random", Self::Time => "time", Self::Json => "json" }
+    }
+}

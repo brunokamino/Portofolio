@@ -1,5 +1,6 @@
 mod operations;
 mod heap;
+mod native;
 use heap::Heap;
 pub use heap::HeapStats;
 
@@ -48,6 +49,7 @@ pub struct Vm<'a> {
     globals: Vec<Option<Value>>,
     frames: Vec<Frame>,
     local_pool: Vec<Vec<Option<Value>>>,
+    native_state: astra_stdlib::State,
     heap: Heap,
     module_states: Vec<u8>,
     call_limit: usize,
@@ -65,7 +67,7 @@ impl<'a> Vm<'a> {
         Self {
             program, stack: Vec::new(), globals,
             frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new(), exit: FrameExit::Normal }],
-            local_pool: Vec::new(), call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(), module_states: vec![0; program.modules.len()],
+            local_pool: Vec::new(), native_state: astra_stdlib::State::default(), call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(), module_states: vec![0; program.modules.len()],
         }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
@@ -173,6 +175,7 @@ impl<'a> Vm<'a> {
                                 Builtin::Len => self.heap.len(args),
                                 Builtin::Append => self.heap.append(args),
                                 Builtin::Keys => self.heap.keys(args),
+                                Builtin::Native(function) => native::call(function, args, &mut self.heap, &mut self.native_state, &mut self.remaining),
                             }.map_err(|e| fail(&e))?;
                             self.stack.truncate(first);
                             self.stack.push(value);
@@ -242,6 +245,7 @@ impl<'a> Vm<'a> {
                             let (_, id) = self.program.classes[class].methods.iter().find(|(n, _)| n == name).ok_or_else(|| fail(&format!("unknown class attribute '{name}'")))?;
                             Value::Function(*id)
                         }
+                        Value::NativeModule(module) => module.attribute(name).ok_or_else(|| fail(&format!("unknown attribute '{}.{}'", module.name(), name)))?,
                         Value::Module(id) => {
                             let (_, slot) = self.program.modules[id].exports.iter().find(|(n, _)| n == name).ok_or_else(|| fail(&format!("unknown module attribute '{name}'")))?;
                             self.globals[*slot].clone().ok_or_else(|| fail(&format!("uninitialized module attribute '{name}'")))?
