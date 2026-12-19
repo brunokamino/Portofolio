@@ -1,0 +1,29 @@
+import sqlite3 as db
+from astra.query import Query
+from astra.dataframe import DataFrame
+from astra.test import equal
+
+c = db.connect(":memory:")
+db.execute(c, "CREATE TABLE contratos (id INTEGER PRIMARY KEY, carteira TEXT)")
+db.execute(c, "CREATE TABLE pagos (id INTEGER, valor INTEGER)")
+db.execute(c, "INSERT INTO contratos VALUES (1,'ADM'),(2,'ADM'),(3,'BPG')")
+db.execute(c, "INSERT INTO pagos VALUES (1,300),(1,200),(2,100),(3,50)")
+
+pagos = Query("pagos").field("id", "id").field("valor", "valor").where("valor", ">=", 100)
+q = Query("contratos").cte("filtrados", pagos)
+q.join("filtrados", "contratos.id", "filtrados.id", "LEFT")
+q.field("contratos.carteira", "carteira")
+q.metric("COUNT_DISTINCT", "contratos.id", "contratos")
+q.metric("SUM", "filtrados.valor", "recebido")
+q.group_by("contratos.carteira").having("SUM", "filtrados.valor", ">", 0)
+q.order_by("recebido", "DESC")
+resumo = q.fetch(c)
+equal(len(resumo), 1)
+print(resumo[0]["carteira"], resumo[0]["contratos"], resumo[0]["recebido"])
+
+r = Query("pagos").field("id", "id").field("valor", "valor")
+r.row_number("id", "valor", "ordem").order_by("id").order_by("valor")
+lote = r.fetch(c, 2, 0)
+equal(lote[1]["ordem"], 2)
+print(len(DataFrame(lote).drop_duplicates("id").rows))
+db.close(c)

@@ -10,7 +10,10 @@ pub fn new(path: &str) -> io::Result<()> {
     fs::create_dir(dir)?;
     fs::create_dir(dir.join("vendor"))?;
     fs::write(dir.join("main.astra"), "print(\"Astra\")\n")?;
-    fs::write(dir.join("test_main.astra"), "from astra.test import equal\nequal(1 + 1, 2)\n")
+    fs::write(
+        dir.join("test_main.astra"),
+        "from astra.test import equal\nequal(1 + 1, 2)\n",
+    )
 }
 
 pub fn test() -> Result<(), String> {
@@ -87,7 +90,10 @@ pub fn embedded() -> io::Result<Option<Vec<u8>>> {
     }
     let size = u64::from_le_bytes(footer[..8].try_into().unwrap());
     if size > astra_bytecode::MAX_IMAGE as u64 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid embedded image"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid embedded image",
+        ));
     }
     file.seek(SeekFrom::End(-16 - size as i64))?;
     let mut bytes = vec![0; size as usize];

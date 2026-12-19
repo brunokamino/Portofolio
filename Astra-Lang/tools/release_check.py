@@ -28,6 +28,7 @@ run(sys.executable, "tools/benchmark.py", "--skip-build", "--runs", "21")
 run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/fluxo20.astra", "--types")
 run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/bibliotecas25.astra", "--types")
 run(sys.executable, "tools/check_examples.py")
+run(sys.executable, "tools/check_next.py")
 
 if sys.platform == "linux" and Path("/usr/bin/time").exists():
     for source in sorted((root / "benchmarks").glob("*.astra")):
