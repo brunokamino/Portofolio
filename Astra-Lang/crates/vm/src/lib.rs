@@ -266,6 +266,33 @@ impl<'a> Vm<'a> {
             self.frames[frame_index].ip += 1;
             instructions = instructions.saturating_add(1);
             match instruction.op {
+                Op::CheckType(k) => {
+                    let Value::Str(expected) = &self.program.constants[k] else {
+                        return Err(fail("invalid type guard"));
+                    };
+                    let v = self
+                        .stack
+                        .last()
+                        .ok_or_else(|| fail("missing typed value"))?;
+                    let mut valid = v.type_name() == expected;
+                    let mut actual = v.type_name();
+                    if let Value::Instance(i) = v {
+                        let mut id = self.heap.instance_class(*i).map_err(|e| fail(&e))?;
+                        actual = &self.program.classes[id].name;
+                        loop {
+                            let c = &self.program.classes[id];
+                            if c.name == *expected {
+                                valid = true;
+                                break;
+                            }
+                            let Some(parent) = c.parent else { break };
+                            id = parent;
+                        }
+                    }
+                    if !valid {
+                        return Err(fail(&format!("expected {expected}, got {actual}")));
+                    }
+                }
                 Op::Unpack(n) => {
                     let v = pop(&mut self.stack, base, location)?;
                     let items = self

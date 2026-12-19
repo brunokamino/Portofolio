@@ -1,4 +1,6 @@
 mod expressions;
+mod types;
+use astra_syntax::Signature;
 mod optimize;
 use astra_bytecode::{
     Class, Function, Instruction, Location, Module, NativeModule, Op, Program, Value,
@@ -14,7 +16,16 @@ pub fn compile_with_modules(
     statements: &[Stmt],
     sources: &BTreeMap<String, Vec<Stmt>>,
 ) -> Result<Program, Diagnostic> {
+    compile_mode(statements, sources, false)
+}
+pub fn compile_mode(
+    statements: &[Stmt],
+    sources: &BTreeMap<String, Vec<Stmt>>,
+    typed: bool,
+) -> Result<Program, Diagnostic> {
     let mut compiler = Compiler {
+        typed,
+        types: Default::default(),
         program: Program::default(),
         strings: HashMap::new(),
         slots: HashMap::new(),
@@ -71,7 +82,7 @@ impl LocalScope {
     fn collect(&mut self, body: &[Stmt]) {
         for stmt in body {
             match &stmt.kind {
-                StmtKind::Assign(name, _) => self.add(name),
+                StmtKind::Typed(name, ..) | StmtKind::Assign(name, _) => self.add(name),
                 StmtKind::Unpack(names, _) => {
                     for n in names {
                         self.add(n)
@@ -129,6 +140,8 @@ struct LoopScope {
 }
 
 struct Compiler {
+    typed: bool,
+    types: types::Scope,
     program: Program,
     strings: HashMap<String, usize>,
     slots: HashMap<String, usize>,
@@ -214,6 +227,7 @@ impl Compiler {
     fn compile_module(&mut self, name: &str, body: &[Stmt]) -> Result<(), Diagnostic> {
         let root = std::mem::take(&mut self.program.code);
         self.namespace = Some(name.to_owned());
+        self.types = Default::default();
         let mut bindings = LocalScope::default();
         bindings.collect(body);
         let exports = bindings
@@ -247,6 +261,9 @@ impl Compiler {
         Ok(())
     }
     fn store_name(&mut self, name: &str, span: Span) {
+        if self.typed {
+            self.guard_name(name, span);
+        }
         if let Some(slot) = self.local_slot(name) {
             self.emit(Op::StoreLocal(slot), span);
         } else {
@@ -290,6 +307,19 @@ impl Compiler {
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
+        // Flow-dependent values are checked at runtime. Keep inference local to straight-line code.
+        let barrier = self.typed
+            && !matches!(
+                stmt.kind,
+                StmtKind::Assign(..)
+                    | StmtKind::Typed(..)
+                    | StmtKind::Return(..)
+                    | StmtKind::Print(..)
+                    | StmtKind::Pass
+            );
+        if barrier {
+            self.types.inferred.clear();
+        }
         match &stmt.kind {
             StmtKind::Unpack(names, e) => {
                 self.expression(e);
@@ -302,15 +332,44 @@ impl Compiler {
                         "parallel for requires entry module scope",
                     ));
                 }
-                let id =
-                    self.function_body("<parallel>", std::slice::from_ref(n), &[], body, span)?;
+                let id = self.function_body(
+                    "<parallel>",
+                    std::slice::from_ref(n),
+                    &[],
+                    body,
+                    span,
+                    &Signature::default(),
+                )?;
                 if self.program.functions[id].generator {
                     return Err(Diagnostic::new(span, "parallel body cannot yield"));
                 }
                 self.expression(seq);
                 self.emit(Op::Parallel(id), span);
             }
+            StmtKind::Typed(name, ty, value) => {
+                if self.typed {
+                    self.types.declare(name, ty, span)?;
+                }
+                if let Some(e) = value {
+                    if self.typed {
+                        self.types.assign(name, e)?;
+                    }
+                    self.expression(e);
+                    self.store_name(name, span);
+                } else {
+                    self.emit_constant(Value::None, span);
+                    if let Some(slot) = self.local_slot(name) {
+                        self.emit(Op::StoreLocal(slot), span);
+                    } else {
+                        let slot = self.global_slot(name);
+                        self.emit(Op::StoreGlobal(slot), span);
+                    }
+                }
+            }
             StmtKind::Assign(name, value) => {
+                if self.typed {
+                    self.types.assign(name, value)?;
+                }
                 self.expression(value);
                 self.store_name(name, span);
             }
@@ -386,6 +445,7 @@ impl Compiler {
                     match &stmt.kind {
                         StmtKind::Def {
                             name: method,
+                            hints,
                             decorators,
                             params,
                             defaults,
@@ -428,6 +488,7 @@ impl Compiler {
                                 defaults,
                                 body,
                                 stmt.span,
+                                hints,
                             )?;
                             if is_static {
                                 statics.push(id);
@@ -618,6 +679,9 @@ impl Compiler {
                 let finish = self.emit(Op::Jump(0), span);
                 self.patch(otherwise);
                 self.emit(Op::Pop, span);
+                if self.typed {
+                    self.types.inferred.clear();
+                }
                 for child in else_body {
                     self.statement(child, false)?;
                 }
@@ -658,6 +722,19 @@ impl Compiler {
                     Op::ForGlobal(self.global_slot(name), 0)
                 };
                 let exit = self.emit(step, span);
+                if self.typed {
+                    self.types.inferred.remove(name);
+                    if self.types.declared.contains_key(name) {
+                        let load = match step {
+                            Op::ForLocal(i, _) => Op::LoadLocal(i),
+                            Op::ForGlobal(i, _) => Op::LoadGlobal(i),
+                            _ => unreachable!(),
+                        };
+                        self.emit(load, span);
+                        self.guard_name(name, span);
+                        self.emit(Op::Pop, span);
+                    }
+                }
                 self.loops.push(LoopScope {
                     try_depth: self.try_depth,
                     continue_target: begin,
@@ -696,6 +773,7 @@ impl Compiler {
             }
             StmtKind::Def {
                 name,
+                hints,
                 decorators,
                 params,
                 defaults,
@@ -713,7 +791,7 @@ impl Compiler {
                         kind: ExprKind::Name(d.clone()),
                     });
                 }
-                let id = self.function_body(name, params, defaults, body, span)?;
+                let id = self.function_body(name, params, defaults, body, span, hints)?;
                 self.emit_constant(Value::Function(id), span);
                 for _ in decorators {
                     self.emit(Op::Call(1), span);
@@ -738,8 +816,15 @@ impl Compiler {
                 if iterators > 0 {
                     self.emit(Op::DropBelowTop(iterators), span);
                 }
+                if self.typed {
+                    self.types.check_return(value.as_ref(), span)?;
+                    self.guard_result(span);
+                }
                 self.emit(Op::Return, span);
             }
+        }
+        if barrier {
+            self.types.inferred.clear();
         }
         Ok(())
     }
@@ -750,6 +835,7 @@ impl Compiler {
         defaults: &[Literal],
         body: &[Stmt],
         span: Span,
+        hints: &Signature,
     ) -> Result<usize, Diagnostic> {
         let mut locals = LocalScope::default();
         for param in params {
@@ -764,11 +850,27 @@ impl Compiler {
         locals.collect(body);
         let module_code = std::mem::take(&mut self.program.code);
         self.locals = Some(locals);
+        let outer = std::mem::take(&mut self.types);
+        if self.typed {
+            self.types.result = hints.result.clone();
+            for (i, (param, hint)) in params.iter().zip(&hints.params).enumerate() {
+                if let Some(t) = hint {
+                    self.types.declare(param, t, span)?;
+                    self.emit(Op::LoadLocal(i), span);
+                    self.guard_name(param, span);
+                    self.emit(Op::Pop, span);
+                }
+            }
+        }
         for stmt in body {
             self.statement(stmt, false)?;
         }
         // Falling off the end of any function returns None.
         self.emit_constant(Value::None, span);
+        if self.typed {
+            self.guard_result(span);
+        }
+        self.types = outer;
         self.emit(Op::Return, span);
         let mut code = std::mem::replace(&mut self.program.code, module_code);
         let generator = code.iter().any(|i| i.op == Op::Yield);

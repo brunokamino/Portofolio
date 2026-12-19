@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.11.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--no-specialize] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.11.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--stats] [--no-specialize] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -62,6 +62,7 @@ fn launch() -> Result<(), String> {
     }
     let command = &args[0];
     let path = &args[1];
+    let mut typed = false;
     let mut budget = None;
     let mut heap_limit = None;
     let mut stats = false;
@@ -71,6 +72,14 @@ fn launch() -> Result<(), String> {
     let mut argv = Vec::new();
     let mut i = 2;
     while i < args.len() {
+        if args[i] == "--types" && !typed && matches!(command.as_str(), "check" | "build" | "run") {
+            if path.ends_with(".astc") {
+                return Err("--types requires .astra source".into());
+            }
+            typed = true;
+            i += 1;
+            continue;
+        }
         if command != "run" {
             return Err(format!("invalid arguments\n{HELP}"));
         }
@@ -122,7 +131,12 @@ fn launch() -> Result<(), String> {
         let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let ast = parse(&source).map_err(|e| report(path, &source, e))?;
         let modules = load_modules(Path::new(path), &ast)?;
-        compile_with_modules(&ast, &modules).map_err(|e| format!("{path}:{e}"))?
+        if typed {
+            astra_compiler::compile_mode(&ast, &modules, true)
+        } else {
+            compile_with_modules(&ast, &modules)
+        }
+        .map_err(|e| format!("{path}:{e}"))?
     };
     if command != "run" {
         astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;

@@ -300,6 +300,7 @@ impl fmt::Display for Value {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
+    CheckType(usize),
     Unpack(usize),
     Parallel(usize),
     Recover,

@@ -201,7 +201,7 @@ fn verify_chunk(
                 Some("invalid closure layout")
             }
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
-            Op::GetAttr(i) | Op::StoreAttr(i)
+            Op::CheckType(i) | Op::GetAttr(i) | Op::StoreAttr(i)
                 if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
             {
                 Some("invalid attribute name operand")
@@ -267,7 +267,7 @@ fn verify_chunk(
             Op::Format(n) | Op::Closure(_, n) => (n, n, 1),
             Op::ListPush => (3, 1, 0),
             Op::Yield => (1, 1, 0),
-            Op::GetAttr(_) => (1, 1, 1),
+            Op::CheckType(_) | Op::GetAttr(_) => (1, 1, 1),
             Op::StoreAttr(_) => (2, 2, 0),
             Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),
             Op::Add

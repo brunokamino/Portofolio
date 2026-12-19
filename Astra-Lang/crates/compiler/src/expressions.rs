@@ -72,6 +72,7 @@ impl Compiler {
             }
         }
         let outer = self.locals.replace(scope);
+        let outer_types = std::mem::take(&mut self.types);
         let previous = std::mem::take(&mut self.program.code);
         let base = self.base_class.take();
         if let Some((names, test)) = iteration {
@@ -108,6 +109,7 @@ impl Compiler {
         }
         self.emit(Op::Return, span);
         self.base_class = base;
+        self.types = outer_types;
         let code = std::mem::replace(&mut self.program.code, previous);
         let locals = std::mem::replace(&mut self.locals, outer)
             .expect("anonymous scope")

@@ -124,11 +124,12 @@ impl Parser {
             _ => unreachable!("expect checked the identifier token"),
         }
     }
-    fn annotation(&mut self) -> Result<(), Diagnostic> {
-        if !self.accept(&Kind::None) {
-            self.identifier("type name")?;
+    fn annotation(&mut self) -> Result<String, Diagnostic> {
+        if self.accept(&Kind::None) {
+            Ok("None".into())
+        } else {
+            self.identifier("type name")
         }
-        Ok(())
     }
     // Expand a declaration group in place so locals and exports use normal assignment rules.
     fn append_statement(&mut self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
@@ -154,9 +155,12 @@ impl Parser {
             if !seen.insert(name.clone()) {
                 return Err(Diagnostic::new(span, "duplicate name in vars block"));
             }
-            if self.accept(&Kind::Colon) {
-                self.annotation()?;
-            }
+            let hint = if self.accept(&Kind::Colon) {
+                Some(self.annotation()?)
+            } else {
+                None
+            };
+            let initialized = self.at(&Kind::Equal);
             let value = if self.accept(&Kind::Equal) {
                 self.expression(0)?
             } else {
@@ -168,7 +172,11 @@ impl Parser {
             self.expect(&Kind::Newline, "end of declaration")?;
             body.push(Stmt {
                 span,
-                kind: StmtKind::Assign(name, value),
+                kind: if let Some(t) = hint {
+                    StmtKind::Typed(name, t, initialized.then_some(value))
+                } else {
+                    StmtKind::Assign(name, value)
+                },
             });
         }
         self.expect(&Kind::Dedent, "end of vars block")?;
@@ -289,12 +297,15 @@ impl Parser {
             self.expect(&Kind::LParen, "'('")?;
             let mut params = Vec::new();
             let mut defaults = Vec::new();
+            let mut hints = crate::Signature::default();
             if !self.at(&Kind::RParen) {
                 loop {
                     params.push(self.identifier("parameter name")?);
-                    if self.accept(&Kind::Colon) {
-                        self.annotation()?;
-                    }
+                    hints.params.push(if self.accept(&Kind::Colon) {
+                        Some(self.annotation()?)
+                    } else {
+                        None
+                    });
                     if self.accept(&Kind::Equal) {
                         let expr = self.expression(0)?;
                         defaults.push(match expr.kind {
@@ -328,13 +339,14 @@ impl Parser {
             }
             self.expect(&Kind::RParen, "')'")?;
             if self.accept(&Kind::Arrow) {
-                self.annotation()?;
+                hints.result = Some(self.annotation()?);
             }
             let body = self.suite()?;
             return Ok(Stmt {
                 span,
                 kind: StmtKind::Def {
                     decorators,
+                    hints,
                     name,
                     params,
                     defaults,
@@ -473,11 +485,12 @@ impl Parser {
             StmtKind::Pass
         } else {
             let target = self.expression(0)?;
+            let mut hint = None;
             if self.accept(&Kind::Colon) {
                 if !matches!(target.kind, ExprKind::Name(_)) {
                     return Err(Diagnostic::new(span, "annotation requires a name"));
                 }
-                self.annotation()?;
+                hint = Some(self.annotation()?);
                 if !self.at(&Kind::Equal) {
                     return Err(Diagnostic::new(span, "annotation requires a value"));
                 }
@@ -500,7 +513,13 @@ impl Parser {
             } else if self.accept(&Kind::Equal) {
                 let value = self.expression(0)?;
                 match target.kind {
-                    ExprKind::Name(name) => StmtKind::Assign(name, value),
+                    ExprKind::Name(name) => {
+                        if let Some(t) = hint {
+                            StmtKind::Typed(name, t, Some(value))
+                        } else {
+                            StmtKind::Assign(name, value)
+                        }
+                    }
                     ExprKind::Index(collection, index) => StmtKind::SetIndex {
                         collection: *collection,
                         index: *index,

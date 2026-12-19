@@ -115,6 +115,7 @@ pub struct Catch {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
     Assign(String, Expr),
+    Typed(String, String, Option<Expr>),
     Unpack(Vec<String>, Expr),
     Parallel(String, Expr, Vec<Stmt>),
     Update(Box<Expr>, Binary, Box<Expr>),
@@ -171,10 +172,17 @@ pub enum StmtKind {
     Def {
         name: String,
         decorators: Vec<String>,
+        hints: Signature,
         params: Vec<String>,
         defaults: Vec<Literal>,
         body: Vec<Stmt>,
     },
     Return(Option<Expr>),
     Pass,
+}
+
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Signature {
+    pub params: Vec<Option<String>>,
+    pub result: Option<String>,
 }
