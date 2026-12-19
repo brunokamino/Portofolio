@@ -36,7 +36,10 @@ fn launch() -> Result<(), String> {
     let mut args: Vec<String> = env::args().skip(1).collect();
     let pad = embedded.is_none() && args.first().is_some_and(|s| s == "pad");
     if pad {
-        args.splice(0..1, ["run", "pad.astra", "--gui", "--allow-io"].map(String::from));
+        args.splice(
+            0..1,
+            ["run", "pad.astra", "--gui", "--allow-io"].map(String::from),
+        );
     }
     if embedded.is_some() {
         args.insert(0, "embedded.astc".into());

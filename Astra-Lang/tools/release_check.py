@@ -1,5 +1,6 @@
 """Run the native checks on each release host before considering promotion."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -18,6 +19,10 @@ run(sys.executable, "tools/check_workspace.py")
 run(sys.executable, "tools/test_benchmark.py")
 run(sys.executable, "tools/test_astra_odbc.py")
 run(sys.executable, "tools/test_bridge.py")
+if sys.platform == "linux" and shutil.which("xvfb-run"):
+    run("xvfb-run", "-a", sys.executable, "tools/test_pad.py")
+else:
+    run(sys.executable, "tools/test_pad.py")
 run("cargo", "fmt", "--all", "--", "--check")
 run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings")
 for flags in [[], ["--release"]]:

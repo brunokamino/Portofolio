@@ -127,7 +127,10 @@ impl Host {
                 return Err("editor requires --gui and --allow-io".into());
             }
             if self.editor.is_none() {
-                let bin = self.python.as_deref().ok_or("editor requires --python PATH")?;
+                let bin = self
+                    .python
+                    .as_deref()
+                    .ok_or("editor requires --python PATH")?;
                 self.editor = Some(Box::new(editor::Session::start(bin, self.db)?));
             }
             let mut session = self.editor.take().unwrap();
