@@ -1,12 +1,12 @@
-# Astra 0.9.0 em desenvolvimento
+# Astra 0.10.0 em desenvolvimento
 
 Os pacotes desta versão são experimentais. Extraia o ZIP antes de executar. A pasta inclui o programa, exemplos, documentação, a extensão em código-fonte e as licenças das dependências. BUILD.txt informa a plataforma e o compilador. SHA256SUMS registra o conteúdo do pacote.
 
 | Plataforma | Como iniciar no terminal | O que foi verificado |
 | --- | --- | --- |
 | Linux x86_64 com glibc | `./astra run examples/hello.astra` | Compilação e execução nativas |
-| Windows x64 | `.\\astra.exe run examples/hello.astra` | Compilação cruzada e formato PE32+ |
-| macOS Apple Silicon | `./astra run examples/hello.astra` | Compilação cruzada e formato Mach-O arm64 |
+| Windows x64 | `.\\astra.exe run examples/hello.astra` | cargo check para Windows GNU |
+| macOS Apple Silicon | `./astra run examples/hello.astra` | cargo check para Apple Darwin |
 
 Os binários de Windows e macOS não foram executados nesses sistemas, assinados para distribuição ou notarizados. Os testes visuais de Tk e a integração com o editor real continuam pendentes. O programa pode ler módulos locais. Use apenas código de confiança. A opção `--allow-io` habilita leitura e gravação de arquivos com as permissões da conta. A opção `--gui` permite iniciar o processo tclsh com Tk 8.6 ou superior disponível.
 
@@ -31,7 +31,7 @@ A validação cruzada usou Rust 1.100.1 e Zig 0.13.0 no Linux. O alvo Apple usou
 - Conferir as medições em [PERFORMANCE.md](PERFORMANCE.md) e investigar a inicialização e o acesso a coleções.
 - Obter CI sem falhas, revisão independente e reprodução dos binários.
 
-## Instaladores por usuário da Astra 0.8
+## Instaladores por usuário da Astra 0.10
 
 O [guia de instalação](INSTALACAO.md) descreve as duas edições e a distribuição Python portátil. Para montar os instaladores, gere primeiro os arquivos de release com tools/package_release.py para os alvos desejados. O exemplo abaixo compila e testa no Linux x64.
 

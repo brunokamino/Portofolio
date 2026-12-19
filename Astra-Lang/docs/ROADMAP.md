@@ -105,6 +105,13 @@ pipelines. See [declarations.astra](../examples/declarations.astra) and
 
 See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 
+## F15 · Astra 0.10
+
+- VM dispatch for checked integer expressions, indexed stores and cached method access.
+- Compact object fields and capacity-aware dictionary creation.
+- Class methods, inherited factories, dynamic class lookup and ASTC 4 validation.
+- [Examples, measurements and limits](F15.md).
+
 ## F16 preview · per-user distribution
 
-The Astra 0.8 preview includes Language and Runtime installers and a portable Python launcher. See [installation](INSTALACAO.md) and [release checks](RELEASE.md). This standalone deliverable does not close the remaining F15 work. Native Windows and macOS validation, signing and upgrade support are open.
+The Astra 0.8 preview includes Language and Runtime installers and a portable Python launcher. See [installation](INSTALACAO.md) and [release checks](RELEASE.md). Native Windows and macOS validation, signing and upgrade support are open.

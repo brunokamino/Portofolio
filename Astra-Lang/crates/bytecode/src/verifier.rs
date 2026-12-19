@@ -39,6 +39,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             | Value::Closure { .. }
             | Value::Module(_)
             | Value::Instance(_)
+            | Value::ClassMethod { .. }
             | Value::BoundMethod { .. }
             | Value::Iterator(_)
             | Value::Tuple(_)
@@ -63,10 +64,33 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             });
         }
 
+        let mut tagged = std::collections::HashSet::new();
+        let mut owned = std::collections::HashSet::new();
+        for (name, id) in &class.methods {
+            if !owned.insert(*id) || !tagged.insert(name) {
+                return Err(VerificationError {
+                    location: default_location,
+                    message: "duplicate method".into(),
+                });
+            }
+        }
+        let mut decorated = std::collections::HashSet::new();
+        if class
+            .statics
+            .iter()
+            .chain(&class.class_methods)
+            .any(|id| !owned.contains(id) || !decorated.insert(*id))
+        {
+            return Err(VerificationError {
+                location: default_location,
+                message: "invalid method metadata".into(),
+            });
+        }
         for (name, id) in &class.methods {
             let is_static = class.statics.contains(id);
             if !program.functions.get(*id).is_some_and(|f| {
-                (f.arity > 0 || is_static) && (name != "__init__" || (!is_static && !f.generator))
+                (f.arity > 0 || is_static)
+                    && (name != "__init__" || (!decorated.contains(id) && !f.generator))
             }) {
                 return Err(VerificationError {
                     location: default_location,

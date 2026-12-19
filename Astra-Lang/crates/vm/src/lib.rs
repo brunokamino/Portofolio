@@ -79,6 +79,7 @@ pub struct Vm<'a> {
     host: automation::Host,
     native_state: astra_stdlib::State,
     heap: Heap,
+    field_keys: Vec<usize>,
     module_states: Vec<u8>,
     object_limit: Option<usize>,
     call_limit: usize,
@@ -128,6 +129,21 @@ impl<'a> Vm<'a> {
             remaining: None,
             specialize: true,
             heap: Heap::default(),
+            // First occurrence remains stable when the REPL appends constants.
+            field_keys: if program.classes.is_empty() {
+                Vec::new()
+            } else {
+                let mut names = std::collections::HashMap::new();
+                program
+                    .constants
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| match v {
+                        Value::Str(s) => *names.entry(s.as_str()).or_insert(i),
+                        _ => i,
+                    })
+                    .collect()
+            },
             module_states: vec![0; program.modules.len()],
         }
     }
@@ -219,7 +235,7 @@ impl<'a> Vm<'a> {
             }
             if instructions >= warmup {
                 let cache = fast.get_or_insert_with(|| quick::Cache::warm(self.program));
-                cache.batch(self, &mut instructions);
+                cache.batch(self, &mut instructions, &method_cache);
                 warmup = 0;
             }
             let frame_index = self.frames.len() - 1;
@@ -600,6 +616,9 @@ impl<'a> Vm<'a> {
                             continue;
                         }
                         Value::Function(id) => (id, None, FrameExit::Normal),
+                        Value::ClassMethod { class, function } => {
+                            (function, Some(Value::Class(class)), FrameExit::Normal)
+                        }
                         Value::BoundMethod { receiver, function } => {
                             (function, Some(Value::Instance(receiver)), FrameExit::Normal)
                         }
@@ -654,8 +673,13 @@ impl<'a> Vm<'a> {
                     // slots. Never allocate an intermediate argument Vec.
                     let mut locals = self.local_pool.pop().unwrap_or_default();
                     locals.resize_with(function.locals.len(), || None);
-                    if keys.is_empty() && argc == 1 && offset == 0 {
-                        locals[0] = self.stack.pop();
+                    if keys.is_empty() && argc <= 1 {
+                        if let Some(v) = receiver {
+                            locals[0] = Some(v);
+                        }
+                        if argc == 1 {
+                            locals[offset] = self.stack.pop();
+                        }
                     } else if keys.is_empty() {
                         for (slot, value) in locals
                             .iter_mut()
@@ -767,7 +791,7 @@ impl<'a> Vm<'a> {
                         Value::Instance(receiver) => {
                             let (class, field) = self
                                 .heap
-                                .instance_attr(receiver, name)
+                                .instance_attr(receiver, self.field_keys[index])
                                 .map_err(|e| fail(&e))?;
                             if let Some(value) = field {
                                 value
@@ -790,11 +814,7 @@ impl<'a> Vm<'a> {
                                         id
                                     }
                                 };
-                                if self.program.classes[class].statics.contains(&function) {
-                                    Value::Function(function)
-                                } else {
-                                    Value::BoundMethod { receiver, function }
-                                }
+                                self.program.classes[class].bind(class, receiver, function)
                             }
                         }
                         Value::Class(class) => {
@@ -805,7 +825,14 @@ impl<'a> Vm<'a> {
                                 .ok_or_else(|| {
                                     fail(&format!("unknown class attribute '{name}'"))
                                 })?;
-                            Value::Function(*id)
+                            if self.program.classes[class].class_methods.contains(id) {
+                                Value::ClassMethod {
+                                    class,
+                                    function: *id,
+                                }
+                            } else {
+                                Value::Function(*id)
+                            }
                         }
                         Value::NativeModule(module) => module.attribute(name).ok_or_else(|| {
                             fail(&format!("unknown attribute '{}.{}'", module.name(), name))
@@ -831,15 +858,12 @@ impl<'a> Vm<'a> {
                     self.stack.push(value);
                 }
                 Op::StoreAttr(index) => {
-                    let name = match &self.program.constants[index] {
-                        Value::Str(name) => name,
-                        _ => return Err(fail("invalid attribute name")),
-                    };
+                    debug_assert!(matches!(self.program.constants[index], Value::Str(_)));
                     let object = pop(&mut self.stack, base, location)?;
                     let value = pop(&mut self.stack, base, location)?;
                     if let Value::Instance(id) = object {
                         self.heap
-                            .set_instance_attr(id, name, value)
+                            .set_instance_attr(id, self.field_keys[index], value)
                             .map_err(|e| fail(&e))?;
                     } else {
                         return Err(fail("attribute assignment requires instance"));

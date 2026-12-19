@@ -1,0 +1,19 @@
+class Conta:
+    def __init__(self, saldo):
+        self.saldo = saldo
+
+    @classmethod
+    def abrir(cls, saldo=0):
+        return cls(saldo)
+
+class ContaBonus(Conta):
+    @classmethod
+    def abrir(cls, saldo=0):
+        return super().abrir(saldo=saldo + 10)
+
+class Especial(ContaBonus):
+    pass
+
+conta = Especial.abrir(100)
+print(type_name(conta), conta.saldo)
+print(issubclass(classof(conta), Conta))

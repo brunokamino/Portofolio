@@ -223,13 +223,15 @@ impl Heap {
                 b,
                 budget,
             ),
+            (ClassOf, [Value::Instance(i)]) => Ok(Value::Class(self.instance_class(*i)?)),
+            (ClassOf, [Value::Class(i)]) => Ok(Value::Class(*i)),
             (TypeName, [Value::Instance(i)]) => {
-                Ok(Str(p.classes[self.instance_attr(*i, "")?.0].name.clone()))
+                Ok(Str(p.classes[self.instance_class(*i)?].name.clone()))
             }
             (TypeName, [v]) => Ok(Str(v.type_name().into())),
             (IsInstance | IsSubclass, [v, Value::Class(parent)]) => {
                 let mut class = match (op, v) {
-                    (IsInstance, Value::Instance(id)) => self.instance_attr(*id, "")?.0,
+                    (IsInstance, Value::Instance(id)) => self.instance_class(*id)?,
                     (IsInstance, _) => return Ok(Bool(false)),
                     (IsSubclass, Value::Class(id)) => *id,
                     _ => return Err(invalid()),

@@ -1,5 +1,7 @@
 # Validation report
 
+[Astra 0.10 · F15 — fábricas herdadas, memória, testes e desempenho](F15.md)
+
 [0.9 — metodologia, resultados, logs e limitações](REVISAO_09.md)
 
 See the [latest native and cross-target results](#f131-multiline-syntax) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
