@@ -36,3 +36,7 @@ Uma amostra por caso na rodada final. Lotes materializam até mil registros por 
 ## Pendências
 
 Validar Windows e macOS nativos, HTTPS com serviços e certificados reais, auditoria de dependências e atualização do SQLite antes de produção. Não executar SQL ou código de terceiros sem isolamento. A VM não limita toda a memória interna do SQLite. SQL Server, ODBC, pool, grandes resultados paginados automaticamente e servidor web seguem no roadmap. A CI remota deve ser conferida pelo PR.
+
+### Revisão da CI às 15h39 de 19/12/2026 (Brasília)
+
+O primeiro workflow do PR 9 falhou nos testes de benchmark de macOS e Windows. Reproduzidas as duas falhas no Linux usando TMPDIR com link simbólico. O simulador comparava o caminho temporário original ao caminho resolvido pelo benchmark. A raiz do teste agora usa Path.resolve(). Repetição no mesmo diretório com alias resultou em 3 de 3 testes aprovados, mantendo a detecção de saída incorreta e regressão de tempo.

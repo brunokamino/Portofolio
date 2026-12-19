@@ -15,7 +15,7 @@ import benchmark
 class BenchmarkGateTests(unittest.TestCase):
     def run_gate(self, candidate_seconds, mismatch=False):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()  # Match benchmark.main when the temporary path is an alias.
             (root / "benchmarks").mkdir()
             (root / "benchmarks" / "fixture.astra").write_text("print(42)\n")
             report = root / "report.json"
