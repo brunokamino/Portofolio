@@ -1,0 +1,12 @@
+class Counter:
+    def __init__(self, initial):
+        self.value = initial
+    def add(self, amount):
+        self.value = self.value + amount
+        return self.value
+
+counter = Counter(0)
+total = 0
+for i in range(50000):
+    total = total + counter.add(i % 5)
+print(total, counter.value)

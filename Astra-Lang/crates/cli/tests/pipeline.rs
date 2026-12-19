@@ -351,3 +351,39 @@ fn class_diagnostics_and_field_shadowing() {
     assert!(run("class A:\n    pass\nprint(A().x)").unwrap_err().contains("unknown attribute"));
     assert!(run("class A:\n    def f(self, n):\n        pass\nA().f()").unwrap_err().contains("expects 1"));
 }
+
+#[test]
+fn recycled_locals_never_leak_values_between_calls() {
+    let source = "def f(flag):\n    if flag:\n        x = [1]\n    return x\nf(True)\nf(False)";
+    assert!(run(source).unwrap_err().contains("unbound local 'x'"));
+    let source = "def a(x, y, z):\n    return [x, y, z]\ndef b(x):\n    return x\nprint(a(1, 2, 3), b(4), a(5, 6, 7), b(8))";
+    assert_eq!(run_modules(source, &[]).unwrap(), "[1, 2, 3] 4 [5, 6, 7] 8\n");
+}
+#[test]
+fn pooled_frames_do_not_keep_collected_objects_alive() {
+    let source = "def make(n):\n    x = []\n    append(x, x)\n    return n\ni = 0\nwhile i < 200:\n    i = make(i + 1)\nprint(i)";
+    let program = compile(&parse(source).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let stats = Vm::new(&program).with_gc_threshold(1).run_with_stats(&mut output).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap(), "200\n");
+    assert!(stats.heap.reclaimed >= 198, "{stats:?}");
+}
+#[test]
+fn fast_integer_ops_preserve_overflow_and_dynamic_fallback() {
+    assert_eq!(run("print(3 + 4, 3 - 4, -3 * 4, 3 + 0.5, 'a' + 'b')").unwrap(), "7 -1 -12 3.5 ab\n");
+    assert!(run("9223372036854775807 + 1").unwrap_err().contains("overflow"));
+    assert!(run("-9223372036854775808 - 1").unwrap_err().contains("overflow"));
+    assert!(run("9223372036854775807 * 2").unwrap_err().contains("overflow"));
+}
+#[test]
+fn object_and_dictionary_benchmarks_match_python() {
+    for (source, expected) in [
+        (include_str!("../../../benchmarks/objects.astra"), "2499950000 100000\n"),
+        (include_str!("../../../benchmarks/dictionaries.astra"), "2398830 50000\n"),
+    ] {
+        let program = compile(&parse(source).unwrap()).unwrap();
+        let mut output = Vec::new();
+        Vm::new(&program).with_step_limit(10_000_000).run(&mut output).unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), expected);
+    }
+}

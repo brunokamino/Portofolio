@@ -1,0 +1,5 @@
+data = {"value": 0, "count": 0}
+for i in range(50000):
+    data["value"] = data["value"] + i % 97
+    data["count"] = data["count"] + 1
+print(data["value"], data["count"])

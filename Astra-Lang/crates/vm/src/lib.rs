@@ -7,6 +7,9 @@ use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
 const DEFAULT_CALL_LIMIT: usize = 256;
+// Bound retained memory; larger/deeper frames are freed normally.
+const LOCAL_POOL_LIMIT: usize = 32;
+const LOCAL_POOL_MAX_SLOTS: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeError { pub location: Location, pub message: String }
@@ -44,6 +47,7 @@ pub struct Vm<'a> {
     stack: Vec<Value>,
     globals: Vec<Option<Value>>,
     frames: Vec<Frame>,
+    local_pool: Vec<Vec<Option<Value>>>,
     heap: Heap,
     module_states: Vec<u8>,
     call_limit: usize,
@@ -61,7 +65,7 @@ impl<'a> Vm<'a> {
         Self {
             program, stack: Vec::new(), globals,
             frames: vec![Frame { function: None, ip: 0, stack_base: 0, locals: Vec::new(), exit: FrameExit::Normal }],
-            call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(), module_states: vec![0; program.modules.len()],
+            local_pool: Vec::new(), call_limit: DEFAULT_CALL_LIMIT, remaining: None, heap: Heap::default(), module_states: vec![0; program.modules.len()],
         }
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
@@ -116,8 +120,10 @@ impl<'a> Vm<'a> {
                 }
                 Op::LoadGlobal(i) => {
                     let slot = self.globals.get(i).ok_or_else(|| fail("invalid global index"))?;
-                    let name = self.program.globals.get(i).ok_or_else(|| fail("invalid global name"))?;
-                    self.stack.push(slot.clone().ok_or_else(|| fail(&format!("undefined name '{name}'")))?);
+                    self.stack.push(slot.clone().ok_or_else(|| {
+                        let name = &self.program.globals[i]; // verified with the global slot
+                        fail(&format!("undefined name '{name}'"))
+                    })?);
                 }
                 Op::StoreGlobal(i) => {
                     let value = pop(&mut self.stack, base, location)?;
@@ -126,9 +132,11 @@ impl<'a> Vm<'a> {
                 Op::LoadLocal(i) => {
                     let frame = &self.frames[frame_index];
                     let slot = frame.locals.get(i).ok_or_else(|| fail("invalid local index"))?;
-                    let function = frame.function.ok_or_else(|| fail("local access outside function"))?;
-                    let name = &self.program.functions[function].locals[i];
-                    self.stack.push(slot.clone().ok_or_else(|| fail(&format!("unbound local '{name}'")))?);
+                    self.stack.push(slot.clone().ok_or_else(|| {
+                        let function = frame.function.expect("verified local access");
+                        let name = &self.program.functions[function].locals[i];
+                        fail(&format!("unbound local '{name}'"))
+                    })?);
                 }
                 Op::StoreLocal(i) => {
                     let value = pop(&mut self.stack, base, location)?;
@@ -193,10 +201,14 @@ impl<'a> Vm<'a> {
                         return Err(fail(&format!("{} expects {} arguments, got {argc}", function.name, function.arity.saturating_sub(offset))));
                     }
                     if self.frames.len() > self.call_limit { return Err(fail("VM call depth limit exceeded")); }
-                    let args = self.stack.split_off(first + 1);
+                    // Move arguments directly from the caller stack into recycled
+                    // slots. Never allocate an intermediate argument Vec.
+                    let mut locals = self.local_pool.pop().unwrap_or_default();
+                    locals.resize_with(function.locals.len(), || None);
+                    for (slot, value) in locals.iter_mut().zip(receiver.into_iter().chain(self.stack.drain(first + 1..))) {
+                        *slot = Some(value);
+                    }
                     self.stack.pop();
-                    let mut locals = vec![None; function.locals.len()];
-                    for (slot, value) in locals.iter_mut().zip(receiver.into_iter().chain(args)) { *slot = Some(value); }
                     self.frames.push(Frame { function: Some(id), ip: 0, stack_base: first, locals, exit });
                 }
                 Op::ImportModule(id) => {
@@ -209,7 +221,8 @@ impl<'a> Vm<'a> {
                         if self.frames.len() > self.call_limit { return Err(fail("VM call depth limit exceeded")); }
                         self.module_states[id] = 1;
                         let init = self.program.modules[id].init;
-                        let locals = vec![None; self.program.functions[init].locals.len()];
+                        let mut locals = self.local_pool.pop().unwrap_or_default();
+                        locals.resize_with(self.program.functions[init].locals.len(), || None);
                         let stack_base = self.stack.len();
                         self.frames.push(Frame { function: Some(init), ip: 0, stack_base, locals, exit: FrameExit::Module(id) });
                     }
@@ -300,7 +313,12 @@ impl<'a> Vm<'a> {
                     if frame_index == 0 { return Err(fail("return outside function")); }
                     if self.stack.len() != base + 1 { return Err(fail("unbalanced operand stack on return")); }
                     let result = pop(&mut self.stack, base, location)?;
-                    let frame = self.frames.pop().expect("function frame");
+                    let mut frame = self.frames.pop().expect("function frame");
+                    // Drop all references before pooling; cached slots are not GC roots.
+                    frame.locals.clear();
+                    if self.local_pool.len() < LOCAL_POOL_LIMIT && frame.locals.capacity() <= LOCAL_POOL_MAX_SLOTS {
+                        self.local_pool.push(frame.locals);
+                    }
                     let result = match frame.exit {
                         FrameExit::Normal => result,
                         FrameExit::Construct(instance) => {
@@ -319,6 +337,25 @@ impl<'a> Vm<'a> {
                     self.stack.push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
                 }
                 _ => {
+                    // For hot integer arithmetic, resolve checked operations on
+                    // borrowed operands without cloning/moving the full Value enum.
+                    let len = self.stack.len();
+                    if len.saturating_sub(base) >= 2 {
+                        if let (Value::Int(a), Value::Int(b)) = (&self.stack[len - 2], &self.stack[len - 1]) {
+                            let result = match instruction.op {
+                                Op::Add => Some(a.checked_add(*b)),
+                                Op::Sub => Some(a.checked_sub(*b)),
+                                Op::Mul => Some(a.checked_mul(*b)),
+                                _ => None,
+                            };
+                            if let Some(result) = result {
+                                let value = result.ok_or_else(|| fail("integer overflow (i64)"))?;
+                                self.stack.pop();
+                                self.stack[len - 2] = Value::Int(value);
+                                continue;
+                            }
+                        }
+                    }
                     let right = pop(&mut self.stack, base, location)?;
                     let left = pop(&mut self.stack, base, location)?;
                     self.stack.push(operations::binary(instruction.op, left, right).map_err(|e| fail(&e))?);
