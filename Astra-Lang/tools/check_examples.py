@@ -23,14 +23,17 @@ def verify_examples(folder):
     for path in samples:
         shutil.copyfile(path, folder / path.name)
     for path in samples:
-        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27"} else []
+        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27", "pagamentos32"} else []
         invoke(folder, "check", path.name, *flags)
         invoke(folder, "build", path.name, *flags)
         if path.name == "button.astra":
             continue
-        result = invoke(folder, "run", path.name, *flags)
+        permissions = ["--allow-db"] if path.stem == "pagamentos32" else []
+        result = invoke(folder, "run", path.name, *flags, *permissions)
+        if permissions and result != "ADM 20000 2\nBPG 8000 1\n2\nADM 5000\n":
+            raise ValueError(f"unexpected MVC result: {result!r}")
         for args in [[path.with_suffix(".astc").name], [path.name, *flags, "--no-specialize"]]:
-            if invoke(folder, "run", *args) != result:
+            if invoke(folder, "run", *args, *permissions) != result:
                 raise ValueError(f"output differs for {path.name}, {args}")
     print(f"{len(samples)} examples checked and built, {len(samples)-1} compared across 3 modes")
 
