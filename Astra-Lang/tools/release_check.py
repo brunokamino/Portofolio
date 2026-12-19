@@ -35,6 +35,8 @@ run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "exampl
 run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/bibliotecas25.astra", "--types")
 run(sys.executable, "tools/check_examples.py")
 run(sys.executable, "tools/check_next.py")
+if sys.platform == "linux" and shutil.which("xvfb-run"):
+    run("xvfb-run", "-a", sys.executable, "tools/test_pad_session.py")
 
 if sys.platform == "linux" and Path("/usr/bin/time").exists():
     for source in sorted((root / "benchmarks").glob("*.astra")):

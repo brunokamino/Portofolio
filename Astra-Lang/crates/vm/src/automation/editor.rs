@@ -10,9 +10,15 @@ pub(super) struct Session {
 
 impl Session {
     pub(super) fn start(bin: &str, db: bool) -> Result<Self, String> {
-        let code = include_str!("editor.py");
+        // Keep the Windows command line small. Only this compiled-in,
+        // fixed-size prefix is code. All subsequent messages are JSON.
+        let code = include_bytes!("editor.py");
+        let bootstrap = format!(
+            "import sys;exec(compile(sys.stdin.buffer.read({}),'<AstraPad>','exec'))",
+            code.len()
+        );
         let mut child = Command::new(bin)
-            .args(["-I", "-X", "utf8", "-u", "-c", code])
+            .args(["-I", "-X", "utf8", "-u", "-c", &bootstrap])
             .arg(std::env::current_exe().map_err(err)?)
             .arg(db.to_string())
             .stdin(Stdio::piped())
@@ -20,7 +26,10 @@ impl Session {
             .spawn()
             .map_err(err)?;
         let output = BufReader::new(child.stdout.take().unwrap());
-        Ok(Self { child, output })
+        let mut session = Self { child, output };
+        let input = session.child.stdin.as_mut().ok_or("editor closed")?;
+        input.write_all(code).map_err(err)?;
+        Ok(session)
     }
 
     pub(super) fn exchange(&mut self, msg: &str) -> Result<Option<String>, String> {

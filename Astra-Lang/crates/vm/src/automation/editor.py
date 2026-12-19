@@ -9,6 +9,9 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import queue
+import shlex
+import xml.etree.ElementTree as ET
 import stat
 import subprocess
 import sys
@@ -16,6 +19,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+from tkinter import simpledialog
 from tkinter import filedialog as files, messagebox as msg, ttk
 
 LIMIT = 8 * 1024 * 1024
@@ -68,6 +72,8 @@ def persist(path, text, encoding, newline, original):
             fh.flush()
             os.fsync(fh.fileno())
         if original is not None:
+            if path.stat().st_size > LIMIT:
+                raise ValueError("O arquivo no disco excede 8 MiB.")
             with path.open("rb") as fh:
                 if fingerprint(fh.read(LIMIT+1)) != original:
                     raise ValueError("Arquivo modificado externamente. Use Salvar como.")
@@ -273,8 +279,10 @@ class App:
         self.docs, self.serial = {}, 0
         self.colors = DARK
         self.recent = []
+        self.schema = set()
         self.macro, self.recording = [], False
         self.running = False
+        self.debugger = None
         self.root.title(config["title"])
         self.root.geometry("1120x730")
         self.root.minsize(740,450)
@@ -300,17 +308,22 @@ class App:
             ("Iniciar / parar gravação","",self.record),("Repetir comandos","",self.replay)])
         data = [("Visualizar CSV","",lambda:self.grid(table_csv(self.doc().chunk()))),
                 ("Formatar JSON","",lambda:self.doc().change(json.dumps(json.loads(self.doc().chunk()),indent=2,ensure_ascii=False))),
-                ("CSV para JSON","",self.convert)]
+                ("CSV para JSON","",self.convert),("JSON para CSV","",self.csv_output),
+                ("CSV para XML","",self.xml_output),("Formatar SQL…","",self.format_sql)]
         if db:
             data += [("Consultar SQLite…","",self.sql),("Histórico desta sessão","",self.history)]
         self.section("Dados",data)
-        self.section("Executar",[("Astra","F5",lambda:self.run("run")),
+        self.section("Executar",[("Depurar Astra","F7",self.debug),
+                                  ("Comando local…","",lambda:self.run("command")),
+                                  ("Estado do Git","",lambda:self.run("git")),
+                                  ("Astra","F5",lambda:self.run("run")),
                                   ("Verificar Astra","F6",lambda:self.run("check")),
                                   ("Perfil Astra","",lambda:self.run("profile")),
                                   ("Python","",lambda:self.run("python"))])
         for key, fn in [("n",self.new),("o",self.open),("s",self.save),("w",self.close),("f",self.search)]:
             root.bind("<Control-"+key+">", lambda e, fn=fn: fn())
         root.bind("<Control-Shift-S>",lambda e:self.save(True))
+        root.bind("<F7>",lambda e:self.debug())
         root.bind("<F5>",lambda e:self.run("run"))
         root.bind("<F6>",lambda e:self.run("check"))
         bar = ttk.Frame(root, padding=(8,7))
@@ -346,6 +359,17 @@ class App:
         self.book.bind("<ButtonRelease-1>",self.click)
         self.theme()
         self.new()
+        if hasattr(root,"drop_target_register"):
+            root.drop_target_register("DND_Files")
+            root.dnd_bind("<<Drop>>",self.drop)
+
+    def drop(self,event):
+        for item in self.root.tk.splitlist(event.data):
+            p = Path(item)
+            if p.is_file():
+                self.open(p)
+            elif p.is_dir():
+                self.browse(p)
 
     def section(self, name, entries):
         menu = tk.Menu(self.menu,tearoff=0)
@@ -488,6 +512,8 @@ class App:
 
     def quit(self):
         if all(self.confirm(d) for d in list(self.docs.values())):
+            if self.debugger is not None and self.debugger.poll() is None:
+                self.debugger.kill()
             self.root.destroy()
 
     def search(self):
@@ -535,7 +561,7 @@ class App:
         head = t.get("insert linestart","insert")
         m = re.search(r"\w+$",head)
         prefix = m[0] if m else ""
-        words = set(WORDS.get(d.lang(),"").split()) | set(re.findall(r"\w{3,}",d.text()[:150000]))
+        words = set(WORDS.get(d.lang(),"").split()) | (self.schema if d.lang()=="SQL" else set()) | set(re.findall(r"\w{3,}",d.text()[:150000]))
         menu = tk.Menu(t,tearoff=False)
         for word in sorted(w for w in words if w.lower().startswith(prefix.lower()) and w!=prefix)[:30]:
             menu.add_command(label=word,command=lambda w=word:t.insert("insert",w[len(prefix):]))
@@ -578,6 +604,33 @@ class App:
         data = [dict(zip(rows[0],r)) for r in rows[1:]]
         self.new(json.dumps(data,ensure_ascii=False,indent=2),"Convertido.json")
 
+    def csv_output(self):
+        rows = json.loads(self.doc().chunk())
+        if not isinstance(rows,list) or not rows or not all(isinstance(r,dict) for r in rows):
+            raise ValueError("Use uma lista de objetos JSON.")
+        out = io.StringIO(newline="")
+        writer = csv.DictWriter(out, fieldnames=list(rows[0]), delimiter=";",lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        self.new(out.getvalue(),"Convertido.csv")
+
+    def xml_output(self):
+        rows = table_csv(self.doc().chunk())
+        tree = ET.Element("rows")
+        for row in rows[1:]:
+            target = ET.SubElement(tree,"row")
+            for name, value in zip(rows[0],row):
+                ET.SubElement(target,"field", name=name).text = value
+        ET.indent(tree)
+        self.new(ET.tostring(tree,encoding="unicode"),"Convertido.xml")
+
+    def format_sql(self):
+        try:
+            import sqlparse
+        except ImportError:
+            raise ValueError("Instale sqlparse no Python usado pelo AstraPad++.")
+        self.new(sqlparse.format(self.doc().chunk(),reindent=True,keyword_case="upper"), "Formatado.sql")
+
     def diff(self):
         i = self.book.index("current")
         if i < 1:
@@ -590,6 +643,8 @@ class App:
         if path:
             sql = self.doc().chunk()
             rows = read_query(Path(path),sql)
+            self.schema = set(rows[0])
+            self.schema.update(r[0] for r in read_query(Path(path),"SELECT name FROM sqlite_master WHERE type IN ('table','view') LIMIT 500")[1:])
             self.recent = (self.recent+[sql])[-20:]
             self.grid(rows)
 
@@ -620,6 +675,58 @@ class App:
         for row in rows[1:]:
             tree.insert("","end",values=["NULL" if v is None else str(v) for v in row])
 
+    def debug(self):
+        if self.debugger and self.debugger.poll() is None:
+            raise ValueError("Já existe uma sessão de depuração.")
+        d = self.doc()
+        if (d.dirty or not d.path or d.t.edit_modified()) and not self.save():
+            return
+        if d.path.suffix.lower() != ".astra":
+            raise ValueError("Selecione um arquivo .astra")
+        if not msg.askyesno("Depurar",f"Executar {d.path} no depurador Astra?"):
+            return
+        proc = self.debugger = subprocess.Popen([self.binary,"debug",str(d.path)],cwd=d.path.parent,
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
+        win = tk.Toplevel(self.root)
+        win.title("Astra • Depuração")
+        log = tk.Text(win,height=20,width=90,wrap="word",bg=self.colors[0],fg=self.colors[2])
+        log.pack(fill="both",expand=True)
+        events = queue.Queue()
+        def reader():
+            total = 0
+            while chunk := proc.stdout.read(4096):
+                total += len(chunk)
+                if total > 500000:
+                    events.put("Limite de saída atingido.")
+                    proc.kill()
+                    break
+                events.put(chunk.decode("utf8","replace"))
+            events.put(f"\nFim • {proc.wait()}")
+        def poll():
+            while not events.empty():
+                log.insert("end",events.get())
+                log.see("end")
+            if thread.is_alive() or not events.empty():
+                win.after(100,poll)
+        def send(cmd):
+            if proc.poll() is None:
+                proc.stdin.write((cmd+"\n").encode())
+        def stop():
+            if proc.poll() is None:
+                proc.kill()
+            win.destroy()
+        thread = threading.Thread(target=reader,daemon=True)
+        thread.start()
+        win.protocol("WM_DELETE_WINDOW",stop)
+        for label,cmd in [("Passo","s"),("Continuar","c"),("Parar","q")]:
+            ttk.Button(win,text=label,command=lambda k=cmd:send(k)).pack(side="left")
+        line = ttk.Spinbox(win,from_=1,to=10000000,width=8)
+        line.set("1")
+        line.pack(side="left")
+        ttk.Button(win,text="Até linha",command=lambda:send("b "+str(int(line.get())))).pack(side="left")
+        ttk.Button(win,text="Encerrar",command=stop).pack(side="right")
+        poll()
+
     def run(self,mode):
         if self.running:
             raise ValueError("Há uma execução em curso.")
@@ -628,11 +735,20 @@ class App:
             if not self.save():
                 return
         p = doc.path
-        if p.suffix.lower() != (".py" if mode=="python" else ".astra"):
+        if mode not in ("git","command") and p.suffix.lower() != (".py" if mode=="python" else ".astra"):
             raise ValueError("Confira a extensão da aba e o interpretador escolhido.")
-        if not msg.askyesno("Executar arquivo confiável?", f"{mode} • {p}\nPython pode acessar seus arquivos."):
+        request = ""
+        if mode == "command":
+            request = simpledialog.askstring("Comando local",f"Diretório: {p.parent}\nComando e argumentos, sem shell:")
+            if not request or not request.strip():
+                return
+        if not msg.askyesno("Executar arquivo confiável?", f"{request or mode} • {p}\nPython pode acessar seus arquivos."):
             return
         cmd = [sys.executable,"-I",str(p)] if mode=="python" else [self.binary,mode,str(p)]
+        if mode == "command":
+            cmd = shlex.split(request)
+        if mode == "git":
+            cmd = ["git","--no-optional-locks","-c","core.fsmonitor=false","status","--short","--branch"]
         self.running = True
         self.status.set("Executando…")
         result = []
@@ -664,6 +780,10 @@ class App:
 
 if __name__ == "__main__":
     config = json.loads(sys.stdin.readline())
-    root = tk.Tk()
+    try:
+        from tkinterdnd2 import TkinterDnD
+        root = TkinterDnD.Tk()
+    except (ImportError, RuntimeError, tk.TclError):
+        root = tk.Tk()
     app = App(root,config,sys.argv[1],sys.argv[2]=="true")
     root.mainloop()
