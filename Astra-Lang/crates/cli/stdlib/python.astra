@@ -1,0 +1,11 @@
+import os
+import json
+
+def version():
+    return json.loads(os.bridge(json.dumps(["version", []])))
+
+def dot(a, b):
+    return json.loads(os.bridge(json.dumps(["numpy.dot", [a, b]])))
+
+def group_sum(rows, key, field):
+    return json.loads(os.bridge(json.dumps(["pandas.group_sum", [rows, key, field]])))

@@ -143,17 +143,9 @@ impl Host {
                 result
             }
             (IoWriteBytes | IoAppendBytes, [Str(path), Value::Bytes(id)]) => {
-                let items = heap.list(*id)?;
-                check(items.len(), BINARY_CAP)?;
-                charge(left, items.len())?;
-                // Validate and charge before opening a potentially destructive writer.
-                let data = items
-                    .iter()
-                    .map(|item| match item {
-                        Int(n @ 0..=255) => Ok(*n as u8),
-                        _ => Err("invalid byte"),
-                    })
-                    .collect::<Result<Vec<u8>, _>>()?;
+                let data = heap.byte_slice(*id)?;
+                check(data.len(), BINARY_CAP)?;
+                charge(left, data.len())?;
                 let mut options = File::options();
                 options.create(true);
                 if f == IoAppendBytes {
@@ -163,7 +155,7 @@ impl Host {
                 }
                 options
                     .open(path)
-                    .and_then(|mut file| file.write_all(&data))
+                    .and_then(|mut file| file.write_all(data))
                     .map_err(err)?;
                 Ok(Int(data.len() as i64))
             }
@@ -326,18 +318,11 @@ fn sql(
                     Bool(b) => Param::Integer(*b as i64),
                     Float(x) => Param::Real(*x),
                     Value::Bytes(id) => {
-                        let items = heap.list(*id)?;
-                        bytes += items.len();
+                        let data = heap.byte_slice(*id)?;
+                        bytes += data.len();
                         check(bytes, 8 * CAP)?;
-                        charge(left, items.len())?;
-                        let blob = items
-                            .iter()
-                            .map(|item| match item {
-                                Int(n @ 0..=255) => Ok(*n as u8),
-                                _ => Err("invalid byte"),
-                            })
-                            .collect::<Result<Vec<u8>, _>>()?;
-                        Param::Blob(blob)
+                        charge(left, data.len())?;
+                        Param::Blob(data.to_vec())
                     }
                     Decimal(x) => Param::Text(x.to_string()),
                     Str(s) => {

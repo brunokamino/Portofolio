@@ -1,0 +1,8 @@
+import os
+import json
+
+def squares(items):
+    return json.loads(os.bridge(json.dumps(["async.squares", [items]])))
+
+def sha256_files(paths):
+    return json.loads(os.bridge(json.dumps(["async.hashes", [paths]])))

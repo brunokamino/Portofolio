@@ -1,0 +1,7 @@
+def equal(actual, expected):
+    if actual != expected:
+        raise ValueError("assertion failed")
+
+def check(ok, message="assertion failed"):
+    if not ok:
+        raise ValueError(message)

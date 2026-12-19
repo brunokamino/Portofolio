@@ -1,5 +1,7 @@
 # Astra Language
 
+[Próxima versão experimental · instalação, consultas, módulos opcionais e limites](docs/NEXT.md) · [Exemplo MIS](demos/mis.astra)
+
 [Roadmap até 1.0](docs/ROADMAP.md) · [Bibliotecas nativas e permissões](docs/NATIVAS.md) · [Revisão e testes](validation/f29-f35/REVISAO.md)
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.

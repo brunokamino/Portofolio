@@ -1,0 +1,77 @@
+import astranum as an
+import csv
+from astra.excel import read
+from astra.excel import write
+
+class DataFrame:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def filter(self, predicate):
+        out = []
+        for row in self.rows:
+            if predicate(row):
+                append(out, row)
+        return DataFrame(out)
+
+    def drop_duplicates(self, key):
+        seen = {}
+        out = []
+        for row in self.rows:
+            value = row[key]
+            if value not in seen:
+                seen[value] = True
+                append(out, row)
+        return DataFrame(out)
+
+    def column(self, name):
+        return [row[name] for row in self.rows]
+
+    def project(self, fields):
+        out = []
+        for row in self.rows:
+            item = {}
+            for name in fields:
+                item[name] = row[name]
+            append(out, item)
+        return DataFrame(out)
+
+    def to_excel(self, path):
+        return write(path, self.rows)
+
+    def numeric(self, fields):
+        return NumericFrame(self, fields)
+
+class NumericFrame:
+    def __init__(self, frame, fields):
+        self.columns = {}
+        for field in fields:
+            self.columns[field] = an.array(frame.column(field))
+
+    def total(self, field):
+        return an.sum(self.columns[field])
+
+    def dot(self, left, right):
+        return an.dot(self.columns[left], self.columns[right])
+
+    def nbytes(self):
+        size = 0
+        for field in self.columns:
+            size = size + an.nbytes(self.columns[field])
+        return size
+
+def read_excel(path, sheet=None, start=2, count=1000):
+    return DataFrame(read(path, sheet, start, count))
+
+def visit_csv(path, delimiter, size, consume):
+    reader = csv.open(path, delimiter)
+    count = 0
+    try:
+        batch = csv.read_batch(reader, size)
+        while len(batch) > 0:
+            consume(batch)
+            count = count + len(batch)
+            batch = csv.read_batch(reader, size)
+    finally:
+        csv.close(reader)
+    return count

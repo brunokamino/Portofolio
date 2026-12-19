@@ -1167,7 +1167,27 @@ impl Compiler {
                 defaults,
                 body,
             } => {
-                if !module_level || self.locals.is_some() {
+                if self.locals.is_some() {
+                    if let [Stmt {
+                        kind: StmtKind::Return(Some(expr)),
+                        ..
+                    }] = body.as_slice()
+                    {
+                        if decorators.is_empty()
+                            && defaults.is_empty()
+                            && hints.params.iter().all(Option::is_none)
+                            && hints.result.is_none()
+                            && !expressions::reads(expr, name)
+                        {
+                            self.anonymous(params, expr, None);
+                            self.store_name(name, span);
+                            return Ok(());
+                        }
+                    }
+                    let msg = "only simple single-return functions are allowed below module level";
+                    return Err(Diagnostic::new(span, msg));
+                }
+                if !module_level {
                     return Err(Diagnostic::new(
                         span,
                         "function definitions must be at module level",

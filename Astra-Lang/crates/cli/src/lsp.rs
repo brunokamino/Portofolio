@@ -49,7 +49,15 @@ pub fn serve() -> io::Result<()> {
         let id = &msg["id"];
         let reply = match msg["method"].as_str().unwrap_or_default() {
             "initialize" => {
-                json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"textDocumentSync":1}}})
+                json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{"textDocumentSync":1,"completionProvider":{}}}})
+            }
+            "textDocument/completion" => {
+                let names = "class def return if else for while try except finally import from where group select interface implements astra.query astra.dataframe astra.ui astra.python astra.excel astra.orm astra.sqlserver astra.test";
+                let items: Vec<_> = names
+                    .split_whitespace()
+                    .map(|w| json!({"label":w}))
+                    .collect();
+                json!({"jsonrpc":"2.0","id":id,"result":items})
             }
             "shutdown" => json!({"jsonrpc":"2.0","id":id,"result":null}),
             "exit" => return Ok(()),

@@ -1,5 +1,13 @@
 # Changelog
 
+## Próxima versão experimental
+
+- [Guia de recursos, dependências e limites](docs/NEXT.md). Sem promoção de versão estável.
+- Armazenamento de bytes em buffer compacto e funções locais de expressão única.
+- Ferramentas de projeto, testes, execução com bytecode embutido, compilação numérica experimental Linux e sugestões no LSP.
+- Consultas SQLite, DataFrame, colunas numéricas, ponte Python opcional e demonstração de MIS. A CLI prioriza os novos módulos incorporados sobre nomes locais.
+- O uso de os.bridge exige um binário atualizado e a indicação explícita do interpretador.
+
 ## 0.12.0 em desenvolvimento
 
 ### Integração F32/F35 · 19/12/2026

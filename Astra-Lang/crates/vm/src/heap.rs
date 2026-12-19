@@ -131,7 +131,13 @@ impl Fields {
         }
     }
 }
+struct PackedBytes {
+    data: Box<[u8]>,
+    expanded: std::sync::OnceLock<Vec<Value>>,
+}
+
 enum Object {
+    Bytes(Box<PackedBytes>),
     Array(astranum::Array),
     Generator(State),
     List(Vec<Value>),
@@ -216,6 +222,9 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
 impl Heap {
     pub(super) fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
         match self.objects.get(id) {
+            Some(Some(Object::Bytes(b))) => Ok(b
+                .expanded
+                .get_or_init(|| b.data.iter().map(|v| Value::Int(i64::from(*v))).collect())),
             Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
         }
@@ -318,7 +327,7 @@ impl Heap {
                             .chain(s.locals.iter().flatten())
                             .filter_map(handle),
                     ),
-                    Object::Array(_) | Object::Generator(_) => {}
+                    Object::Array(_) | Object::Bytes(_) | Object::Generator(_) => {}
                     Object::List(items) => pending.extend(items.iter().filter_map(handle)),
                     Object::Dict(dict) => {
                         pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
@@ -415,6 +424,7 @@ impl Heap {
         remaining: &mut Option<u64>,
     ) -> Result<Value, String> {
         let mut items = Vec::new();
+        let mut bytes = Vec::new();
         let mut seen = HashSet::new();
         match args {
             [] => {}
@@ -432,9 +442,10 @@ impl Heap {
                         *left = left.checked_sub(1).ok_or("VM step limit exceeded")?;
                     }
                     match kind {
-                        Builtin::Bytes if !matches!(v, Value::Int(0..=255)) => {
-                            return Err("bytes expects integers in 0..255".into())
-                        }
+                        Builtin::Bytes => match v {
+                            Value::Int(n @ 0..=255) => bytes.push(n as u8),
+                            _ => return Err("bytes expects integers in 0..255".into()),
+                        },
                         Builtin::Set if !seen.insert(Key::new(v.clone())?) => continue,
                         _ => items.push(v),
                     }
@@ -442,18 +453,30 @@ impl Heap {
             }
             _ => return Err("expected zero or one iterable".into()),
         }
+        if kind == Builtin::Bytes {
+            return Ok(self.packed(bytes));
+        }
         let id = self.allocate(Object::List(items));
         Ok(match kind {
             Builtin::Tuple => Value::Tuple(id),
-            Builtin::Bytes => Value::Bytes(id),
             Builtin::Set => Value::Set(id),
             _ => unreachable!(),
         })
     }
     pub fn new_bytes(&mut self, bytes: &[u8]) -> Value {
-        Value::Bytes(self.allocate(Object::List(
-            bytes.iter().map(|b| Value::Int(*b as i64)).collect(),
-        )))
+        self.packed(bytes.to_vec())
+    }
+    fn packed(&mut self, bytes: Vec<u8>) -> Value {
+        let data = bytes.into_boxed_slice();
+        let expanded = Default::default();
+        let buf = PackedBytes { data, expanded };
+        Value::Bytes(self.allocate(Object::Bytes(Box::new(buf))))
+    }
+    pub(super) fn byte_slice(&self, id: usize) -> Result<&[u8], String> {
+        match self.objects.get(id) {
+            Some(Some(Object::Bytes(b))) => Ok(&b.data),
+            _ => Err("invalid byte buffer".into()),
+        }
     }
     pub fn new_list(&mut self, items: Vec<Value>) -> Value {
         Value::List(self.allocate(Object::List(items)))
@@ -477,16 +500,19 @@ impl Heap {
     }
     pub fn truthy(&self, value: &Value) -> Result<bool, String> {
         match value {
-            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
-                Ok(!self.list(*id)?.is_empty())
-            }
+            Value::Bytes(id) => Ok(!self.byte_slice(*id)?.is_empty()),
+            Value::Tuple(id) | Value::Set(id) | Value::List(id) => Ok(!self.list(*id)?.is_empty()),
             Value::Dict(id) => Ok(!self.dict(*id)?.entries.is_empty()),
             v => Ok(v.truthy()),
         }
     }
     pub fn get_index(&self, value: Value, key: Value) -> Result<Value, String> {
         match value {
-            Value::Tuple(id) | Value::Bytes(id) | Value::List(id) => {
+            Value::Bytes(id) => {
+                let b = self.byte_slice(id)?;
+                Ok(Value::Int(i64::from(b[index(&key, b.len())?])))
+            }
+            Value::Tuple(id) | Value::List(id) => {
                 let items = self.list(id)?;
                 Ok(items[index(&key, items.len())?].clone())
             }
@@ -537,9 +563,8 @@ impl Heap {
     }
     pub fn len(&self, args: &[Value]) -> Result<Value, String> {
         let n: i128 = match args {
-            [Value::Tuple(id) | Value::Set(id) | Value::Bytes(id) | Value::List(id)] => {
-                self.list(*id)?.len() as i128
-            }
+            [Value::Bytes(id)] => self.byte_slice(*id)?.len() as i128,
+            [Value::Tuple(id) | Value::Set(id) | Value::List(id)] => self.list(*id)?.len() as i128,
             [v @ Value::Array(..)] => self.array_len(v)? as i128,
             [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
             [Value::Str(s)] => s.chars().count() as i128,
@@ -579,7 +604,8 @@ impl Heap {
             Value::Range(range) if range.step != 0 => {
                 IteratorValue::Range(RangeIterator::new(range))
             }
-            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
+            Value::Bytes(id) => IteratorValue::List { id, index: 0 },
+            Value::Tuple(id) | Value::Set(id) | Value::List(id) => {
                 self.list(id)?;
                 IteratorValue::List { id, index: 0 }
             }
@@ -597,7 +623,12 @@ impl Heap {
         match iterator {
             IteratorValue::Range(range) => Ok(range.next_item().map(Value::Int)),
             IteratorValue::List { id, index } => {
-                let item = self.list(*id)?.get(*index).cloned();
+                let item = match self.objects.get(*id) {
+                    Some(Some(Object::Bytes(b))) => {
+                        b.data.get(*index).map(|n| Value::Int(i64::from(*n)))
+                    }
+                    _ => self.list(*id)?.get(*index).cloned(),
+                };
                 if item.is_some() {
                     *index += 1;
                 }
@@ -648,9 +679,12 @@ impl Heap {
                         return Ok(false);
                     }
                 }
-                (Value::Tuple(a), Value::Tuple(b))
-                | (Value::Bytes(a), Value::Bytes(b))
-                | (Value::List(a), Value::List(b)) => {
+                (Value::Bytes(a), Value::Bytes(b)) => {
+                    if self.byte_slice(a)? != self.byte_slice(b)? {
+                        return Ok(false);
+                    }
+                }
+                (Value::Tuple(a), Value::Tuple(b)) | (Value::List(a), Value::List(b)) => {
                     let left = self.list(a)?;
                     let right = self.list(b)?;
                     if a == b || !seen.insert((a, b)) {
@@ -834,6 +868,20 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn byte_buffers_stay_packed_on_read() {
+        let mut heap = Heap::default();
+        let b = heap.new_bytes(&[0, 127, 255]);
+        let Value::Bytes(id) = b else { panic!() };
+        assert_eq!(heap.byte_slice(id).unwrap(), &[0, 127, 255]);
+        let v = heap.get_index(b.clone(), Value::Int(2)).unwrap();
+        assert_eq!(v, Value::Int(255));
+        heap.collect([&b]);
+        let Some(Object::Bytes(data)) = &heap.objects[id] else {
+            panic!()
+        };
+        assert!(data.expanded.get().is_none());
+    }
     #[test]
     fn mark_sweep_reclaims_cycles_and_reuses_slots() {
         let mut heap = Heap::default();

@@ -1,0 +1,5 @@
+import os
+import json
+
+def serve_once(port, data):
+    return json.loads(os.bridge(json.dumps(["serve", [port, data]])))

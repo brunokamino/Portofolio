@@ -1,0 +1,51 @@
+{
+  "scopeName": "source.astra",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.astra",
+      "match": "#.*$"
+    },
+    {
+      "name": "string.quoted.double.astra",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.astra",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "keyword.control.astra",
+      "match": "\\b(if|else|elif|for|in|while|return|yield|try|except|finally|raise|with|break|continue|import|from|as|where|group|by|order|select|parallel|implements)\\b"
+    },
+    {
+      "name": "storage.type.astra",
+      "match": "\\b(class|interface|def|vars|int|float|str|bool)\\b"
+    },
+    {
+      "name": "constant.language.astra",
+      "match": "\\b(True|False|None)\\b"
+    },
+    {
+      "name": "constant.numeric.astra",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+    },
+    {
+      "name": "entity.name.function.astra",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\()"
+    }
+  ]
+}

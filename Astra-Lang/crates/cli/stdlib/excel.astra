@@ -1,0 +1,8 @@
+import os
+import json
+
+def read(path, sheet=None, start=2, count=1000):
+    return json.loads(os.bridge(json.dumps(["excel.read", [path, sheet, start, count]])))
+
+def write(path, rows):
+    return json.loads(os.bridge(json.dumps(["excel.write", [path, rows]])))

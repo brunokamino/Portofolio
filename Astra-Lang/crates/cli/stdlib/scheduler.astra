@@ -1,0 +1,9 @@
+import os
+import json
+
+def sleep(seconds):
+    return json.loads(os.bridge(json.dumps(["delay", [seconds]])))
+
+def after(seconds, callback):
+    sleep(seconds)
+    return callback()

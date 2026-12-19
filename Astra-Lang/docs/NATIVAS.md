@@ -67,9 +67,10 @@ independente de `--max-file-bytes`. O orçamento de passos cobra os bytes transf
 `read_bytes` retorna um valor do tipo `bytes`, inclusive para NUL e UTF-8 inválido,
 e retorna vazio ao fim do arquivo. Erro de leitura invalida o recurso; parâmetros
 inválidos ou tipo de leitor incorreto são rejeitados antes de avançar o arquivo.
-Não misture os leitores de texto, CSV e binário. A representação atual de bytes
-usa um objeto VM por sequência com valores inteiros por byte, não um buffer
-compacto; mantenha apenas os blocos necessários. Escrita e anexação não são
+Não misture os leitores de texto, CSV e binário. A VM guarda bytes em um buffer compacto. Indexação, fatias,
+iterações e transferências binárias operam diretamente no buffer. Operações
+legadas que pedem uma lista podem materializar uma cópia de valores inteiros
+até o descarte do objeto. Mantenha somente os blocos necessários. Escrita e anexação não são
 atômicas e podem deixar resultado parcial se o sistema operacional falhar.
 Não use o mesmo arquivo como origem e destino. A implementação não depende
 de novas bibliotecas externas. Validação da nova etapa: [registro](../validation/f30-binary/REVISAO.md).

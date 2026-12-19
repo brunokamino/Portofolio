@@ -147,7 +147,11 @@ impl Heap {
                 chars = s.chars().collect::<Vec<_>>();
                 chars.len()
             }
-            Value::List(i) | Value::Tuple(i) | Value::Bytes(i) => {
+            Value::Bytes(i) => {
+                chars = Vec::new();
+                self.byte_slice(*i)?.len()
+            }
+            Value::List(i) | Value::Tuple(i) => {
                 chars = Vec::new();
                 self.list(*i)?.len()
             }
@@ -172,7 +176,19 @@ impl Heap {
         if matches!(v, Value::Str(_)) {
             return Ok(Value::Str(indices.map(|i| chars[i]).collect()));
         }
-        let (Value::List(id) | Value::Tuple(id) | Value::Bytes(id)) = v else {
+        if let Value::Bytes(i) = v {
+            let data = self.byte_slice(*i)?;
+            let mut out = Vec::new();
+            for k in indices {
+                charge(budget, 1)?;
+                if out.len() >= MAX_SEQUENCE_ITEMS {
+                    return Err("slice item limit exceeded".into());
+                }
+                out.push(data[k]);
+            }
+            return Ok(self.packed(out));
+        }
+        let (Value::List(id) | Value::Tuple(id)) = v else {
             unreachable!()
         };
         let items = self.list(*id)?;
@@ -187,7 +203,6 @@ impl Heap {
         let id = self.allocate(Object::List(out));
         Ok(match v {
             Value::Tuple(_) => Value::Tuple(id),
-            Value::Bytes(_) => Value::Bytes(id),
             _ => Value::List(id),
         })
     }

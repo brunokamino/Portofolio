@@ -1,7 +1,7 @@
 use super::*;
 
 // Names read from the enclosing local scope are captured at creation time.
-fn reads(expr: &Expr, name: &str) -> bool {
+pub(super) fn reads(expr: &Expr, name: &str) -> bool {
     use ExprKind::*;
     let has = |e: &Expr| reads(e, name);
     match &expr.kind {

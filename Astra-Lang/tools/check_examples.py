@@ -23,13 +23,15 @@ def verify_examples(folder):
     for path in samples:
         shutil.copyfile(path, folder / path.name)
     for path in samples:
-        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27", "pagamentos32", "contas32"} else []
+        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27", "pagamentos32", "contas32", "relatorio_next"} else []
         invoke(folder, "check", path.name, *flags)
         invoke(folder, "build", path.name, *flags)
         if path.name == "button.astra":
             continue
-        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32"} else []
+        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32", "relatorio_next"} else []
         result = invoke(folder, "run", path.name, *flags, *permissions)
+        if path.stem == "relatorio_next" and result != "ADM 2 600\n1\n":
+            raise ValueError(f"unexpected join result: {result!r}")
         if path.stem == "pagamentos32" and result != "ADM 20000 2\nBPG 8000 1\n2\nADM 5000\n":
             raise ValueError(f"unexpected MVC result: {result!r}")
         if path.stem == "contas32" and not result.startswith("ADM\n"):

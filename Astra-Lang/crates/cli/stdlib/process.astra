@@ -1,0 +1,5 @@
+import os
+import json
+
+def pid():
+    return json.loads(os.bridge(json.dumps(["pid", []])))

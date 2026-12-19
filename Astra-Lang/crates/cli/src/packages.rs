@@ -110,3 +110,19 @@ pub fn load(base: &Path, name: &str) -> Result<String, String> {
     }
     Ok(text)
 }
+
+pub fn update() -> Result<(), String> {
+    let mut entries = lock(Path::new("."))?;
+    if entries.is_empty() {
+        return Err("no locked modules".into());
+    }
+    for (name, (path, hash)) in &mut entries {
+        let (key, text) = source(path)?;
+        if key != *name {
+            return Err("locked name mismatch".into());
+        }
+        *hash = digest(text.as_bytes());
+        store(&text, hash)?;
+    }
+    fs::write(LOCK, serde_json::to_string_pretty(&entries).map_err(err)?).map_err(err)
+}
