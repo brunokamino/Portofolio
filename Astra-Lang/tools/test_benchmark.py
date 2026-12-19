@@ -13,6 +13,15 @@ import benchmark
 
 
 class BenchmarkGateTests(unittest.TestCase):
+    def test_text_line_endings(self):
+        raw = b"14399055\r\nline  \nend\r"
+        with patch("benchmark.subprocess.run") as run:
+            run.return_value.stdout = raw
+            run.return_value.stderr = b"raw\r\n"
+            out, err, _ = benchmark.invoke(["example"])
+        self.assertEqual(out, b"14399055\nline  \nend\r")
+        self.assertEqual(err, b"raw\r\n")
+
     def run_gate(self, candidate_seconds, mismatch=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()  # Match benchmark.main when the temporary path is an alias.
