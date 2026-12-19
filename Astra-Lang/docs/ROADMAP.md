@@ -112,6 +112,8 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 - Class methods, inherited factories, dynamic class lookup and ASTC 4 validation.
 - [Examples, measurements and limits](F15.md).
 
-## F16 preview · per-user distribution
+## F16 · Astra 0.11 · per-user distribution
 
-The Astra 0.8 preview includes Language and Runtime installers and a portable Python launcher. See [installation](INSTALACAO.md) and [release checks](RELEASE.md). Native Windows and macOS validation, signing and upgrade support are open.
+- Implemented explicit upgrade, rollback and streamed verification for both installer editions. [Installation guide](INSTALACAO.md).
+- Revisited F14 query allocations and F15 class method dispatch in isolated workers. [Benchmarks and validation](F16.md).
+- Open work includes native Windows and macOS installation tests, signing and macOS notarization.

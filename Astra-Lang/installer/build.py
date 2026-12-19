@@ -6,17 +6,19 @@ import os
 from pathlib import Path, PurePosixPath
 import subprocess as sp
 import tempfile
+import tomllib
 import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 TARGETS = {"x86_64-pc-windows-gnu": "win32-x86_64",
            "x86_64-unknown-linux-gnu": "linux-x86_64",
            "aarch64-apple-darwin": "darwin-arm64"}
 
 
 def read_release(folder, target):
-    with zipfile.ZipFile(folder / f"Astra-0.10.0-dev-{target}.zip") as z:
+    with zipfile.ZipFile(folder / f"Astra-{VERSION}-dev-{target}.zip") as z:
         data = {}
         for line in z.read("SHA256SUMS").decode().splitlines():
             digest, name = line.split("  ", 1)
@@ -54,11 +56,13 @@ def build(args):
                 files["Astra.cmd"] = b'@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d "%~dp0"\r\n"%~dp0astra.exe" repl\r\n'
             else:
                 files["Astra.command"] = b'#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec ./astra repl\n'
-            title = f"Astra-{edition}-0.10.0-dev"
+            title = f"Astra-{edition}-{VERSION}-dev"
             binary = out / (title + "-" + TARGETS[target] + (".exe" if windows else ".run"))
             with tempfile.TemporaryDirectory() as tmp:
                 src = Path(tmp) / "files.rs"
-                lines = [f'const NAME:&str="{title}";', 'static FILES:&[(&str,&[u8])]=&[']
+                lines = [f'const VERSION:&str="{VERSION}";', f'const TARGET:&str="{target}";',
+                         f'const LANGUAGE:bool={str(edition == "Language").lower()};',
+                         f'const NAME:&str="{title}";', 'static FILES:&[(&str,&[u8])]=&[']
                 for i, (name, content) in enumerate(sorted(files.items())):
                     (Path(tmp) / str(i)).write_bytes(content)
                     lines.append(f'({json.dumps(name, ensure_ascii=False)},include_bytes!("{i}")),')
@@ -73,7 +77,7 @@ def build(args):
                     cmd += ["-C", "link-arg=" + str(resource)]
                 sp.run(cmd, cwd=HERE, env=dict(os.environ, ASTRA_FILES=str(src)), check=True)
                 print(binary, flush=True)
-    with zipfile.ZipFile(out / "Astra-Python-0.10.0-dev.zip", "w", compression=8) as z:
+    with zipfile.ZipFile(out / f"Astra-Python-{VERSION}-dev.zip", "w", compression=8) as z:
         for name, data in sorted(portable.items()):
             entry = zipfile.ZipInfo(name)
             entry.create_system = 3

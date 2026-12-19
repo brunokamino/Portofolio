@@ -1,4 +1,4 @@
-# Astra 0.10.0-dev · Instalação e uso com Python
+# Astra 0.11.0-dev · Instalação e uso com Python
 
 Escolha uma edição. As duas incluem a mesma VM Rust, compilador, console interativo, bibliotecas e integração opcional com Python. Nenhuma requer Python para executar código Astra diretamente.
 
@@ -16,16 +16,16 @@ Extraia o ZIP da edição desejada e abra o instalador .exe. Confirme o destino.
 .\astra.exe repl
 ```
 
-O destino padrão fica em %LOCALAPPDATA%\Programs\Astra-Language-0.10.0-dev ou %LOCALAPPDATA%\Programs\Astra-Runtime-0.10.0-dev. A build é experimental e não tem assinatura de distribuidor.
+O destino padrão fica em %LOCALAPPDATA%\Programs\Astra-Language-0.11.0-dev ou %LOCALAPPDATA%\Programs\Astra-Runtime-0.11.0-dev. A build é experimental e não tem assinatura de distribuidor.
 
 ## Linux x64 e macOS Apple Silicon
 
 Extraia o ZIP e, na pasta do instalador, execute o arquivo .run da sua edição. Exemplo para Linux com o kit completo.
 
 ```sh
-chmod +x Astra-Language-0.10.0-dev-linux-x86_64.run
-./Astra-Language-0.10.0-dev-linux-x86_64.run
-cd ~/.local/opt/Astra-Language-0.10.0-dev
+chmod +x Astra-Language-0.11.0-dev-linux-x86_64.run
+./Astra-Language-0.11.0-dev-linux-x86_64.run
+cd ~/.local/opt/Astra-Language-0.11.0-dev
 ./astra run examples/total.astra
 ./astra repl
 ```
@@ -34,7 +34,33 @@ Para macOS o sufixo é darwin-arm64.run. Para o interpretador troque Language po
 
 ## Destino e remoção
 
-O instalador não altera o PATH, associações de arquivos ou registro do sistema. Cria uma pasta nova por usuário. Para escolher outra pasta, execute o instalador com `--dest "caminho novo"`. Para conferir os arquivos, execute o mesmo instalador com `--verify` e repita o destino se tiver escolhido um. Arquivos modificados são sinalizados. A instalação recusa uma pasta existente. Guarde seus projetos em outra pasta. Para desinstalar, salve qualquer trabalho pessoal e remova apenas a pasta da edição instalada.
+O instalador não altera o PATH, associações de arquivos ou registro do sistema. Cria uma pasta nova por usuário. Para escolher outra pasta, execute o instalador com `--dest "caminho novo"`. Para conferir os arquivos, execute o mesmo instalador com `--verify` e repita o destino se tiver escolhido um. Arquivos modificados são sinalizados. A instalação sem --upgrade recusa uma pasta existente. Guarde seus projetos em outra pasta. Para desinstalar, salve qualquer trabalho pessoal e remova apenas a pasta da edição instalada.
+
+## Atualização e reversão
+
+Feche os processos da Astra. Execute o instalador novo fora da pasta a atualizar. Use o mesmo alvo e edição da instalação existente e indique o caminho explicitamente. No exemplo abaixo, a pasta ativa já contém a versão 0.10.
+
+```sh
+setup=./Astra-Language-0.11.0-dev-linux-x86_64.run
+dest="$HOME/.local/opt/Astra-Language-0.10.0-dev"
+"$setup" --upgrade --dest "$dest"
+"$setup" --verify --dest "$dest"
+"$dest/astra" --version
+```
+
+No PowerShell, a mesma operação usa o executável da edição instalada.
+
+```powershell
+$dest = "$env:LOCALAPPDATA\Programs\Astra-Language-0.10.0-dev"
+.\Astra-Language-0.11.0-dev-win32-x86_64.exe --upgrade --dest $dest
+.\Astra-Language-0.11.0-dev-win32-x86_64.exe --verify --dest $dest
+```
+
+Para desfazer a troca, execute o mesmo instalador novo com `--rollback --dest` e o caminho anterior. A pasta ativa conserva o nome original. O executável informa a versão efetiva. Se o lançador Python estiver em outro diretório, aponte ASTRA_BIN para o executável ativo.
+
+O instalador prepara e confere a nova edição antes de renomear a anterior. A pasta vizinha com sufixo `.Astra-Language-0.11.0-dev.backup` ou `.Astra-Runtime-0.11.0-dev.backup` guarda a instalação antiga inteira em `previous`. Arquivos pessoais permanecem nessa cópia. A reversão restaura a anterior e preserva a nova em `updated`. Não há mesclagem de arquivos. Uma pasta de recuperação já existente impede outra atualização. Para repetir o ciclo, guarde-a em outro caminho.
+
+A troca envolve duas renomeações. Se a segunda falhar, o instalador tenta restaurar a pasta ativa. Em caso de interrupção externa entre as renomeações, confira a pasta de recuperação. Se o destino estiver ausente, restaure a pasta preservada para o caminho original antes de tentar novamente. Use diretórios locais sob seu controle e mantenha uma cópia de segurança dos projetos. Os testes de atualização cobriram a passagem de 0.10 para 0.11 no Linux.
 
 ## Python 3.9 ou mais recente
 
