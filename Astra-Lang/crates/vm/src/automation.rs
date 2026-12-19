@@ -188,11 +188,19 @@ impl Host {
         else {
             return Err("button expects title, label, callback".into());
         };
-        let python = if cfg!(windows) { "python" } else { "python3" };
-        let status = std::process::Command::new(python)
-            .args(["-I", "-c", include_str!("button.py"), title, label])
-            .status()
-            .map_err(err)?;
+        let mut child = std::process::Command::new("tclsh")
+            .env("ASTRA_WINDOW_TITLE", title)
+            .env("ASTRA_WINDOW_LABEL", label)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot start Tcl/Tk: {e}"))?;
+        let sent = child
+            .stdin
+            .take()
+            .expect("piped stdin")
+            .write_all(include_bytes!("button.tcl"));
+        let status = child.wait().map_err(err)?;
+        sent.map_err(err)?;
         match status.code() {
             Some(0) => Ok(None),
             Some(10) => Ok(Some(cb.clone())),

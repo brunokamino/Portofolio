@@ -1,5 +1,14 @@
 # Astra engineering roadmap and quality gates
 
+## Current status — 0.6.0 development
+
+F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
+F5.3d has one modal Tcl/Tk button. Visual checks and a general widget API remain open.
+F6 adds ASTC v1 and live object limits. F7 covers local tooling and locked single-file modules.
+F8 includes time and peak memory measurements. Startup and collection performance remain release risks.
+F9 produces experimental archives. See [release checks](RELEASE.md) for remaining gates.
+Keep the PR in draft until native validation and independent review are complete.
+
 ## Principles
 
 1. Establish a reproducible baseline before changes.
@@ -32,7 +41,7 @@
 | F5.2 Objects | Classes, constructors, fields, methods | Correct binding, arity and lifecycle; GC roots and cycle reclamation |
 | F5.P Performance checkpoint (prioritized before F5.3) | Same-host A/B, reference benchmark, hot-path optimization and performance regression gate | Semantic equivalence, release samples, repeat measurements, profile before representation changes, native baseline before stable progression |
 | F5.3a Native standard library | math, statistics, random, time, json | Registry reuse, API contracts, bounded native work, differential tests |
-| F5.3b Language ergonomics and exceptions | Explicit try/except/raise implemented. Next steps include keyword/default arguments, from-import, packages, tuple/bytes/set, context managers | Exceptions unwind across frames; resource limits remain fatal; contracts tested |
+| F5.3b Language ergonomics and exceptions | Explicit try/except/raise, keyword/default arguments, from-import, packages, tuple/bytes/set, context managers | Exceptions unwind across frames; resource limits remain fatal; contracts tested |
 | F5.3c Automation library | pathlib, io, os, csv, datetime, logging, argparse, re | File/resource lifetime, deterministic error handling, cross-platform tests |
 | F5.3d Desktop (optional) | tkinter-inspired native GUI module | Optional backend, callback rooting, main-thread event loop, visual GUI integration tests |
 | F6 Runtime | Heap/GC, serialized bytecode, verifier, safe resource limits | Cycle reclamation, malformed bytecode rejection, compatible version headers, observable failure modes |
@@ -58,7 +67,7 @@ cargo run -p astra -- run examples/hello.astra
 cargo run -p astra -- run examples/fibonacci.astra
 ```
 
-The offline structural checker and single-file Playground bundle are supplemental, not substitutes for a native workspace build. GitHub Actions is documented as blocked by the account billing status; do not interpret that as a compiler failure.
+Use tools/release_check.py on each native release host. The old Playground bundler applies to 184d197 only. GitHub Actions is documented as blocked by the account billing status; do not interpret that as a compiler failure.
 
 ## Validation evidence
 

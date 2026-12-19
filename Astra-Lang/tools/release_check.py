@@ -1,0 +1,26 @@
+"""Run the native checks on each release host before considering promotion."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+
+
+def run(*args):
+    print("+", *args, flush=True)
+    subprocess.run(args, check=True)
+
+
+run(sys.executable, "tools/check_workspace.py")
+run(sys.executable, "tools/test_benchmark.py")
+run("cargo", "fmt", "--all", "--", "--check")
+run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings")
+for flags in [[], ["--release"]]:
+    run("cargo", "test", "--locked", "--workspace", *flags)
+run("cargo", "build", "--locked", "--workspace", "--release")
+for case in ["hello", "fibonacci", "stdlib", "exceptions", "automation", "collections"]:
+    run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", f"examples/{case}.astra")
+run(sys.executable, "tools/benchmark.py", "--reference-only")

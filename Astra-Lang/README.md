@@ -2,11 +2,13 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-Versão: **0.6.0 Development** (protótipo em validação). Astra não é um interpretador de arquivos Python nem depende de CPython. O desempenho da VM foi medido contra a versão anterior e referências em Rust; a comparação nativa contra Python ainda não foi medida.
+**0.6.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
+
+A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Para usar um pacote já compilado, extraia o ZIP, abra o terminal nessa pasta e execute `./astra run examples/automation.astra -- --name Bruno`. No Windows use `.\astra.exe` no lugar de `./astra`.
 
 ## Quick start
 
-Requisitos: Rust com Cargo (1.74 ou mais recente), terminal e Git. Não há dependências externas do Cargo nesta versão.
+Requisitos: Rust com Cargo (1.74 ou mais recente), terminal e Git. O Cargo.lock fixa as dependências externas. Use --locked para manter as versões.
 
 ```bash
 cd Astra-Lang
@@ -74,8 +76,8 @@ print(counter.add(5))
 ```
 
 - `import nome [as alias]`: resolve arquivos irmãos `nome.astra` do programa de entrada, com namespaces separados. A inicialização ocorre uma vez por execução; ciclos são rejeitados. Todos os módulos referenciados são carregados e analisados antes da execução.
-- Classes no nível do módulo, construtores posicionais `__init__`, atributos dinâmicos de instância e métodos associados ao receptor. Instâncias e métodos vinculados participam do GC.
-- Não há ainda herança, decoradores, atributos de classe definidos por código, `from ... import`, pacotes, exportações graváveis, exceções tratáveis ou compatibilidade integral com Python.
+- Classes no nível do módulo, construtores `__init__`, atributos dinâmicos de instância e métodos associados ao receptor. Instâncias e métodos vinculados participam do GC.
+- Não há ainda herança, decoradores, atributos de classe definidos por código, exportações graváveis ou compatibilidade integral com Python.
 
 ```bash
 cargo run -p astra -- run examples/oop.astra
@@ -102,7 +104,7 @@ Fluxo: código → lexer → parser → AST → compilador → bytecode em memó
 
 ## Limitações
 
-Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções são definidas apenas no módulo, com parâmetros posicionais e escopo local; não há closures, funções aninhadas, argumentos opcionais, herança, pacotes, exceções tratáveis, JIT, serialização de bytecode ou REPL. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
+Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções admitem argumentos nomeados e padrões escalares. Ainda faltam closures, funções aninhadas, herança e JIT. Apenas exceções explícitas são capturáveis. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
 
 ## Exemplo de função (v0.2)
 
@@ -145,7 +147,7 @@ python tools/benchmark.py --reference-only
 python tools/benchmark.py --runs 7 --json benchmark-results.json
 ```
 
-O último comando compila Astra em release e compara programas equivalentes com o Python do mesmo computador; verifica a saída antes de medir e alterna a ordem das repetições. O tempo medido inclui o startup de cada processo. Não foram medidos ganhos de velocidade nesta versão. Os testes diferenciais usam apenas a parte da sintaxe compatível com Python.
+O último comando compila Astra em release e compara programas equivalentes com o Python do mesmo computador; verifica a saída antes de medir e alterna a ordem das repetições. O tempo medido inclui o startup de cada processo. Consulte as medições por programa e a regressão de inicialização no relatório de desempenho. Os testes diferenciais usam apenas a parte da sintaxe compatível com Python.
 
 O checkpoint de desempenho antecipado, resultados A/B e critérios de regressão estão em [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
@@ -163,4 +165,4 @@ print(stats.mean([12, 15, 18]))
 print(json.dumps({"resultado": math.factorial(5)}))
 ```
 
-Cinco módulos nativos: `math`, `statistics`, `random`, `time` e `json` (subconjuntos; não são bibliotecas Python executadas pela Astra). Confira as APIs, diferenças de compatibilidade e a proposta de `tkinter` em [docs/STDLIB.md](docs/STDLIB.md), e o inventário dos módulos em [docs/STDLIB_INVENTORY.md](docs/STDLIB_INVENTORY.md). Exemplo: `cargo run -p astra -- run examples/stdlib.astra`.
+Os cinco módulos iniciais são `math`, `statistics`, `random`, `time` e `json` (subconjuntos; não são bibliotecas Python executadas pela Astra). Confira as APIs, diferenças de compatibilidade e os oito módulos de automação e a janela opcional de `tkinter` em [docs/STDLIB.md](docs/STDLIB.md), e o inventário dos módulos em [docs/STDLIB_INVENTORY.md](docs/STDLIB_INVENTORY.md). Exemplo: `cargo run -p astra -- run examples/stdlib.astra`.

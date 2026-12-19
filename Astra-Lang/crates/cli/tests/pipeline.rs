@@ -898,3 +898,12 @@ fn optimized_iteration_keeps_targets_and_closes_handlers() {
     assert!(p.disassemble().contains("ForLocal") && p.disassemble().contains("ForGlobal"));
     assert_eq!(run(code).unwrap(), "7 5\n");
 }
+
+#[test]
+fn dictionary_index_transition_preserves_replaced_values_and_order() {
+    let source="d = {0: 1, 1: 2, 2: 3, 3: 4}\nd[2] = 8\nprint(d[2])\nd[4] = 5\nd[3] = 9\nprint(d[2],d[3],d[4],keys(d))";
+    assert_eq!(
+        run_modules(source, &[]).unwrap(),
+        "8\n8 9 5 [0, 1, 2, 3, 4]\n"
+    );
+}

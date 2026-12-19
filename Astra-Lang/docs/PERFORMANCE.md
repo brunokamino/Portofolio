@@ -79,7 +79,7 @@ also reuse the existing string key.
 
 Two 15-sample comparisons of the loop change alone against ee15f70 reduced median
 arithmetic time by 15.87% and 16.15%. Startup changed by +0.16% and +10.10%.
-The final candidate with both changes used 21 samples per case per comparison,
+The F8 candidate with both changes used 21 samples per case per comparison,
 including startup. The first two timing columns are from the same run as the F7
 comparison. The last percentage is from a separate run against 184d197, before
 automation and tooling. Positive changes are slower. Every stdout matched.
@@ -98,3 +98,29 @@ The F7 comparison passed the 5% gate. **Startup failed the same gate against
 --baseline-exe, then run python tools/memory.py target/release/astra separately.
 Memory is the median of seven sampled Linux VmHWM readings. Sampling can miss
 a short process's true peak. These small programs cannot establish general speed.
+
+
+## F9 package candidate
+
+The distribution uses Tcl/Tk directly. A follow-up optimization scans up to
+four dictionary entries before creating a hash index for larger dictionaries.
+A new test verifies replacement and ordering across that transition. Each
+comparison used 21 samples per case with Rust 1.100.1. Times and memory below
+refer to the release configuration, with a separate run for each baseline.
+The time columns are from the 184d197 comparison. All program outputs matched.
+
+| Program | Astra ms | CPython ms | vs 184d197 | vs F7 | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| arithmetic | 14.041 | 16.967 | -7.37% | -16.07% | 2832 |
+| calls | 19.987 | 21.558 | -5.14% | -19.51% | 2832 |
+| collections | 32.821 | 24.526 | +5.76% | -9.46% | 2864 |
+| dictionaries | 20.599 | 18.185 | -16.37% | -21.19% | 2848 |
+| objects | 22.534 | 15.885 | -0.22% | -9.08% | 2860 |
+| startup | 1.314 | 9.442 | +13.28% | +6.96% | 2812 |
+
+**The 5% gate remains open.** Startup exceeded it against both baselines.
+Collections also exceeded it against 184d197. A separate trial with ThinLTO
+and one code generation unit exceeded the gate in five workloads, so the
+release configuration was left unchanged. A preliminary run with a different
+toolchain writing to the same target directory was excluded. The binary was
+rebuilt and checked byte for byte before and after the reported timing runs.

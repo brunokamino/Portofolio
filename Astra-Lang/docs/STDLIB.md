@@ -2,8 +2,7 @@
 
 Reference: [Python 3.14 standard library](https://docs.python.org/3.14/library/index.html).
 Astra implements independently designed subsets of familiar APIs in Rust and
-eventually Astra itself. It does not execute CPython modules, guarantee source
-compatibility or copy a graphical interface. The [inventory](STDLIB_INVENTORY.md)
+eventually Astra itself. The core runs independently of CPython. The optional desktop adapter uses Tcl/Tk. The [inventory](STDLIB_INVENTORY.md)
 lists 212 non-underscore top-level names in the local CPython 3.12 snapshot
 (including platform-specific/deprecated modules). API coverage is not a percentage
 of all of Python.
@@ -18,7 +17,7 @@ of all of Python.
 | time | time, monotonic, perf_counter | sleep/scheduler, time_ns, calendar formatting and timezone behavior |
 | json | loads, dumps | stream dump/load, keyword options, custom serialization, pretty formatting |
 
-Total: 49 native functions, three mathematical constants.
+The original five modules have 49 functions and three constants. F5.3c adds 17 functions across eight modules. The optional Tk adapter adds one call.
 
 ### Contracts and intended differences
 
@@ -26,7 +25,7 @@ Total: 49 native functions, three mathematical constants.
   work without additional files. Native module objects and exports are read-only.
 - Native modules use existing Constant/GetAttr/Call instructions, an immutable
   typed registry, a separate `astra-stdlib` crate, and a thin VM collection bridge.
-  No Python interpreter, new opcodes or third-party Cargo dependencies are needed.
+  The current Cargo dependency set is pinned in Cargo.lock.
 - Integers remain checked i64 and floating numbers finite f64 (no arbitrary-size
   Python int, NaN/infinity or implicit bool arithmetic). Math returns runtime
   diagnostics for domains/overflow. factorial accepts 0..20; gcd/lcm take two
@@ -151,4 +150,4 @@ Use --allow-io only with trusted programs. It grants access with the current use
 
 ## F5.3d experimental desktop
 
-Run `astra run examples/button.astra --gui` with Python 3 and Tk installed. tkinter.button(title,label,callback) runs a modal Tk event loop on a helper process's main thread. A click invokes a zero-argument Astra function or bound method once after the window closes. Closing without clicking returns None. A Python helper is required only for this optional UI. No general widget tree or native Rust renderer is provided.
+Run `astra run examples/button.astra --gui` with tclsh and Tk 8.6 installed. tkinter.button(title,label,callback) runs a modal Tk event loop on a helper process's main thread. A click invokes a zero-argument Astra function or bound method once after the window closes. Closing without clicking returns None. The embedded Tcl script uses data-only environment variables for its two labels. No Python interpreter is launched. No general widget tree or native Rust renderer is provided.

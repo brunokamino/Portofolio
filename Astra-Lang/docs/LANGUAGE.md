@@ -35,7 +35,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 
 ## Functions (0.2 draft)
 
-- Define functions at module level only. Functions can have zero or more positional parameters, with distinct names. No keyword/default arguments, nested defs or closures yet.
+- Define functions at module level only. Functions can have zero or more positional parameters, with distinct names. Trailing scalar defaults and keyword calls are supported. Nested defs and closures are unavailable.
 - Parameters and all names assigned anywhere inside a function are local to that function; reading an uninitialized local is an error, even if a global has the same name. Otherwise, reads resolve against module globals.
 - A function's definition is executed in source order. Global recursion and mutually recursive functions work once the respective names have been bound.
 - Calls evaluate the callee and arguments left-to-right, require a callable value and exact positional argument count, and produce one result. Functions are values and can be passed or aliased.
@@ -69,18 +69,17 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 - Calling a class allocates an instance and invokes its optional `__init__` with that instance and positional arguments. It must return None. Without an initializer, the class takes zero arguments.
 - Instance attributes may be assigned dynamically using `obj.name = value`, evaluating RHS first. Reading checks the instance fields before resolving a class method. A method accessed on an instance retains its receiver when stored or passed; a method accessed on the class requires an explicit receiver argument.
 - Instance equality is identity-based; mutable instance fields can contain arbitrary runtime values. Class and module identifiers refer to immutable compiled metadata. Instance fields and bound receivers are traced by GC, including a pending constructor's instance.
-- Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, package or relative imports, writable module exports.
+- Not implemented: inheritance, static/class methods, decorators, properties, class variable declarations, relative imports, writable module exports.
 
 ## Standard library (0.6 draft)
 
 Native imports use the same syntax as sibling module imports. Reserved names:
-math, statistics, random, time, json. The names resolve to immutable module
+math, statistics, random, time, json, io, pathlib, os, csv, datetime, logging, argparse, re and tkinter. The names resolve to immutable module
 identities without local files; named exports are accessed with dot notation
 and may be aliased as callable values. Native collections use existing
 references; random shuffle mutates its list. See [STDLIB.md](STDLIB.md) for the
 implemented APIs, numerical semantics, state model, explicit JSON/sequence
-limits, and deliberate incompatibilities with Python. Higher-level APIs
-including tkinter are planned, not yet available.
+limits, and deliberate incompatibilities with Python. See the same reference for the optional modal Tk adapter.
 
 ## Explicit exceptions (F5.3b)
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Offline structural checks; never reports Rust compilation."""
 from pathlib import Path
-import subprocess
-import sys
 import tomllib
 
 root = Path(__file__).resolve().parents[1]
@@ -10,7 +8,7 @@ workspace = tomllib.loads((root / "Cargo.toml").read_text())
 members = workspace["workspace"]["members"]
 by_name = {}
 for file in root.rglob("*"):
-    if file.is_file() and file.suffix in {".toml", ".md", ".rs", ".astra", ".py", ".yml"} and "target" not in file.parts:
+    if file.is_file() and file.suffix in {".toml", ".md", ".rs", ".astra", ".py", ".yml", ".tcl", ".js", ".json"} and "target" not in file.parts:
         file.read_text(encoding="utf-8")
 for member in members:
     path = root / member

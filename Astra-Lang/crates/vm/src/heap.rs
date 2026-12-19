@@ -38,16 +38,35 @@ struct Dictionary {
     index: HashMap<Key, usize>,
 }
 impl Dictionary {
+    // A short ordered scan avoids hashing and a second copy of each tiny map's keys.
+    const INLINE: usize = 4;
+    fn position(&self, key: &Key) -> Option<usize> {
+        if self.entries.len() <= Self::INLINE {
+            self.entries.iter().position(|(k, _)| k == key)
+        } else {
+            self.index.get(key).copied()
+        }
+    }
     fn set(&mut self, key: Key, value: Value) {
-        if let Some(&index) = self.index.get(&key) {
+        if let Some(index) = self.position(&key) {
             self.entries[index].1 = value;
         } else {
-            self.index.insert(key.clone(), self.entries.len());
+            if self.entries.len() == Self::INLINE {
+                self.index.extend(
+                    self.entries
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (k, _))| (k.clone(), i)),
+                );
+            }
+            if self.entries.len() >= Self::INLINE {
+                self.index.insert(key.clone(), self.entries.len());
+            }
             self.entries.push((key, value));
         }
     }
     fn get(&self, key: &Key) -> Option<&Value> {
-        self.index.get(key).map(|&i| &self.entries[i].1)
+        self.position(key).map(|i| &self.entries[i].1)
     }
 }
 enum Object {

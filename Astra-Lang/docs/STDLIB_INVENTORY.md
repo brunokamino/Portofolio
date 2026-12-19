@@ -6,7 +6,7 @@ platform-specific, deprecated and implementation-specific entries. It is not a
 count of public APIs, functions, subpackages, or a target of 100% parity.
 
 - 301 total recognized names, 212 names without a leading underscore.
-- Five names have partial Astra native modules; 207 other non-underscore names
+- Thirteen names have partial native implementations and one has an optional Tk adapter. The other 198 non-underscore names
   are not importable as built-in Astra modules in 0.6.0.
 - Python's private/internal names (89 leading-underscore names) are excluded
   from the list; do not implement those by default.
@@ -18,7 +18,7 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `abc` | Not implemented |
 | `aifc` | Not implemented |
 | `antigravity` | Not implemented |
-| `argparse` | Not implemented |
+| `argparse` | Partial native implementation |
 | `array` | Not implemented |
 | `ast` | Not implemented |
 | `asyncio` | Not implemented |
@@ -50,11 +50,11 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `copy` | Not implemented |
 | `copyreg` | Not implemented |
 | `crypt` | Not implemented |
-| `csv` | Not implemented |
+| `csv` | Partial native implementation |
 | `ctypes` | Not implemented |
 | `curses` | Not implemented |
 | `dataclasses` | Not implemented |
-| `datetime` | Not implemented |
+| `datetime` | Partial native implementation |
 | `dbm` | Not implemented |
 | `decimal` | Not implemented |
 | `difflib` | Not implemented |
@@ -92,7 +92,7 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `imghdr` | Not implemented |
 | `importlib` | Not implemented |
 | `inspect` | Not implemented |
-| `io` | Not implemented |
+| `io` | Partial native implementation |
 | `ipaddress` | Not implemented |
 | `itertools` | Not implemented |
 | `json` | Partial native implementation |
@@ -100,7 +100,7 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `lib2to3` | Not implemented |
 | `linecache` | Not implemented |
 | `locale` | Not implemented |
-| `logging` | Not implemented |
+| `logging` | Partial native implementation |
 | `lzma` | Not implemented |
 | `mailbox` | Not implemented |
 | `mailcap` | Not implemented |
@@ -122,9 +122,9 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `opcode` | Not implemented |
 | `operator` | Not implemented |
 | `optparse` | Not implemented |
-| `os` | Not implemented |
+| `os` | Partial native implementation |
 | `ossaudiodev` | Not implemented |
-| `pathlib` | Not implemented |
+| `pathlib` | Partial native implementation |
 | `pdb` | Not implemented |
 | `pickle` | Not implemented |
 | `pickletools` | Not implemented |
@@ -148,7 +148,7 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `queue` | Not implemented |
 | `quopri` | Not implemented |
 | `random` | Partial native implementation |
-| `re` | Not implemented |
+| `re` | Partial native implementation |
 | `readline` | Not implemented |
 | `reprlib` | Not implemented |
 | `resource` | Not implemented |
@@ -194,7 +194,7 @@ count of public APIs, functions, subpackages, or a target of 100% parity.
 | `threading` | Not implemented |
 | `time` | Partial native implementation |
 | `timeit` | Not implemented |
-| `tkinter` | Not implemented |
+| `tkinter` | Experimental modal Tcl/Tk adapter |
 | `token` | Not implemented |
 | `tokenize` | Not implemented |
 | `tomllib` | Not implemented |

@@ -2,6 +2,12 @@
 
 ## 0.6.0 Development
 
+- F5.3b adds keyword calls, scalar defaults, from-imports, packages, context cleanup and immutable tuple, bytes and set snapshots.
+- F5.3c adds bounded automation modules. F5.3d uses a modal Tcl/Tk adapter with explicit opt-in.
+- F6 adds verified ASTC images and an optional live object cap. F7 brings a REPL, formatter, debugger, LSP client and server, and locked local installs.
+- F8 fuses loop dispatch and reuses field keys. F9 adds native validation and experimental distribution tooling.
+- Fixed Rust 1.74 dependency resolution, stale handlers on control flow exits and CLI discovery of imports inside protected suites.
+
 - F5.3b adds explicit raise and try/except, verified handler edges, cross-frame unwinding and an exception example.
 
 - Independent native library crate and immutable module registry.

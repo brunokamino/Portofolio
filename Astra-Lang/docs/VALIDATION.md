@@ -1,5 +1,7 @@
 # Validation report
 
+See the [latest native and cross-target results](#f6-f9-native-and-cross-target-checkpoint) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
+
 | Item | Result | Evidence |
 | --- | --- | --- |
 | Baseline commit | Verified | GitHub main: 37a9c04e43beb5030c5629d54d0fc03553c75349 |
@@ -149,3 +151,13 @@ Windows, macOS, independent review and remote CI remain separate release checks.
 ## F5.3b–d continuation
 
 Native Linux debug tests covered named arguments, context unwinding, GC, packages, command arguments, denied file access, CSV, UTC and regex. Both new F5.3b pipeline cases failed before implementation. The Tk entry point was tested with GUI disabled. No display was available for an interactive window check. Cargo.lock now pins external crates. The legacy single-file Playground and A/B bundlers target the earlier dependency-free snapshot at 184d197 and are superseded by Cargo workspace tests and the executable comparison.
+
+## F6-F9 native and cross-target checkpoint
+
+- Linux x86_64 passed 104 tests per run on Rust 1.100.1 and 1.74.0 in both debug and release. The same suite ran four times. The 300 differential programs are cases inside the suite.
+- Rustfmt, strict Clippy, release build, workspace checks, three benchmark harness tests and six CLI example runs passed. ASTC tests cover truncation, version mismatch, bad jumps and execution after source removal.
+- CLI integration tests cover a stateful REPL, debugger breakpoint, formatting twice, LSP diagnostic publication and clearing, deterministic local reinstall and changed-source rejection.
+- The extension passed Node syntax validation and exchanged diagnostics with the real LSP using a simulated VS Code API. The editor itself was unavailable.
+- The two Tcl event paths passed a headless test with mock widgets. Real Tk reported that no display was available. This leaves visual callback checks open.
+- Windows x86_64 GNU and Apple Silicon passed cargo check --workspace --all-targets --locked and cross-linking. Native execution on those systems remains open.
+- The F9 dictionary transition test checks the fifth insertion and preservation of earlier keys. The final 21-sample results, including regressions against 184d197, are in PERFORMANCE.md.

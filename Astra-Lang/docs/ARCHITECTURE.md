@@ -26,7 +26,7 @@ flowchart TD
 - Lexer emits indentation and dedentation, explicit end-of-line and EOF, and literal/keyword/operator tokens. AST carries source spans.
 - Parser uses precedence climbing (Pratt-style) and recursive statement suites.
 - Compiler turns identifiers into numeric global slots and patches forward branch targets. Each instruction carries its source position.
-- Bytecode is a Rust enum, not yet a stable compact binary layout or portable file format.
+- Bytecode uses Rust enums in memory and versioned ASTC images on disk.
 - VM executes a program via a program counter in each call frame, shared operand stack, vector of optional global values and per-frame local slots. Branches peek rather than consume; the compiler emits matching Pop operations. Undefined variables, overflow, division by zero and malformed indices are runtime errors.
 - Strings currently use owned Rust String; value cloning is simple but may allocate. Lists and dictionaries use shared VM heap handles.
 - Tests cover syntax checks, complete source-to-VM pipelines and basic malformed bytecode.
@@ -35,7 +35,7 @@ flowchart TD
 
 Each expression leaves one value on the stack. StoreGlobal, Print and Pop consume their values. Statements leave the stack balanced. Conditional jumps only inspect the top value; both paths explicitly remove it where required. Short-circuit logical operators retain the original operand when they skip the right expression.
 
-The VM checks jumps and operand availability at runtime. F1 adds a control-flow stack-height verifier and operand validation before execution, including unreachable instruction operands and invalid fallthrough. Binary encoding remains planned. Class and module metadata and attribute operands are verified before VM execution.
+The VM checks jumps and operand availability at runtime. F1 adds a control-flow stack-height verifier and operand validation before execution, including unreachable instruction operands and invalid fallthrough. The ASTC loader verifies decoded bytecode. Class and module metadata and attribute operands are verified before VM execution.
 
 ## Planned boundaries
 
@@ -74,7 +74,7 @@ A call consumes callee + arguments from the caller operand stack, then pushes a 
 
 ## Iteration runtime (F3)
 
-Ranges are immutable triples; a range iterator keeps its own next index and advances with checked arithmetic. GetIter consumes a range and produces an internal iterator. IterNext keeps the iterator on the stack and pushes a value-or-None and a boolean, so both outcomes have the same stack effect. The compiler consumes the pair, emits loop cleanup paths and tracks break/continue targets. DropBelowTop preserves a return value while removing active iterators before Return. The verifier validates operand counts while the VM checks dynamic value types.
+Ranges are immutable triples; a range iterator keeps its own next index and advances with checked arithmetic. GetIter consumes a range and produces an internal iterator. IterNext keeps the iterator on the stack and pushes a value-or-None and a boolean, so both outcomes have the same stack effect. F8 emits ForLocal or ForGlobal to advance and bind in one instruction. The legacy IterNext remains supported for earlier ASTC images. DropBelowTop preserves a return value while removing active iterators before Return. The verifier validates operand counts while the VM checks dynamic value types.
 
 ## Heap and collections (F4)
 
@@ -107,8 +107,7 @@ operations; VM-owned collections are accessed only through the native bridge. St
 is per VM, clocks initialize lazily; native sequence and JSON operations are bounded,
 debit estimated work from the step budget and cannot run GC mid-instruction.
 The standard-library registry extends the Value/Builtin representation, so native
-benchmarks must be repeated before claims about 0.6 performance. Host APIs and
-GUI adapters remain separate planned capabilities.
+benchmarks must be repeated before claims about 0.6 performance. File and desktop access require separate opt-ins.
 
 ## F6 native program images
 
