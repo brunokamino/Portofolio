@@ -74,6 +74,27 @@ atômicas e podem deixar resultado parcial se o sistema operacional falhar.
 Não use o mesmo arquivo como origem e destino. A implementação não depende
 de novas bibliotecas externas. Validação da nova etapa: [registro](../validation/f30-binary/REVISAO.md).
 
+## Diretórios com pathlib
+
+Use `--allow-io`. Exemplo para criar uma pasta de saída e listar seus itens.
+
+```astra
+import pathlib
+destino = pathlib.join("relatorios", "dezembro")
+pathlib.makedirs(destino)
+print(pathlib.listdir(destino))
+```
+
+- `mkdir(path)` cria somente o último diretório e falha se já existir.
+- `makedirs(path)` cria também os pais e aceita diretórios existentes.
+  Rejeita caminho vazio ou com mais de 256 componentes. Pode deixar pais
+  criados se uma etapa falhar. Ambas devolvem verdadeiro no sucesso.
+- `listdir(path)` devolve os nomes imediatos, inclusive ocultos, ordenados
+  por bytes UTF-8. Não percorre subpastas. Consome um passo por entrada
+  mais o tamanho do nome em bytes. Falha sem devolver uma lista parcial
+  se encontrar nome inválido em UTF-8, mais de 65.536 entradas ou mais
+  de 1 MiB somando os nomes. A leitura não é um instantâneo atômico.
+
 ## SQLite
 
 Execute com `--allow-db --types`. Para persistir, troque `:memory:` por um caminho e acrescente `--allow-io`. Use parâmetros para os valores.
