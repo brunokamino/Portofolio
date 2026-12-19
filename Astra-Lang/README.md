@@ -12,6 +12,8 @@ A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Par
 
 ## Novidades da 0.12
 
+[F20 — Tipos em decisões e parâmetros](docs/F20.md) · [Exemplo de fluxo](examples/fluxo20.astra)
+
 [Guia F17–F19](docs/F17_F19.md) · [Exemplo de tipagem](examples/tipos18.astra) · [Interfaces e propriedades](examples/contas19.astra)
 
 Experimente `astra run examples/contas19.astra --types`. Para manter as anotações informativas, execute sem essa opção.

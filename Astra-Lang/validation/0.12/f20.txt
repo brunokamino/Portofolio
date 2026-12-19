@@ -1,0 +1,36 @@
+F20 • Linux x86_64 • referência local F19 e candidata 0.12.0-dev
++ python tools/check_workspace.py
+PASS: UTF-8, manifests, dependency paths and locked packages
++ python tools/test_benchmark.py
+Ran 3 tests in 0.006s
++ cargo fmt --all -- --check
++ cargo clippy --locked --workspace --all-targets -- -D warnings
++ cargo test --locked --workspace
++ cargo test --locked --workspace --release
++ cargo build --locked --workspace --release
++ cargo run --locked --release -p astra -- run examples/hello.astra
++ cargo run --locked --release -p astra -- run examples/fibonacci.astra
++ cargo run --locked --release -p astra -- run examples/stdlib.astra
++ cargo run --locked --release -p astra -- run examples/exceptions.astra
++ cargo run --locked --release -p astra -- run examples/automation.astra
++ cargo run --locked --release -p astra -- run examples/collections.astra
++ cargo run --locked --release -p astra -- run examples/roadmap07.astra
++ cargo run --locked --release -p astra -- run examples/declarations.astra
++ cargo run --locked --release -p astra -- run examples/total.astra
++ cargo run --locked --release -p astra -- run examples/relatorio09.astra
++ cargo run --locked --release -p astra -- run examples/contas09.astra
++ cargo run --locked --release -p astra -- run examples/paralelo09.astra
++ cargo run --locked --release -p astra -- run examples/fabrica15.astra
++ cargo run --locked --release -p astra -- run examples/tipos18.astra
++ cargo run --locked --release -p astra -- run examples/contas19.astra
++ python tools/benchmark.py --reference-only
++ cargo run --locked --release -p astra -- run examples/fluxo20.astra --types
+125 amanhã
+0 agendar
++ cargo test --locked --workspace 606 passed 0 failed
++ cargo test --locked --workspace --release 606 passed 0 failed
+Rust 1.74.0 cargo test --locked --workspace 606 passed 0 failed
+cargo check --locked --workspace --target x86_64-pc-windows-gnu
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.29s
+cargo check --locked --workspace --target aarch64-apple-darwin
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.25s

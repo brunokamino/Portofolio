@@ -1,0 +1,19 @@
+def calcular_total(valor: int, desconto: int = 0) -> int:
+    if desconto > valor:
+        total = 0
+    else:
+        total = valor - desconto
+    return total
+
+def prioridade(dias: int) -> str:
+    match dias:
+        case 0:
+            faixa = "hoje"
+        case 1:
+            faixa = "amanhã"
+        case _:
+            faixa = "agendar"
+    return faixa
+
+print(calcular_total(150, 25), prioridade(1))
+print(calcular_total(20, 30), prioridade(5))

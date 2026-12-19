@@ -1,6 +1,6 @@
 # Astra engineering roadmap and quality gates
 
-## Current status — 0.8.0 development
+## Current status — 0.12.0 development
 
 F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
 F5.3d has one modal Tcl/Tk button. Visual checks and a general widget API remain open.
@@ -124,3 +124,9 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 - F18 — opt-in local inference and runtime contracts in source builds.
 - F19 — nominal interfaces, inherited accessors, lexical private fields and methods.
 - [Examples, compatibility and review](F17_F19.md). Native Windows and macOS installer runs and signing from F16 are still pending.
+
+## Astra 0.12 · F20 · gradual type checking
+
+- [Branch inference and parameter checks](F20.md) under the existing --types flag.
+- Track common assignments across if/else and exhaustive match. Keep dynamic checks for incomplete or divergent paths.
+- Follow-up candidates include direct calls with known signatures, isolated loop analysis and diagnostic locations for individual default values. Native validation and independent review remain open.
