@@ -34,11 +34,25 @@ impl Vm<'_> {
         location: Location,
         output: &mut impl Write,
     ) -> Result<u64, String> {
-        let values = self.heap.snapshot(&source, &mut self.remaining)?;
-        if !values.iter().all(scalar) {
-            return Err("parallel inputs must be scalars".into());
-        }
-        if values.is_empty() {
+        // A range is immutable. Split it by index, without building a parent
+        // list or transferring heap references between worker VMs.
+        let (count, range, mut values) = if let Value::Range(r) = &source {
+            let Value::Int(n) = self.heap.len(std::slice::from_ref(&source))? else {
+                return Err("invalid range length".into());
+            };
+            if n > astra_stdlib::MAX_SEQUENCE_ITEMS as i64 {
+                return Err("sequence limit exceeded".into());
+            }
+            native::charge(&mut self.remaining, n as usize)?;
+            (n as usize, Some(*r), Vec::new().into_iter())
+        } else {
+            let values = self.heap.snapshot(&source, &mut self.remaining)?;
+            if !values.iter().all(scalar) {
+                return Err("parallel inputs must be scalars".into());
+            }
+            (values.len(), None, values.into_iter())
+        };
+        if count == 0 {
             return Ok(0);
         }
         let mut program = self.program.clone();
@@ -82,14 +96,36 @@ impl Vm<'_> {
         let workers = thread::available_parallelism()
             .map_or(1, usize::from)
             .min(4);
-        let chunks = values.chunks(values.len().div_ceil(workers));
+        let width = count.div_ceil(workers);
+        let chunks = (0..count).step_by(width);
         let budget = self.remaining.map(|n| n / chunks.len() as u64);
         let results = thread::scope(|scope| {
             let mut jobs = vec![];
-            for chunk in chunks {
+            for offset in chunks {
                 let mut vm = Vm::new(&program);
                 vm.globals[..base].clone_from_slice(&globals);
-                vm.globals[base] = Some(vm.heap.new_list(chunk.to_vec()));
+                vm.globals[base] = Some(if let Some(r) = range {
+                    let at = |i: usize| {
+                        i64::try_from(r.start as i128 + i as i128 * r.step as i128)
+                            .map_err(|_| "parallel range overflow".to_string())
+                    };
+                    Value::Range(RangeValue {
+                        start: at(offset)?,
+                        stop: if offset + width >= count {
+                            r.stop
+                        } else {
+                            at(offset + width)?
+                        },
+                        step: r.step,
+                    })
+                } else {
+                    vm.heap.new_list(values.by_ref().take(width).collect())
+                });
+                vm.heap.array_limit = self
+                    .heap
+                    .array_limit
+                    .saturating_sub(self.heap.stats().array_bytes)
+                    / workers;
                 vm.remaining = budget;
                 vm.specialize = self.specialize;
                 vm.call_limit = self.call_limit;

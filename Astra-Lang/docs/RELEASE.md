@@ -1,5 +1,9 @@
 # Astra 0.12.0 em desenvolvimento
 
+**19/12/2026 · F26–F27.** O compilador emite ASTC 7. A VM aceita imagens de 1 a 7 sujeitas à verificação. [Notas e limites](F26_F27.md).
+
+**Histórico de 19/12/2026 · F21–F25.** O compilador emite ASTC 6 e a VM lê arquivos de 1 a 6. Use compilador e VM da mesma revisão para os novos recursos. A [revisão da candidata](../validation/f21-f25/REVISAO.md) documenta testes locais e pendências.
+
 Os pacotes desta versão são experimentais. Extraia o ZIP antes de executar. A pasta inclui o programa, exemplos, documentação, a extensão em código-fonte e as licenças das dependências. BUILD.txt informa a plataforma e o compilador. SHA256SUMS registra o conteúdo do pacote.
 
 | Plataforma | Como iniciar no terminal | O que foi verificado |

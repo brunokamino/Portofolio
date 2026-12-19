@@ -3,3 +3,5 @@
 
 /validation/playground.rs
 /.astra-packages/
+
+__pycache__/

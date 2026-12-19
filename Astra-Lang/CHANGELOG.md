@@ -2,6 +2,17 @@
 
 ## 0.12.0 em desenvolvimento
 
+### F21–F25 · 19/12/2026 · Brasília
+
+- F21 reduz alocações em min e max. A revisão inclui escrita de inteiros em dicionários e leitura de atributos locais.
+- F22 verifica chamadas diretas, list[T] e dict[K,V] de um nível com tipos primitivos.
+- F23 adiciona enumerações textuais, métodos e funções com um parâmetro genérico T. A leitura de assinaturas foi isolada para controlar o consumo de pilha.
+- F24 divide intervalos por índice em parallel for e move os escalares dos lotes.
+- F25 acrescenta math.expm1, log1p, copysign, fmod, prod e statistics.median_low e median_high. Revisa soma, médias, mediana, regex e CSV.
+- Os novos arquivos usam ASTC 6. A VM carrega versões 1–6. [Guia e limites](docs/F21_F25.md) · [Horários e testes](validation/f21-f25/REVISAO.md).
+
+### F17–F20
+
 - **F17** — reutilização de buffers de linha, transferência de texto dos tokens e compartilhamento de constantes e nomes.
 - **F18** — `--types` em check, run e build para arquivos fonte. Inferência local e verificação dinâmica de anotações. ASTC 5 lê imagens 1–4.
 - **F19** — `interface`, `implements`, `@property`, `@nome.setter` e membros privados com dois sublinhados iniciais. Uma atribuição externa a um campo privado ou a um método de interface agora falha.

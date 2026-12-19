@@ -6,6 +6,7 @@ pub(super) struct Scope {
     pub declared: HashMap<String, String>,
     pub inferred: HashMap<String, &'static str>,
     pub result: Option<String>,
+    pub calls: HashMap<String, usize>,
 }
 type Facts = HashMap<String, &'static str>;
 
@@ -86,7 +87,8 @@ impl Scope {
         use ExprKind as E;
         Some(match &e.kind {
             E::Literal(v) => literal_type(v),
-            E::Format(_) => "str",
+            E::Chain(..) => "bool",
+            E::Fixed(..) | E::Format(_) => "str",
             E::List(_) | E::Comprehension { .. } => "list",
             E::Dict(_) => "dict",
             E::Lambda(..) => "function",
@@ -127,9 +129,47 @@ impl Scope {
         }
         Ok(())
     }
+    fn literal_collection(&self, expected: &str, expr: &Expr) -> Result<(), Diagnostic> {
+        let Some((outer, types)) = expected.strip_suffix(']').and_then(|s| s.split_once('['))
+        else {
+            return Ok(());
+        };
+        let check = |t: &str, v: &Expr| {
+            if let Some(actual) = self.infer(v) {
+                if t != "Any" && t != actual {
+                    return Err(Diagnostic::new(
+                        v.span,
+                        format!("expected {t}, got {actual}"),
+                    ));
+                }
+            }
+            Ok(())
+        };
+        check(outer, expr)?;
+        match &expr.kind {
+            ExprKind::List(items) => {
+                for v in items {
+                    check(types, v)?;
+                }
+            }
+            ExprKind::Dict(items) => {
+                if let Some((kt, vt)) = types.split_once(',') {
+                    for (k, v) in items {
+                        check(kt, k)?;
+                        check(vt, v)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
     pub fn assign(&mut self, n: &str, e: &Expr) -> Result<(), Diagnostic> {
         let t = self.infer(e);
         Self::compare(self.declared.get(n), t, e.span)?;
+        if let Some(expected) = self.declared.get(n) {
+            self.literal_collection(expected, e)?;
+        }
         if let Some(t) = t {
             self.inferred.insert(n.to_owned(), t);
         } else {
@@ -146,11 +186,72 @@ impl Scope {
     }
 }
 impl Compiler {
+    pub fn check_calls(&mut self, stmt: &Stmt) -> Result<(), Diagnostic> {
+        let check = |e: &Expr| {
+            let ExprKind::Call(callee, args, keywords) = &e.kind else {
+                return Ok(());
+            };
+            let ExprKind::Name(name) = &callee.kind else {
+                return Ok(());
+            };
+            let Some(&id) = self.types.calls.get(name) else {
+                return Ok(());
+            };
+            let f = &self.program.functions[id];
+            let positional = args.len().saturating_sub(keywords.len());
+            for (i, arg) in args.iter().enumerate() {
+                let index = if i < positional {
+                    i
+                } else {
+                    let Some(pos) = f.locals[..f.arity]
+                        .iter()
+                        .position(|n| n == &keywords[i - positional])
+                    else {
+                        continue;
+                    };
+                    pos
+                };
+                if let Some(Some(t)) = f.parameter_types.get(index) {
+                    self.types.literal_collection(t, arg)?;
+                    if let (Some(expected), Some(got)) = (primitive(t), self.types.infer(arg)) {
+                        if expected != got {
+                            return Err(Diagnostic::new(
+                                arg.span,
+                                format!(
+                                    "argument {}: expected {expected}, got {got}",
+                                    f.locals[index]
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        };
+        match &stmt.kind {
+            StmtKind::Expr(e) => check(e)?,
+            StmtKind::Print(args) => {
+                for e in args {
+                    check(e)?;
+                }
+            }
+            StmtKind::Assign(n, e) | StmtKind::Typed(n, _, Some(e)) => {
+                check(e)?;
+                self.types.calls.remove(n);
+            }
+            StmtKind::Def { name, .. } | StmtKind::Typed(name, _, None) => {
+                self.types.calls.remove(name);
+            }
+            StmtKind::Pass => {}
+            _ => self.types.calls.clear(),
+        }
+        Ok(())
+    }
     fn guard(&mut self, t: String, span: Span) {
         if t == "Any" {
             return;
         }
-        let t = if primitive(&t).is_none() {
+        let t = if t != "$T" && primitive(&t).is_none() && !t.contains('[') {
             self.namespace
                 .as_ref()
                 .map(|ns| format!("{ns}::{t}"))

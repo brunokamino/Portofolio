@@ -1,0 +1,19 @@
+def classificar(valor):
+    if valor < 0:
+        return "negativo"
+    elif 0 <= valor < 1e3:
+        return "normal"
+    else:
+        return "alto"
+
+def media(total, quantidade):
+    try:
+        return total / quantidade
+    except ZeroDivisionError:
+        return 0
+    finally:
+        print("fim do cálculo")
+
+valor = media(2 ** 8, 4)
+print(classificar(valor), f"{valor:.2f}")
+print(media(2, 0))

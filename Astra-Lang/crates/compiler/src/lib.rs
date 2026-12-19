@@ -35,6 +35,8 @@ pub fn compile_mode(
         loops: Vec::new(),
         try_depth: 0,
         contexts: BTreeMap::new(),
+        finalizers: BTreeMap::new(),
+        cleaning: false,
         namespace: None,
         module_ids: HashMap::new(),
     };
@@ -114,6 +116,10 @@ impl LocalScope {
                         self.collect(body);
                     }
                 }
+                StmtKind::Finally { body, cleanup } => {
+                    self.collect(body);
+                    self.collect(cleanup);
+                }
                 StmtKind::Try { body, handlers } => {
                     self.collect(body);
                     for h in handlers {
@@ -152,6 +158,8 @@ struct Compiler {
     loops: Vec<LoopScope>,
     try_depth: usize,
     contexts: BTreeMap<usize, String>,
+    finalizers: BTreeMap<usize, std::rc::Rc<Vec<Stmt>>>,
+    cleaning: bool,
     namespace: Option<String>,
     module_ids: HashMap<String, usize>,
 }
@@ -309,13 +317,31 @@ impl Compiler {
             self.store_name(key, span);
         }
     }
-    fn leave_handlers(&mut self, depth: usize, span: Span) {
+    fn cleanup(&mut self, block: &[Stmt]) -> Result<(), Diagnostic> {
+        self.cleaning = true;
+        for child in block {
+            if self.program.code.len() > 250_000 {
+                return Err(Diagnostic::new(child.span, "expanded finally too large"));
+            }
+            self.statement(child, false)?;
+        }
+        self.cleaning = false;
+        Ok(())
+    }
+    fn leave_handlers(&mut self, depth: usize, span: Span) -> Result<(), Diagnostic> {
+        let saved = self.try_depth;
         for level in (depth..self.try_depth).rev() {
             self.emit(Op::EndTry, span);
             if let Some(key) = self.contexts.get(&level).cloned() {
                 self.context_call(&key, "__exit__", span);
             }
+            if let Some(block) = self.finalizers.get(&level).cloned() {
+                self.try_depth = level;
+                self.cleanup(&block)?;
+            }
         }
+        self.try_depth = saved;
+        Ok(())
     }
     fn unpack(&mut self, names: &[String], span: Span) {
         self.emit(Op::Unpack(names.len()), span);
@@ -325,6 +351,27 @@ impl Compiler {
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
+        if self.cleaning
+            && matches!(
+                stmt.kind,
+                StmtKind::Return(..)
+                    | StmtKind::Yield(..)
+                    | StmtKind::Break
+                    | StmtKind::Continue
+                    | StmtKind::Finally { .. }
+            )
+        {
+            return Err(Diagnostic::new(
+                span,
+                "control transfer or nested finally inside cleanup is unsupported",
+            ));
+        }
+        if !self.finalizers.is_empty() && matches!(stmt.kind, StmtKind::Yield(..)) {
+            return Err(Diagnostic::new(
+                span,
+                "yield inside try-finally is unsupported",
+            ));
+        }
         if let StmtKind::SetAttr { name, .. } = &stmt.kind {
             if self.owner.is_none() && name.starts_with("__") && !name.ends_with("__") {
                 return Err(Diagnostic::new(
@@ -332,6 +379,9 @@ impl Compiler {
                     "private fields require a class scope",
                 ));
             }
+        }
+        if self.typed && module_level && self.namespace.is_none() {
+            self.check_calls(stmt)?;
         }
         // Branches rebuild facts independently. Other barriers discard them on exit.
         let barrier = self.typed
@@ -443,6 +493,7 @@ impl Compiler {
                 self.store_name(alias, span);
             }
             StmtKind::Class {
+                variants,
                 interface,
                 implements,
                 name,
@@ -648,6 +699,7 @@ impl Compiler {
                 }
                 let id = self.program.classes.len();
                 self.program.classes.push(Class {
+                    variants: variants.clone(),
                     interface: *interface,
                     contracts,
                     properties,
@@ -754,6 +806,24 @@ impl Compiler {
                 for j in ends {
                     self.patch(j);
                 }
+            }
+            StmtKind::Finally { body, cleanup } => {
+                let catch = self.emit(Op::Try(0), span);
+                self.finalizers
+                    .insert(self.try_depth, std::rc::Rc::new(cleanup.clone()));
+                self.try_depth += 1;
+                for child in body {
+                    self.statement(child, false)?;
+                }
+                self.try_depth -= 1;
+                self.finalizers.remove(&self.try_depth);
+                self.emit(Op::EndTry, span);
+                self.cleanup(cleanup)?;
+                let done = self.emit(Op::Jump(0), span);
+                self.patch(catch);
+                self.cleanup(cleanup)?;
+                self.emit(Op::Raise, span);
+                self.patch(done);
             }
             StmtKind::Try { body, handlers } => {
                 let catch = self.emit(Op::Try(0), span);
@@ -898,7 +968,7 @@ impl Compiler {
                     .loops
                     .last()
                     .ok_or_else(|| Diagnostic::new(span, "break outside loop"))?;
-                self.leave_handlers(scope.try_depth, span);
+                self.leave_handlers(scope.try_depth, span)?;
                 let jump = self.emit(Op::Jump(0), span);
                 self.loops
                     .last_mut()
@@ -912,7 +982,7 @@ impl Compiler {
                     .last()
                     .ok_or_else(|| Diagnostic::new(span, "continue outside loop"))?;
                 let begin = scope.continue_target;
-                self.leave_handlers(scope.try_depth, span);
+                self.leave_handlers(scope.try_depth, span)?;
                 self.emit(Op::Jump(begin), span);
             }
             StmtKind::Def {
@@ -936,6 +1006,9 @@ impl Compiler {
                     });
                 }
                 let id = self.function_body(name, params, defaults, body, span, hints)?;
+                if self.typed && decorators.is_empty() && self.namespace.is_none() {
+                    self.types.calls.insert(name.clone(), id);
+                }
                 self.emit_constant(Value::Function(id), span);
                 for _ in decorators {
                     self.emit(Op::Call(1), span);
@@ -951,7 +1024,7 @@ impl Compiler {
                 } else {
                     self.emit_constant(Value::None, span);
                 }
-                self.leave_handlers(0, span);
+                self.leave_handlers(0, span)?;
                 let iterators = self
                     .loops
                     .iter()
@@ -991,12 +1064,22 @@ impl Compiler {
             }
             locals.add(param);
         }
+        // Bind generic calls independently. A hidden local preserves the original
+        // type even after the parameter is assigned or the generator is suspended.
+        let binding = hints.params.iter().position(|t| t.as_deref() == Some("$T"));
+        if self.typed && binding.is_some() {
+            locals.add("$T");
+        }
         locals.collect(body);
         let module_code = std::mem::take(&mut self.program.code);
         self.locals = Some(locals);
         let outer = std::mem::take(&mut self.types);
         if self.typed {
             self.types.result = hints.result.clone();
+            if let Some(i) = binding {
+                self.emit(Op::LoadLocal(i), span);
+                self.emit(Op::StoreLocal(params.len()), span);
+            }
             for (i, (param, hint)) in params.iter().zip(&hints.params).enumerate() {
                 if let Some(t) = hint {
                     let default = i
@@ -1210,6 +1293,51 @@ impl Compiler {
                     span,
                 );
             }
+            ExprKind::Fixed(x, n) => {
+                self.expression(x);
+                self.emit(Op::Fixed(*n), span);
+            }
+            ExprKind::Chain(first, rest) => {
+                self.expression(first);
+                let mut failed = Vec::new();
+                for (i, (op, item)) in rest.iter().enumerate() {
+                    self.expression(item);
+                    let last = i + 1 == rest.len();
+                    if !last {
+                        // Keep the middle value below the operands for the next comparison.
+                        self.emit(Op::Dup, span);
+                        self.emit(Op::Rotate3, span);
+                    }
+                    let cmp = match op {
+                        Binary::Eq => Op::Eq,
+                        Binary::Ne => Op::Ne,
+                        Binary::Lt => Op::Lt,
+                        Binary::Le => Op::Le,
+                        Binary::Gt => Op::Gt,
+                        Binary::Ge => Op::Ge,
+                        Binary::In | Binary::NotIn => {
+                            let slot =
+                                self.global_slot(if *op == Binary::In { "$in" } else { "$notin" });
+                            self.emit(Op::LoadGlobal(slot), span);
+                            self.emit(Op::Rotate3, span);
+                            Op::Call(2)
+                        }
+                        _ => unreachable!(),
+                    };
+                    self.emit(cmp, item.span);
+                    if !last {
+                        failed.push(self.emit(Op::JumpIfFalse(0), span));
+                        self.emit(Op::Pop, span);
+                    }
+                }
+                let done = self.emit(Op::Jump(0), span);
+                for j in failed {
+                    self.patch(j);
+                }
+                self.emit(Op::Rotate2, span);
+                self.emit(Op::Pop, span);
+                self.patch(done);
+            }
             ExprKind::Binary(Binary::Attempt, left, right) => {
                 let catch = self.emit(Op::Try(0), span);
                 self.expression(left);
@@ -1277,6 +1405,7 @@ impl Compiler {
                             Binary::Add => Op::Add,
                             Binary::Sub => Op::Sub,
                             Binary::Mul => Op::Mul,
+                            Binary::Pow => Op::Pow,
                             Binary::Div => Op::Div,
                             Binary::FloorDiv => Op::FloorDiv,
                             Binary::Mod => Op::Mod,

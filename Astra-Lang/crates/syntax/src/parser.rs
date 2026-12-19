@@ -18,6 +18,12 @@ const MAX_EXPRESSION_DEPTH: usize = 64;
 const MAX_EXPRESSION_NODES: usize = 256;
 const MAX_BLOCK_DEPTH: usize = 64;
 
+struct Parameters {
+    params: Vec<String>,
+    hints: crate::Signature,
+    defaults: Vec<Literal>,
+}
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -128,7 +134,38 @@ impl Parser {
         if self.accept(&Kind::None) {
             Ok("None".into())
         } else {
-            self.identifier("type name")
+            let name = self.identifier("type name")?;
+            if !self.accept(&Kind::LBracket) {
+                return Ok(name);
+            }
+            let span = self.current().span;
+            let mut item = || {
+                let t = self.identifier("primitive type")?;
+                if !matches!(t.as_str(), "int" | "float" | "str" | "bool" | "Any") {
+                    return Err(Diagnostic::new(
+                        span,
+                        "expected int, float, str, bool or Any",
+                    ));
+                }
+                Ok(t)
+            };
+            let first = item()?;
+            if name == "dict" {
+                self.expect(&Kind::Comma, "dictionary value type")?;
+                let second = self.identifier("primitive type")?;
+                if !matches!(second.as_str(), "int" | "float" | "str" | "bool" | "Any")
+                    || first == "float"
+                {
+                    return Err(Diagnostic::new(span, "invalid dictionary types"));
+                }
+                self.expect(&Kind::RBracket, "]")?;
+                Ok(format!("dict[{first},{second}]"))
+            } else if name == "list" {
+                self.expect(&Kind::RBracket, "]")?;
+                Ok(format!("list[{first}]"))
+            } else {
+                Err(Diagnostic::new(span, "expected list or dict"))
+            }
         }
     }
     // Expand a declaration group in place so locals and exports use normal assignment rules.
@@ -182,7 +219,209 @@ impl Parser {
         self.expect(&Kind::Dedent, "end of vars block")?;
         Ok(())
     }
+    fn enum_declaration(&mut self, span: Span) -> Result<Stmt, Diagnostic> {
+        self.advance();
+        let name = self.identifier("enum name")?;
+        self.expect(&Kind::Colon, ":")?;
+        self.expect(&Kind::Newline, "newline")?;
+        self.expect(&Kind::Indent, "enum members")?;
+        let mut variants = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while !self.at(&Kind::Dedent) {
+            let member = self.identifier("enum member")?;
+            if !seen.insert(member.clone()) {
+                return Err(Diagnostic::new(span, "duplicate enum member"));
+            }
+            variants.push(member);
+            self.expect(&Kind::Newline, "end of member")?;
+        }
+        self.advance();
+        Ok(Stmt {
+            span,
+            kind: StmtKind::Class {
+                name,
+                variants,
+                interface: false,
+                parent: None,
+                implements: vec![],
+                body: vec![],
+            },
+        })
+    }
+    fn signature(&mut self, span: Span) -> Result<Parameters, Diagnostic> {
+        let generic = if self.accept(&Kind::LBracket) {
+            let t = self.identifier("type parameter")?;
+            if t != "T" {
+                return Err(Diagnostic::new(span, "only [T] is supported"));
+            }
+            self.expect(&Kind::RBracket, "]")?;
+            true
+        } else {
+            false
+        };
+        self.expect(&Kind::LParen, "'('")?;
+        let mut params = Vec::new();
+        let mut defaults = Vec::new();
+        let mut hints = crate::Signature::default();
+        if !self.at(&Kind::RParen) {
+            loop {
+                params.push(self.identifier("parameter name")?);
+                hints.params.push(if self.accept(&Kind::Colon) {
+                    Some(self.annotation()?)
+                } else {
+                    None
+                });
+                if self.accept(&Kind::Equal) {
+                    let expr = self.expression(0)?;
+                    defaults.push(match expr.kind {
+                        ExprKind::Literal(v) => v,
+                        ExprKind::Unary(Unary::Neg, inner) => match inner.kind {
+                            ExprKind::Literal(Literal::Int(n)) if n != i64::MIN => Literal::Int(-n),
+                            ExprKind::Literal(Literal::Float(n)) => Literal::Float(-n),
+                            _ => {
+                                return Err(Diagnostic::new(expr.span, "expected numeric literal"))
+                            }
+                        },
+                        _ => {
+                            return Err(Diagnostic::new(
+                                expr.span,
+                                "default must be a scalar literal",
+                            ))
+                        }
+                    });
+                } else if !defaults.is_empty() {
+                    return Err(Diagnostic::new(span, "required parameter follows default"));
+                }
+                if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
+                    break;
+                }
+            }
+        }
+        self.expect(&Kind::RParen, "')'")?;
+        if self.accept(&Kind::Arrow) {
+            hints.result = Some(self.annotation()?);
+        }
+        if generic {
+            let mut bound = false;
+            for t in hints.params.iter_mut().flatten() {
+                if t == "T" {
+                    *t = "$T".into();
+                    bound = true;
+                }
+            }
+            if !bound {
+                return Err(Diagnostic::new(span, "T requires an annotated input"));
+            }
+            if hints.result.as_deref() == Some("T") {
+                hints.result = Some("$T".into());
+            }
+        }
+        Ok(Parameters {
+            params,
+            hints,
+            defaults,
+        })
+    }
+    fn parse_try(&mut self, span: Span) -> Result<Stmt, Diagnostic> {
+        let body = self.suite()?;
+        let mut handlers = Vec::new();
+        let mut any = false;
+        while self.accept(&Kind::Except) {
+            if any {
+                return Err(Diagnostic::new(span, "catch-all handler must come last"));
+            }
+            let name = if self.at(&Kind::Colon) {
+                None
+            } else {
+                let tag = self.identifier("exception type")?;
+                match tag.as_str() {
+                    "Exception" => None,
+                    "ValueError" | "TypeError" | "IndexError" | "KeyError" | "RuntimeError"
+                    | "ZeroDivisionError" => Some(tag),
+                    _ => return Err(Diagnostic::new(span, "unknown exception type")),
+                }
+            };
+            any = name.is_none();
+            let alias = if self.accept(&Kind::As) {
+                Some(self.identifier("exception alias")?)
+            } else {
+                None
+            };
+            handlers.push(crate::Catch {
+                name,
+                alias,
+                body: self.suite()?,
+            });
+        }
+        if self.accept(&Kind::Finally) {
+            let cleanup = self.suite()?;
+            let body = if handlers.is_empty() {
+                body
+            } else {
+                vec![Stmt {
+                    span,
+                    kind: StmtKind::Try { body, handlers },
+                }]
+            };
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Finally { body, cleanup },
+            });
+        }
+        if handlers.is_empty() {
+            return Err(Diagnostic::new(span, "try requires except or finally"));
+        }
+        Ok(Stmt {
+            span,
+            kind: StmtKind::Try { body, handlers },
+        })
+    }
+    fn parse_if(&mut self, span: Span) -> Result<Stmt, Diagnostic> {
+        let condition = self.expression(0)?;
+        let then_body = self.suite()?;
+        let mut branches = Vec::new();
+        while self.at(&Kind::Elif) {
+            let at = self.advance().span;
+            if self.block_depth >= MAX_BLOCK_DEPTH {
+                return Err(Diagnostic::new(at, "too many elif branches"));
+            }
+            self.block_depth += 1;
+            branches.push((at, self.expression(0)?, self.suite()?));
+        }
+        let mut else_body = if self.accept(&Kind::Else) {
+            self.suite()?
+        } else {
+            Vec::new()
+        };
+        self.block_depth -= branches.len();
+        for (span, condition, then_body) in branches.into_iter().rev() {
+            else_body = vec![Stmt {
+                span,
+                kind: StmtKind::If {
+                    condition,
+                    then_body,
+                    else_body,
+                },
+            }];
+        }
+        Ok(Stmt {
+            span,
+            kind: StmtKind::If {
+                condition,
+                then_body,
+                else_body,
+            },
+        })
+    }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        if self.at(&Kind::If) {
+            let span = self.advance().span;
+            return self.parse_if(span);
+        }
+        if self.at(&Kind::Try) {
+            let span = self.advance().span;
+            return self.parse_try(span);
+        }
         if let Some(stmt) = self.special_statement()? {
             return Ok(stmt);
         }
@@ -229,6 +468,7 @@ impl Parser {
                 wildcard = matches!(&expr.kind,ExprKind::Name(s) if s=="_");
                 let literal = match &expr.kind {
                     ExprKind::Literal(_) => true,
+                    ExprKind::Attr(obj, _) => matches!(obj.kind, ExprKind::Name(_)),
                     ExprKind::Unary(Unary::Neg, inner) => matches!(
                         inner.kind,
                         ExprKind::Literal(Literal::Int(_) | Literal::Float(_))
@@ -245,6 +485,13 @@ impl Parser {
                 span,
                 kind: StmtKind::Match(subject, cases),
             });
+        } else if matches!(&self.current().kind,Kind::Name(s) if s=="enum")
+            && matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(Kind::Name(_))
+            )
+        {
+            return self.enum_declaration(span);
         } else if self.at(&Kind::Class)
             || (matches!(&self.current().kind,Kind::Name(n) if n=="interface")
                 && matches!(
@@ -275,6 +522,7 @@ impl Parser {
             return Ok(Stmt {
                 span,
                 kind: StmtKind::Class {
+                    variants: vec![],
                     interface,
                     implements,
                     name,
@@ -322,53 +570,11 @@ impl Parser {
             }
         } else if self.accept(&Kind::Def) {
             let name = self.identifier("function name")?;
-            self.expect(&Kind::LParen, "'('")?;
-            let mut params = Vec::new();
-            let mut defaults = Vec::new();
-            let mut hints = crate::Signature::default();
-            if !self.at(&Kind::RParen) {
-                loop {
-                    params.push(self.identifier("parameter name")?);
-                    hints.params.push(if self.accept(&Kind::Colon) {
-                        Some(self.annotation()?)
-                    } else {
-                        None
-                    });
-                    if self.accept(&Kind::Equal) {
-                        let expr = self.expression(0)?;
-                        defaults.push(match expr.kind {
-                            ExprKind::Literal(v) => v,
-                            ExprKind::Unary(Unary::Neg, inner) => match inner.kind {
-                                ExprKind::Literal(Literal::Int(n)) if n != i64::MIN => {
-                                    Literal::Int(-n)
-                                }
-                                ExprKind::Literal(Literal::Float(n)) => Literal::Float(-n),
-                                _ => {
-                                    return Err(Diagnostic::new(
-                                        expr.span,
-                                        "expected numeric literal",
-                                    ))
-                                }
-                            },
-                            _ => {
-                                return Err(Diagnostic::new(
-                                    expr.span,
-                                    "default must be a scalar literal",
-                                ))
-                            }
-                        });
-                    } else if !defaults.is_empty() {
-                        return Err(Diagnostic::new(span, "required parameter follows default"));
-                    }
-                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
-                        break;
-                    }
-                }
-            }
-            self.expect(&Kind::RParen, "')'")?;
-            if self.accept(&Kind::Arrow) {
-                hints.result = Some(self.annotation()?);
-            }
+            let Parameters {
+                params,
+                hints,
+                defaults,
+            } = self.signature(span)?;
             let body = self.suite()?;
             return Ok(Stmt {
                 span,
@@ -380,44 +586,6 @@ impl Parser {
                     defaults,
                     body,
                 },
-            });
-        } else if self.accept(&Kind::Try) {
-            let body = self.suite()?;
-            let mut handlers = Vec::new();
-            let mut any = false;
-            while self.accept(&Kind::Except) {
-                if any {
-                    return Err(Diagnostic::new(span, "catch-all handler must come last"));
-                }
-                let name = if self.at(&Kind::Colon) {
-                    None
-                } else {
-                    let tag = self.identifier("exception type")?;
-                    match tag.as_str() {
-                        "Exception" => None,
-                        "ValueError" | "TypeError" | "IndexError" | "KeyError" | "RuntimeError"
-                        | "ZeroDivisionError" => Some(tag),
-                        _ => return Err(Diagnostic::new(span, "unknown exception type")),
-                    }
-                };
-                any = name.is_none();
-                let alias = if self.accept(&Kind::As) {
-                    Some(self.identifier("exception alias")?)
-                } else {
-                    None
-                };
-                handlers.push(crate::Catch {
-                    name,
-                    alias,
-                    body: self.suite()?,
-                });
-            }
-            if handlers.is_empty() {
-                return Err(Diagnostic::new(span, "try requires except"));
-            }
-            return Ok(Stmt {
-                span,
-                kind: StmtKind::Try { body, handlers },
             });
         } else if self.accept(&Kind::Yield) {
             StmtKind::Yield(if self.at(&Kind::Newline) {
@@ -437,22 +605,6 @@ impl Parser {
                 Some(self.expression(0)?)
             };
             StmtKind::Return(value)
-        } else if self.accept(&Kind::If) {
-            let condition = self.expression(0)?;
-            let then_body = self.suite()?;
-            let else_body = if self.accept(&Kind::Else) {
-                self.suite()?
-            } else {
-                Vec::new()
-            };
-            return Ok(Stmt {
-                span,
-                kind: StmtKind::If {
-                    condition,
-                    then_body,
-                    else_body,
-                },
-            });
         } else if self.accept(&Kind::For) {
             let mut names = self.bindings()?;
             self.expect(&Kind::In, "'in'")?;
@@ -596,7 +748,7 @@ impl Parser {
     fn expression_inner(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
         let t = self.advance();
         let span = t.span;
-        let mut lhs = 'primary: {
+        let lhs = 'primary: {
             match t.kind {
                 Kind::From => self.query(span)?,
                 Kind::Name(ref n) if n == "attempt" && self.has_fallback() => {
@@ -764,6 +916,9 @@ impl Parser {
                 _ => return Err(Diagnostic::new(span, "expected an expression")),
             }
         };
+        self.infix(lhs, min_prec)
+    }
+    fn infix(&mut self, mut lhs: Expr, min_prec: u8) -> Result<Expr, Diagnostic> {
         let mut compared = false;
         loop {
             if min_prec <= 9 && self.at(&Kind::Dot) {
@@ -879,6 +1034,7 @@ impl Parser {
                 Kind::Plus => (Binary::Add, 6),
                 Kind::Minus => (Binary::Sub, 6),
                 Kind::Star => (Binary::Mul, 7),
+                Kind::Power => (Binary::Pow, 8),
                 Kind::Slash => (Binary::Div, 7),
                 Kind::FloorDiv => (Binary::FloorDiv, 7),
                 Kind::Percent => (Binary::Mod, 7),
@@ -887,12 +1043,7 @@ impl Parser {
             if prec < min_prec {
                 break;
             }
-            if prec == 5 && compared {
-                return Err(Diagnostic::new(
-                    self.current().span,
-                    "chained comparisons are not supported yet",
-                ));
-            }
+            let chain = prec == 5 && compared;
             if prec == 5 {
                 compared = true;
             }
@@ -901,7 +1052,19 @@ impl Parser {
             if op == Binary::NotIn {
                 self.advance();
             }
-            let rhs = self.expression(prec + 1)?;
+            let rhs = self.expression(if op == Binary::Pow { prec } else { prec + 1 })?;
+            if chain {
+                match &mut lhs.kind {
+                    ExprKind::Chain(_, rest) => rest.push((op, rhs)),
+                    _ => {
+                        let ExprKind::Binary(first, a, b) = lhs.kind else {
+                            unreachable!()
+                        };
+                        lhs.kind = ExprKind::Chain(a, vec![(first, *b), (op, rhs)]);
+                    }
+                }
+                continue;
+            }
             if op == Binary::Pipe
                 && !matches!(
                     rhs.kind,
@@ -975,7 +1138,21 @@ impl Parser {
                 expr_nodes: self.expr_nodes,
                 block_depth: self.block_depth,
             };
-            parts.push(parser.expression(0)?);
+            let mut field = parser.expression(0)?;
+            if parser.accept(&Kind::Colon) {
+                parser.expect(&Kind::Dot, "fixed precision .Nf")?;
+                let Kind::Int(n) = parser.advance().kind else {
+                    return Err(Diagnostic::new(span, "expected precision"));
+                };
+                if n > 18 || parser.identifier("format f")? != "f" {
+                    return Err(Diagnostic::new(span, "expected .0f through .18f"));
+                }
+                field = Expr {
+                    span,
+                    kind: ExprKind::Fixed(Box::new(field), n as u8),
+                };
+            }
+            parts.push(field);
             parser.expect(&Kind::Newline, "end of f-string field")?;
             self.expr_nodes = parser.expr_nodes;
         }
@@ -998,7 +1175,7 @@ mod tests {
     fn rejects_invalid_syntax() {
         assert!(parse("if True:\nprint(1)").is_err());
         assert!(parse("print(1 +)").is_err());
-        assert!(parse("print(1 < 2 < 3)").is_err());
+        assert!(parse("print(1 < 2 < 3)").is_ok());
     }
 }
 

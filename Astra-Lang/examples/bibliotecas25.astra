@@ -1,0 +1,32 @@
+import math
+import statistics
+import re
+import csv
+import json
+
+enum Estado:
+    ABERTO
+    PAGO
+
+class Relatorio:
+    def escolher[T](self, atual: T, reserva: T, ativo: bool) -> T:
+        if ativo:
+            return atual
+        return reserva
+
+def resumo(valores: list[int], estado: Estado) -> dict[str, int]:
+    match estado:
+        case Estado.PAGO:
+            return {"quantidade": len(valores), "total": sum(valores)}
+        case _:
+            return {"quantidade": 0, "total": 0}
+
+dados: list[int] = [15, 40, 25, 20]
+estado = Relatorio().escolher(Estado.PAGO, Estado.ABERTO, True)
+print(json.dumps(resumo(dados, estado)))
+print(statistics.median_low(dados), statistics.median_high(dados))
+print(math.prod(range(1, 6)), min(dados), max(dados))
+print(re.findall("[0-9]+", "C15 C40"))
+print(csv.loads("id,valor\n1,15")[1][1])
+parallel for i in range(3):
+    print(i * i)

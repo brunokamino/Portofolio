@@ -1,0 +1,1600 @@
+{
+  "system": "Linux",
+  "arch": "x86_64",
+  "numpy": "2.3.5",
+  "numpy_python": "3.12.16",
+  "python": "Python 3.15.3",
+  "runs": 6,
+  "matrices": {
+    "64": {
+      "python": {
+        "median": {
+          "wall_ms": 46.678,
+          "cpu_ms": 46.562,
+          "rss_kib": 9536.0,
+          "minor_faults": 1356.0,
+          "major_faults": 0.0,
+          "kernel_us": 29893.324500000002
+        },
+        "samples": [
+          {
+            "wall_ms": 72.118,
+            "cpu_ms": 71.845,
+            "rss_kib": 9536.0,
+            "minor_faults": 1356.0,
+            "major_faults": 0.0,
+            "kernel_us": 38584.874
+          },
+          {
+            "wall_ms": 45.991,
+            "cpu_ms": 45.891,
+            "rss_kib": 9536.0,
+            "minor_faults": 1356.0,
+            "major_faults": 0.0,
+            "kernel_us": 27383.604
+          },
+          {
+            "wall_ms": 47.365,
+            "cpu_ms": 47.233,
+            "rss_kib": 9536.0,
+            "minor_faults": 1357.0,
+            "major_faults": 0.0,
+            "kernel_us": 29427.606
+          },
+          {
+            "wall_ms": 42.083,
+            "cpu_ms": 41.977,
+            "rss_kib": 9536.0,
+            "minor_faults": 1356.0,
+            "major_faults": 0.0,
+            "kernel_us": 28517.65
+          },
+          {
+            "wall_ms": 59.081,
+            "cpu_ms": 58.907,
+            "rss_kib": 9536.0,
+            "minor_faults": 1356.0,
+            "major_faults": 0.0,
+            "kernel_us": 43637.574
+          },
+          {
+            "wall_ms": 42.265,
+            "cpu_ms": 42.13,
+            "rss_kib": 9536.0,
+            "minor_faults": 1356.0,
+            "major_faults": 0.0,
+            "kernel_us": 30359.043
+          }
+        ]
+      },
+      "scalar": {
+        "median": {
+          "instructions": 2830439.0,
+          "allocations": 387.0,
+          "collections": 1.0,
+          "reclaimed": 126.0,
+          "live": 261.0,
+          "peak_live": 261.0,
+          "arena_slots": 261.0,
+          "specialized": 1992484.0,
+          "wall_ms": 46.535,
+          "cpu_ms": 46.422,
+          "rss_kib": 3946.0,
+          "minor_faults": 550.0,
+          "major_faults": 0.0,
+          "kernel_us": 39213.688500000004
+        },
+        "samples": [
+          {
+            "instructions": 2830439.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1992484.0,
+            "wall_ms": 41.294,
+            "cpu_ms": 41.047,
+            "rss_kib": 3872.0,
+            "minor_faults": 549.0,
+            "major_faults": 0.0,
+            "kernel_us": 37726.726
+          },
+          {
+            "instructions": 2830439.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1992484.0,
+            "wall_ms": 49.296,
+            "cpu_ms": 49.163,
+            "rss_kib": 4024.0,
+            "minor_faults": 551.0,
+            "major_faults": 0.0,
+            "kernel_us": 37601.95
+          },
+          {
+            "instructions": 2830439.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1992484.0,
+            "wall_ms": 42.514,
+            "cpu_ms": 42.03,
+            "rss_kib": 4020.0,
+            "minor_faults": 551.0,
+            "major_faults": 0.0,
+            "kernel_us": 37967.952
+          },
+          {
+            "instructions": 2830439.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1992484.0,
+            "wall_ms": 43.774,
+            "cpu_ms": 43.681,
+            "rss_kib": 3852.0,
+            "minor_faults": 546.0,
+            "major_faults": 0.0,
+            "kernel_us": 40459.425
+          },
+          {
+            "instructions": 2830439.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1992484.0,
+            "wall_ms": 59.875,
+            "cpu_ms": 59.745,
+            "rss_kib": 4024.0,
+            "minor_faults": 551.0,
+            "major_faults": 0.0,
+            "kernel_us": 54964.87
+          },
+          {
+            "instructions": 2830439.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1992484.0,
+            "wall_ms": 50.483,
+            "cpu_ms": 50.366,
+            "rss_kib": 3720.0,
+            "minor_faults": 545.0,
+            "major_faults": 0.0,
+            "kernel_us": 46884.283
+          }
+        ]
+      },
+      "transposed": {
+        "median": {
+          "instructions": 2314343.0,
+          "allocations": 387.0,
+          "collections": 1.0,
+          "reclaimed": 126.0,
+          "live": 261.0,
+          "peak_live": 261.0,
+          "arena_slots": 261.0,
+          "specialized": 1738532.0,
+          "wall_ms": 32.0035,
+          "cpu_ms": 31.7325,
+          "rss_kib": 3932.0,
+          "minor_faults": 548.5,
+          "major_faults": 0.0,
+          "kernel_us": 27759.4395
+        },
+        "samples": [
+          {
+            "instructions": 2314343.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1738532.0,
+            "wall_ms": 29.458,
+            "cpu_ms": 29.378,
+            "rss_kib": 3848.0,
+            "minor_faults": 547.0,
+            "major_faults": 0.0,
+            "kernel_us": 25943.175
+          },
+          {
+            "instructions": 2314343.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1738532.0,
+            "wall_ms": 47.21,
+            "cpu_ms": 47.02,
+            "rss_kib": 3848.0,
+            "minor_faults": 547.0,
+            "major_faults": 0.0,
+            "kernel_us": 28804.244
+          },
+          {
+            "instructions": 2314343.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1738532.0,
+            "wall_ms": 30.894,
+            "cpu_ms": 30.453,
+            "rss_kib": 4024.0,
+            "minor_faults": 550.0,
+            "major_faults": 0.0,
+            "kernel_us": 26714.635
+          },
+          {
+            "instructions": 2314343.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1738532.0,
+            "wall_ms": 34.109,
+            "cpu_ms": 33.993,
+            "rss_kib": 3720.0,
+            "minor_faults": 545.0,
+            "major_faults": 0.0,
+            "kernel_us": 30244.764
+          },
+          {
+            "instructions": 2314343.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1738532.0,
+            "wall_ms": 33.113,
+            "cpu_ms": 33.012,
+            "rss_kib": 4020.0,
+            "minor_faults": 550.0,
+            "major_faults": 0.0,
+            "kernel_us": 29217.726
+          },
+          {
+            "instructions": 2314343.0,
+            "allocations": 387.0,
+            "collections": 1.0,
+            "reclaimed": 126.0,
+            "live": 261.0,
+            "peak_live": 261.0,
+            "arena_slots": 261.0,
+            "specialized": 1738532.0,
+            "wall_ms": 29.257,
+            "cpu_ms": 28.676,
+            "rss_kib": 4016.0,
+            "minor_faults": 551.0,
+            "major_faults": 0.0,
+            "kernel_us": 25295.928
+          }
+        ]
+      },
+      "vector": {
+        "median": {
+          "instructions": 196711.0,
+          "allocations": 4483.0,
+          "collections": 17.0,
+          "reclaimed": 4156.0,
+          "live": 327.0,
+          "peak_live": 452.0,
+          "arena_slots": 452.0,
+          "specialized": 153380.0,
+          "wall_ms": 18.387,
+          "cpu_ms": 18.296,
+          "rss_kib": 4516.0,
+          "minor_faults": 710.0,
+          "major_faults": 0.0,
+          "kernel_us": 14420.158
+        },
+        "samples": [
+          {
+            "instructions": 196711.0,
+            "allocations": 4483.0,
+            "collections": 17.0,
+            "reclaimed": 4156.0,
+            "live": 327.0,
+            "peak_live": 452.0,
+            "arena_slots": 452.0,
+            "specialized": 153380.0,
+            "wall_ms": 17.303,
+            "cpu_ms": 17.152,
+            "rss_kib": 4524.0,
+            "minor_faults": 710.0,
+            "major_faults": 0.0,
+            "kernel_us": 13679.914
+          },
+          {
+            "instructions": 196711.0,
+            "allocations": 4483.0,
+            "collections": 17.0,
+            "reclaimed": 4156.0,
+            "live": 327.0,
+            "peak_live": 452.0,
+            "arena_slots": 452.0,
+            "specialized": 153380.0,
+            "wall_ms": 24.145,
+            "cpu_ms": 23.671,
+            "rss_kib": 4544.0,
+            "minor_faults": 710.0,
+            "major_faults": 0.0,
+            "kernel_us": 15990.831
+          },
+          {
+            "instructions": 196711.0,
+            "allocations": 4483.0,
+            "collections": 17.0,
+            "reclaimed": 4156.0,
+            "live": 327.0,
+            "peak_live": 452.0,
+            "arena_slots": 452.0,
+            "specialized": 153380.0,
+            "wall_ms": 20.964,
+            "cpu_ms": 20.833,
+            "rss_kib": 4512.0,
+            "minor_faults": 711.0,
+            "major_faults": 0.0,
+            "kernel_us": 16516.723
+          },
+          {
+            "instructions": 196711.0,
+            "allocations": 4483.0,
+            "collections": 17.0,
+            "reclaimed": 4156.0,
+            "live": 327.0,
+            "peak_live": 452.0,
+            "arena_slots": 452.0,
+            "specialized": 153380.0,
+            "wall_ms": 19.069,
+            "cpu_ms": 18.965,
+            "rss_kib": 4360.0,
+            "minor_faults": 709.0,
+            "major_faults": 0.0,
+            "kernel_us": 14848.061
+          },
+          {
+            "instructions": 196711.0,
+            "allocations": 4483.0,
+            "collections": 17.0,
+            "reclaimed": 4156.0,
+            "live": 327.0,
+            "peak_live": 452.0,
+            "arena_slots": 452.0,
+            "specialized": 153380.0,
+            "wall_ms": 17.705,
+            "cpu_ms": 17.627,
+            "rss_kib": 4520.0,
+            "minor_faults": 711.0,
+            "major_faults": 0.0,
+            "kernel_us": 13992.255
+          },
+          {
+            "instructions": 196711.0,
+            "allocations": 4483.0,
+            "collections": 17.0,
+            "reclaimed": 4156.0,
+            "live": 327.0,
+            "peak_live": 452.0,
+            "arena_slots": 452.0,
+            "specialized": 153380.0,
+            "wall_ms": 17.011,
+            "cpu_ms": 16.903,
+            "rss_kib": 4492.0,
+            "minor_faults": 709.0,
+            "major_faults": 0.0,
+            "kernel_us": 13956.392
+          }
+        ]
+      },
+      "numpy": {
+        "median": {
+          "kernel_us": 15.0,
+          "wall_ms": 72.125,
+          "cpu_ms": 71.975,
+          "rss_kib": 19182.0,
+          "minor_faults": 5349.5,
+          "major_faults": 0.0
+        },
+        "samples": [
+          {
+            "kernel_us": 23.0,
+            "wall_ms": 93.424,
+            "cpu_ms": 92.801,
+            "rss_kib": 19176.0,
+            "minor_faults": 5349.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 15.0,
+            "wall_ms": 144.304,
+            "cpu_ms": 143.342,
+            "rss_kib": 19180.0,
+            "minor_faults": 5349.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 16.0,
+            "wall_ms": 73.706,
+            "cpu_ms": 73.586,
+            "rss_kib": 19184.0,
+            "minor_faults": 5350.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 14.0,
+            "wall_ms": 64.45,
+            "cpu_ms": 64.338,
+            "rss_kib": 19184.0,
+            "minor_faults": 5350.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 15.0,
+            "wall_ms": 57.966,
+            "cpu_ms": 57.777,
+            "rss_kib": 19184.0,
+            "minor_faults": 5350.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 15.0,
+            "wall_ms": 70.544,
+            "cpu_ms": 70.364,
+            "rss_kib": 19176.0,
+            "minor_faults": 5349.0,
+            "major_faults": 0.0
+          }
+        ]
+      },
+      "dense": {
+        "median": {
+          "kernel_us": 42.0,
+          "wall_ms": 1.2405,
+          "cpu_ms": 1.148,
+          "rss_kib": 1032.0,
+          "minor_faults": 288.5,
+          "major_faults": 0.0
+        },
+        "samples": [
+          {
+            "kernel_us": 51.0,
+            "wall_ms": 1.49,
+            "cpu_ms": 1.306,
+            "rss_kib": 1032.0,
+            "minor_faults": 288.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 42.0,
+            "wall_ms": 2.854,
+            "cpu_ms": 2.772,
+            "rss_kib": 1028.0,
+            "minor_faults": 290.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 42.0,
+            "wall_ms": 1.337,
+            "cpu_ms": 1.257,
+            "rss_kib": 1064.0,
+            "minor_faults": 288.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 42.0,
+            "wall_ms": 1.027,
+            "cpu_ms": 0.936,
+            "rss_kib": 1032.0,
+            "minor_faults": 288.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 42.0,
+            "wall_ms": 1.055,
+            "cpu_ms": 0.984,
+            "rss_kib": 1032.0,
+            "minor_faults": 289.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 42.0,
+            "wall_ms": 1.144,
+            "cpu_ms": 1.039,
+            "rss_kib": 1032.0,
+            "minor_faults": 289.0,
+            "major_faults": 0.0
+          }
+        ]
+      }
+    },
+    "128": {
+      "python": {
+        "median": {
+          "wall_ms": 240.6565,
+          "cpu_ms": 240.16250000000002,
+          "rss_kib": 10944.0,
+          "minor_faults": 1706.0,
+          "major_faults": 0.0,
+          "kernel_us": 223873.084
+        },
+        "samples": [
+          {
+            "wall_ms": 274.452,
+            "cpu_ms": 274.146,
+            "rss_kib": 10944.0,
+            "minor_faults": 1708.0,
+            "major_faults": 0.0,
+            "kernel_us": 257257.037
+          },
+          {
+            "wall_ms": 223.09,
+            "cpu_ms": 222.944,
+            "rss_kib": 10944.0,
+            "minor_faults": 1706.0,
+            "major_faults": 0.0,
+            "kernel_us": 208657.667
+          },
+          {
+            "wall_ms": 381.06,
+            "cpu_ms": 379.933,
+            "rss_kib": 10944.0,
+            "minor_faults": 1706.0,
+            "major_faults": 0.0,
+            "kernel_us": 292715.553
+          },
+          {
+            "wall_ms": 237.212,
+            "cpu_ms": 236.466,
+            "rss_kib": 11200.0,
+            "minor_faults": 1705.0,
+            "major_faults": 0.0,
+            "kernel_us": 218316.465
+          },
+          {
+            "wall_ms": 244.101,
+            "cpu_ms": 243.859,
+            "rss_kib": 10944.0,
+            "minor_faults": 1706.0,
+            "major_faults": 0.0,
+            "kernel_us": 229429.703
+          },
+          {
+            "wall_ms": 227.085,
+            "cpu_ms": 226.956,
+            "rss_kib": 10944.0,
+            "minor_faults": 1707.0,
+            "major_faults": 0.0,
+            "kernel_us": 208810.764
+          }
+        ]
+      },
+      "scalar": {
+        "median": {
+          "instructions": 21799079.0,
+          "allocations": 771.0,
+          "collections": 3.0,
+          "reclaimed": 383.0,
+          "live": 388.0,
+          "peak_live": 516.0,
+          "arena_slots": 516.0,
+          "specialized": 15306340.0,
+          "wall_ms": 334.0285,
+          "cpu_ms": 333.631,
+          "rss_kib": 5468.0,
+          "minor_faults": 921.0,
+          "major_faults": 0.0,
+          "kernel_us": 313500.38399999996
+        },
+        "samples": [
+          {
+            "instructions": 21799079.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 15306340.0,
+            "wall_ms": 404.245,
+            "cpu_ms": 402.094,
+            "rss_kib": 5256.0,
+            "minor_faults": 918.0,
+            "major_faults": 0.0,
+            "kernel_us": 386327.449
+          },
+          {
+            "instructions": 21799079.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 15306340.0,
+            "wall_ms": 314.215,
+            "cpu_ms": 313.671,
+            "rss_kib": 5552.0,
+            "minor_faults": 923.0,
+            "major_faults": 0.0,
+            "kernel_us": 305313.375
+          },
+          {
+            "instructions": 21799079.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 15306340.0,
+            "wall_ms": 351.635,
+            "cpu_ms": 350.965,
+            "rss_kib": 5552.0,
+            "minor_faults": 922.0,
+            "major_faults": 0.0,
+            "kernel_us": 321687.393
+          },
+          {
+            "instructions": 21799079.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 15306340.0,
+            "wall_ms": 316.084,
+            "cpu_ms": 315.916,
+            "rss_kib": 5256.0,
+            "minor_faults": 918.0,
+            "major_faults": 0.0,
+            "kernel_us": 304790.492
+          },
+          {
+            "instructions": 21799079.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 15306340.0,
+            "wall_ms": 388.165,
+            "cpu_ms": 387.578,
+            "rss_kib": 5384.0,
+            "minor_faults": 920.0,
+            "major_faults": 0.0,
+            "kernel_us": 374142.198
+          },
+          {
+            "instructions": 21799079.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 15306340.0,
+            "wall_ms": 316.422,
+            "cpu_ms": 316.297,
+            "rss_kib": 5552.0,
+            "minor_faults": 924.0,
+            "major_faults": 0.0,
+            "kernel_us": 304197.936
+          }
+        ]
+      },
+      "transposed": {
+        "median": {
+          "instructions": 17637543.0,
+          "allocations": 771.0,
+          "collections": 3.0,
+          "reclaimed": 383.0,
+          "live": 388.0,
+          "peak_live": 516.0,
+          "arena_slots": 516.0,
+          "specialized": 13241956.0,
+          "wall_ms": 219.65,
+          "cpu_ms": 218.0935,
+          "rss_kib": 5322.0,
+          "minor_faults": 919.5,
+          "major_faults": 0.0,
+          "kernel_us": 206722.663
+        },
+        "samples": [
+          {
+            "instructions": 17637543.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 13241956.0,
+            "wall_ms": 214.259,
+            "cpu_ms": 213.985,
+            "rss_kib": 5388.0,
+            "minor_faults": 920.0,
+            "major_faults": 0.0,
+            "kernel_us": 205855.777
+          },
+          {
+            "instructions": 17637543.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 13241956.0,
+            "wall_ms": 222.863,
+            "cpu_ms": 219.858,
+            "rss_kib": 5256.0,
+            "minor_faults": 919.0,
+            "major_faults": 0.0,
+            "kernel_us": 211643.572
+          },
+          {
+            "instructions": 17637543.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 13241956.0,
+            "wall_ms": 232.734,
+            "cpu_ms": 232.43,
+            "rss_kib": 5256.0,
+            "minor_faults": 918.0,
+            "major_faults": 0.0,
+            "kernel_us": 219371.445
+          },
+          {
+            "instructions": 17637543.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 13241956.0,
+            "wall_ms": 216.437,
+            "cpu_ms": 216.329,
+            "rss_kib": 5560.0,
+            "minor_faults": 923.0,
+            "major_faults": 0.0,
+            "kernel_us": 207589.549
+          },
+          {
+            "instructions": 17637543.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 13241956.0,
+            "wall_ms": 224.223,
+            "cpu_ms": 224.063,
+            "rss_kib": 5436.0,
+            "minor_faults": 921.0,
+            "major_faults": 0.0,
+            "kernel_us": 204380.715
+          },
+          {
+            "instructions": 17637543.0,
+            "allocations": 771.0,
+            "collections": 3.0,
+            "reclaimed": 383.0,
+            "live": 388.0,
+            "peak_live": 516.0,
+            "arena_slots": 516.0,
+            "specialized": 13241956.0,
+            "wall_ms": 212.617,
+            "cpu_ms": 212.473,
+            "rss_kib": 5256.0,
+            "minor_faults": 918.0,
+            "major_faults": 0.0,
+            "kernel_us": 204267.919
+          }
+        ]
+      },
+      "vector": {
+        "median": {
+          "instructions": 778407.0,
+          "allocations": 17155.0,
+          "collections": 45.0,
+          "reclaimed": 16677.0,
+          "live": 478.0,
+          "peak_live": 776.0,
+          "arena_slots": 776.0,
+          "specialized": 609892.0,
+          "wall_ms": 128.137,
+          "cpu_ms": 127.9005,
+          "rss_kib": 7376.0,
+          "minor_faults": 1410.0,
+          "major_faults": 0.0,
+          "kernel_us": 115154.8865
+        },
+        "samples": [
+          {
+            "instructions": 778407.0,
+            "allocations": 17155.0,
+            "collections": 45.0,
+            "reclaimed": 16677.0,
+            "live": 478.0,
+            "peak_live": 776.0,
+            "arena_slots": 776.0,
+            "specialized": 609892.0,
+            "wall_ms": 123.986,
+            "cpu_ms": 123.802,
+            "rss_kib": 7176.0,
+            "minor_faults": 1409.0,
+            "major_faults": 0.0,
+            "kernel_us": 114241.391
+          },
+          {
+            "instructions": 778407.0,
+            "allocations": 17155.0,
+            "collections": 45.0,
+            "reclaimed": 16677.0,
+            "live": 478.0,
+            "peak_live": 776.0,
+            "arena_slots": 776.0,
+            "specialized": 609892.0,
+            "wall_ms": 139.659,
+            "cpu_ms": 139.457,
+            "rss_kib": 7176.0,
+            "minor_faults": 1408.0,
+            "major_faults": 0.0,
+            "kernel_us": 130639.221
+          },
+          {
+            "instructions": 778407.0,
+            "allocations": 17155.0,
+            "collections": 45.0,
+            "reclaimed": 16677.0,
+            "live": 478.0,
+            "peak_live": 776.0,
+            "arena_slots": 776.0,
+            "specialized": 609892.0,
+            "wall_ms": 120.382,
+            "cpu_ms": 120.02,
+            "rss_kib": 7324.0,
+            "minor_faults": 1411.0,
+            "major_faults": 0.0,
+            "kernel_us": 111020.25
+          },
+          {
+            "instructions": 778407.0,
+            "allocations": 17155.0,
+            "collections": 45.0,
+            "reclaimed": 16677.0,
+            "live": 478.0,
+            "peak_live": 776.0,
+            "arena_slots": 776.0,
+            "specialized": 609892.0,
+            "wall_ms": 121.302,
+            "cpu_ms": 121.155,
+            "rss_kib": 7428.0,
+            "minor_faults": 1409.0,
+            "major_faults": 0.0,
+            "kernel_us": 111393.001
+          },
+          {
+            "instructions": 778407.0,
+            "allocations": 17155.0,
+            "collections": 45.0,
+            "reclaimed": 16677.0,
+            "live": 478.0,
+            "peak_live": 776.0,
+            "arena_slots": 776.0,
+            "specialized": 609892.0,
+            "wall_ms": 136.82,
+            "cpu_ms": 136.454,
+            "rss_kib": 7476.0,
+            "minor_faults": 1412.0,
+            "major_faults": 0.0,
+            "kernel_us": 128154.188
+          },
+          {
+            "instructions": 778407.0,
+            "allocations": 17155.0,
+            "collections": 45.0,
+            "reclaimed": 16677.0,
+            "live": 478.0,
+            "peak_live": 776.0,
+            "arena_slots": 776.0,
+            "specialized": 609892.0,
+            "wall_ms": 132.288,
+            "cpu_ms": 131.999,
+            "rss_kib": 7472.0,
+            "minor_faults": 1411.0,
+            "major_faults": 0.0,
+            "kernel_us": 116068.382
+          }
+        ]
+      },
+      "numpy": {
+        "median": {
+          "kernel_us": 237.5,
+          "wall_ms": 68.5395,
+          "cpu_ms": 68.1885,
+          "rss_kib": 20196.0,
+          "minor_faults": 5570.5,
+          "major_faults": 0.0
+        },
+        "samples": [
+          {
+            "kernel_us": 159.0,
+            "wall_ms": 60.285,
+            "cpu_ms": 60.127,
+            "rss_kib": 20204.0,
+            "minor_faults": 5571.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 167.0,
+            "wall_ms": 59.91,
+            "cpu_ms": 59.802,
+            "rss_kib": 20208.0,
+            "minor_faults": 5570.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 315.0,
+            "wall_ms": 68.481,
+            "cpu_ms": 68.026,
+            "rss_kib": 20196.0,
+            "minor_faults": 5571.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 239.0,
+            "wall_ms": 69.773,
+            "cpu_ms": 69.661,
+            "rss_kib": 20076.0,
+            "minor_faults": 5569.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 515.0,
+            "wall_ms": 111.279,
+            "cpu_ms": 110.893,
+            "rss_kib": 20196.0,
+            "minor_faults": 5571.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 236.0,
+            "wall_ms": 68.598,
+            "cpu_ms": 68.351,
+            "rss_kib": 20076.0,
+            "minor_faults": 5570.0,
+            "major_faults": 0.0
+          }
+        ]
+      },
+      "dense": {
+        "median": {
+          "kernel_us": 402.5,
+          "wall_ms": 1.7505,
+          "cpu_ms": 1.6640000000000001,
+          "rss_kib": 1416.0,
+          "minor_faults": 395.0,
+          "major_faults": 0.0
+        },
+        "samples": [
+          {
+            "kernel_us": 412.0,
+            "wall_ms": 1.736,
+            "cpu_ms": 1.659,
+            "rss_kib": 1416.0,
+            "minor_faults": 395.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 393.0,
+            "wall_ms": 1.559,
+            "cpu_ms": 1.472,
+            "rss_kib": 1416.0,
+            "minor_faults": 394.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 549.0,
+            "wall_ms": 4.608,
+            "cpu_ms": 3.937,
+            "rss_kib": 1456.0,
+            "minor_faults": 394.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 393.0,
+            "wall_ms": 1.618,
+            "cpu_ms": 1.54,
+            "rss_kib": 1416.0,
+            "minor_faults": 395.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 392.0,
+            "wall_ms": 1.765,
+            "cpu_ms": 1.669,
+            "rss_kib": 1416.0,
+            "minor_faults": 395.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 432.0,
+            "wall_ms": 2.14,
+            "cpu_ms": 2.056,
+            "rss_kib": 1416.0,
+            "minor_faults": 395.0,
+            "major_faults": 0.0
+          }
+        ]
+      }
+    },
+    "256": {
+      "python": {
+        "median": {
+          "wall_ms": 2099.0555,
+          "cpu_ms": 2091.0445,
+          "rss_kib": 16832.0,
+          "minor_faults": 3186.0,
+          "major_faults": 0.0,
+          "kernel_us": 2027956.2845
+        },
+        "samples": [
+          {
+            "wall_ms": 2117.881,
+            "cpu_ms": 2110.462,
+            "rss_kib": 16832.0,
+            "minor_faults": 3187.0,
+            "major_faults": 0.0,
+            "kernel_us": 2043638.436
+          },
+          {
+            "wall_ms": 2080.23,
+            "cpu_ms": 2071.627,
+            "rss_kib": 16832.0,
+            "minor_faults": 3186.0,
+            "major_faults": 0.0,
+            "kernel_us": 2012274.133
+          },
+          {
+            "wall_ms": 2371.106,
+            "cpu_ms": 2353.085,
+            "rss_kib": 16704.0,
+            "minor_faults": 3185.0,
+            "major_faults": 0.0,
+            "kernel_us": 2301081.784
+          },
+          {
+            "wall_ms": 1903.044,
+            "cpu_ms": 1900.337,
+            "rss_kib": 16832.0,
+            "minor_faults": 3187.0,
+            "major_faults": 0.0,
+            "kernel_us": 1858037.802
+          },
+          {
+            "wall_ms": 2281.532,
+            "cpu_ms": 2275.762,
+            "rss_kib": 16832.0,
+            "minor_faults": 3124.0,
+            "major_faults": 0.0,
+            "kernel_us": 2223770.979
+          },
+          {
+            "wall_ms": 1852.873,
+            "cpu_ms": 1825.024,
+            "rss_kib": 16832.0,
+            "minor_faults": 3186.0,
+            "major_faults": 0.0,
+            "kernel_us": 1799548.644
+          }
+        ]
+      },
+      "scalar": {
+        "median": {
+          "instructions": 171065639.0,
+          "allocations": 1539.0,
+          "collections": 4.0,
+          "reclaimed": 576.0,
+          "live": 963.0,
+          "peak_live": 963.0,
+          "arena_slots": 963.0,
+          "specialized": 119938276.0,
+          "wall_ms": 2811.6985000000004,
+          "cpu_ms": 2786.743,
+          "rss_kib": 11188.0,
+          "minor_faults": 2373.0,
+          "major_faults": 0.0,
+          "kernel_us": 2760895.501
+        },
+        "samples": [
+          {
+            "instructions": 171065639.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 119938276.0,
+            "wall_ms": 2782.052,
+            "cpu_ms": 2770.857,
+            "rss_kib": 11320.0,
+            "minor_faults": 2375.0,
+            "major_faults": 0.0,
+            "kernel_us": 2739042.167
+          },
+          {
+            "instructions": 171065639.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 119938276.0,
+            "wall_ms": 2921.85,
+            "cpu_ms": 2895.334,
+            "rss_kib": 11144.0,
+            "minor_faults": 2372.0,
+            "major_faults": 0.0,
+            "kernel_us": 2848495.967
+          },
+          {
+            "instructions": 171065639.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 119938276.0,
+            "wall_ms": 2919.91,
+            "cpu_ms": 2884.282,
+            "rss_kib": 11172.0,
+            "minor_faults": 2374.0,
+            "major_faults": 0.0,
+            "kernel_us": 2848471.394
+          },
+          {
+            "instructions": 171065639.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 119938276.0,
+            "wall_ms": 2568.317,
+            "cpu_ms": 2538.846,
+            "rss_kib": 11204.0,
+            "minor_faults": 2373.0,
+            "major_faults": 0.0,
+            "kernel_us": 2534689.213
+          },
+          {
+            "instructions": 171065639.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 119938276.0,
+            "wall_ms": 2839.916,
+            "cpu_ms": 2802.629,
+            "rss_kib": 11204.0,
+            "minor_faults": 2373.0,
+            "major_faults": 0.0,
+            "kernel_us": 2782748.835
+          },
+          {
+            "instructions": 171065639.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 119938276.0,
+            "wall_ms": 2783.481,
+            "cpu_ms": 2748.272,
+            "rss_kib": 11016.0,
+            "minor_faults": 2371.0,
+            "major_faults": 0.0,
+            "kernel_us": 2728834.554
+          }
+        ]
+      },
+      "transposed": {
+        "median": {
+          "instructions": 137642279.0,
+          "allocations": 1539.0,
+          "collections": 4.0,
+          "reclaimed": 576.0,
+          "live": 963.0,
+          "peak_live": 963.0,
+          "arena_slots": 963.0,
+          "specialized": 103292132.0,
+          "wall_ms": 1785.5410000000002,
+          "cpu_ms": 1771.0405,
+          "rss_kib": 11198.0,
+          "minor_faults": 2373.0,
+          "major_faults": 0.0,
+          "kernel_us": 1726237.9160000002
+        },
+        "samples": [
+          {
+            "instructions": 137642279.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 103292132.0,
+            "wall_ms": 1979.744,
+            "cpu_ms": 1971.441,
+            "rss_kib": 11016.0,
+            "minor_faults": 2370.0,
+            "major_faults": 0.0,
+            "kernel_us": 1913905.716
+          },
+          {
+            "instructions": 137642279.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 103292132.0,
+            "wall_ms": 1743.728,
+            "cpu_ms": 1743.086,
+            "rss_kib": 11196.0,
+            "minor_faults": 2375.0,
+            "major_faults": 0.0,
+            "kernel_us": 1689638.245
+          },
+          {
+            "instructions": 137642279.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 103292132.0,
+            "wall_ms": 1929.386,
+            "cpu_ms": 1885.669,
+            "rss_kib": 11016.0,
+            "minor_faults": 2370.0,
+            "major_faults": 0.0,
+            "kernel_us": 1857199.276
+          },
+          {
+            "instructions": 137642279.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 103292132.0,
+            "wall_ms": 1695.81,
+            "cpu_ms": 1695.162,
+            "rss_kib": 11200.0,
+            "minor_faults": 2373.0,
+            "major_faults": 0.0,
+            "kernel_us": 1650969.382
+          },
+          {
+            "instructions": 137642279.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 103292132.0,
+            "wall_ms": 1716.51,
+            "cpu_ms": 1716.217,
+            "rss_kib": 11200.0,
+            "minor_faults": 2373.0,
+            "major_faults": 0.0,
+            "kernel_us": 1673300.6
+          },
+          {
+            "instructions": 137642279.0,
+            "allocations": 1539.0,
+            "collections": 4.0,
+            "reclaimed": 576.0,
+            "live": 963.0,
+            "peak_live": 963.0,
+            "arena_slots": 963.0,
+            "specialized": 103292132.0,
+            "wall_ms": 1827.354,
+            "cpu_ms": 1798.995,
+            "rss_kib": 11204.0,
+            "minor_faults": 2373.0,
+            "major_faults": 0.0,
+            "kernel_us": 1762837.587
+          }
+        ]
+      },
+      "vector": {
+        "median": {
+          "instructions": 3096871.0,
+          "allocations": 67075.0,
+          "collections": 89.0,
+          "reclaimed": 65814.0,
+          "live": 1261.0,
+          "peak_live": 1544.0,
+          "arena_slots": 1544.0,
+          "specialized": 2432228.0,
+          "wall_ms": 1242.0459999999998,
+          "cpu_ms": 1233.1264999999999,
+          "rss_kib": 18966.0,
+          "minor_faults": 4321.5,
+          "major_faults": 0.0,
+          "kernel_us": 1189972.331
+        },
+        "samples": [
+          {
+            "instructions": 3096871.0,
+            "allocations": 67075.0,
+            "collections": 89.0,
+            "reclaimed": 65814.0,
+            "live": 1261.0,
+            "peak_live": 1544.0,
+            "arena_slots": 1544.0,
+            "specialized": 2432228.0,
+            "wall_ms": 1421.792,
+            "cpu_ms": 1412.669,
+            "rss_kib": 18952.0,
+            "minor_faults": 4320.0,
+            "major_faults": 0.0,
+            "kernel_us": 1356848.569
+          },
+          {
+            "instructions": 3096871.0,
+            "allocations": 67075.0,
+            "collections": 89.0,
+            "reclaimed": 65814.0,
+            "live": 1261.0,
+            "peak_live": 1544.0,
+            "arena_slots": 1544.0,
+            "specialized": 2432228.0,
+            "wall_ms": 1389.311,
+            "cpu_ms": 1387.367,
+            "rss_kib": 18980.0,
+            "minor_faults": 4322.0,
+            "major_faults": 0.0,
+            "kernel_us": 1344061.523
+          },
+          {
+            "instructions": 3096871.0,
+            "allocations": 67075.0,
+            "collections": 89.0,
+            "reclaimed": 65814.0,
+            "live": 1261.0,
+            "peak_live": 1544.0,
+            "arena_slots": 1544.0,
+            "specialized": 2432228.0,
+            "wall_ms": 1452.574,
+            "cpu_ms": 1439.396,
+            "rss_kib": 18824.0,
+            "minor_faults": 4321.0,
+            "major_faults": 0.0,
+            "kernel_us": 1389917.917
+          },
+          {
+            "instructions": 3096871.0,
+            "allocations": 67075.0,
+            "collections": 89.0,
+            "reclaimed": 65814.0,
+            "live": 1261.0,
+            "peak_live": 1544.0,
+            "arena_slots": 1544.0,
+            "specialized": 2432228.0,
+            "wall_ms": 1094.781,
+            "cpu_ms": 1078.886,
+            "rss_kib": 18988.0,
+            "minor_faults": 4322.0,
+            "major_faults": 0.0,
+            "kernel_us": 1035883.139
+          },
+          {
+            "instructions": 3096871.0,
+            "allocations": 67075.0,
+            "collections": 89.0,
+            "reclaimed": 65814.0,
+            "live": 1261.0,
+            "peak_live": 1544.0,
+            "arena_slots": 1544.0,
+            "specialized": 2432228.0,
+            "wall_ms": 1002.461,
+            "cpu_ms": 1001.958,
+            "rss_kib": 18984.0,
+            "minor_faults": 4322.0,
+            "major_faults": 0.0,
+            "kernel_us": 917396.314
+          },
+          {
+            "instructions": 3096871.0,
+            "allocations": 67075.0,
+            "collections": 89.0,
+            "reclaimed": 65814.0,
+            "live": 1261.0,
+            "peak_live": 1544.0,
+            "arena_slots": 1544.0,
+            "specialized": 2432228.0,
+            "wall_ms": 972.38,
+            "cpu_ms": 971.951,
+            "rss_kib": 18824.0,
+            "minor_faults": 4319.0,
+            "major_faults": 0.0,
+            "kernel_us": 936922.609
+          }
+        ]
+      },
+      "numpy": {
+        "median": {
+          "kernel_us": 1850.0,
+          "wall_ms": 95.199,
+          "cpu_ms": 94.9435,
+          "rss_kib": 24046.0,
+          "minor_faults": 6807.0,
+          "major_faults": 0.0
+        },
+        "samples": [
+          {
+            "kernel_us": 2091.0,
+            "wall_ms": 81.211,
+            "cpu_ms": 80.998,
+            "rss_kib": 24048.0,
+            "minor_faults": 6807.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 1131.0,
+            "wall_ms": 90.044,
+            "cpu_ms": 89.887,
+            "rss_kib": 24048.0,
+            "minor_faults": 6807.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 1048.0,
+            "wall_ms": 72.816,
+            "cpu_ms": 72.514,
+            "rss_kib": 24044.0,
+            "minor_faults": 6807.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 1609.0,
+            "wall_ms": 108.664,
+            "cpu_ms": 108.278,
+            "rss_kib": 24040.0,
+            "minor_faults": 6825.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 3180.0,
+            "wall_ms": 118.408,
+            "cpu_ms": 118.152,
+            "rss_kib": 24044.0,
+            "minor_faults": 6807.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 3714.0,
+            "wall_ms": 100.354,
+            "cpu_ms": 100.0,
+            "rss_kib": 24048.0,
+            "minor_faults": 6807.0,
+            "major_faults": 0.0
+          }
+        ]
+      },
+      "dense": {
+        "median": {
+          "kernel_us": 3318.0,
+          "wall_ms": 5.601,
+          "cpu_ms": 5.511,
+          "rss_kib": 2586.0,
+          "minor_faults": 780.0,
+          "major_faults": 0.0
+        },
+        "samples": [
+          {
+            "kernel_us": 3300.0,
+            "wall_ms": 5.772,
+            "cpu_ms": 5.69,
+            "rss_kib": 2604.0,
+            "minor_faults": 780.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 3336.0,
+            "wall_ms": 5.418,
+            "cpu_ms": 5.332,
+            "rss_kib": 2568.0,
+            "minor_faults": 780.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 4112.0,
+            "wall_ms": 7.91,
+            "cpu_ms": 7.826,
+            "rss_kib": 2616.0,
+            "minor_faults": 778.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 3820.0,
+            "wall_ms": 6.942,
+            "cpu_ms": 6.855,
+            "rss_kib": 2604.0,
+            "minor_faults": 780.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 3259.0,
+            "wall_ms": 5.43,
+            "cpu_ms": 5.298,
+            "rss_kib": 2568.0,
+            "minor_faults": 779.0,
+            "major_faults": 0.0
+          },
+          {
+            "kernel_us": 2994.0,
+            "wall_ms": 5.231,
+            "cpu_ms": 5.035,
+            "rss_kib": 2568.0,
+            "minor_faults": 780.0,
+            "major_faults": 0.0
+          }
+        ]
+      }
+    }
+  }
+}
