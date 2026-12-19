@@ -390,9 +390,7 @@ fn read_binary(
     left: &mut Option<u64>,
 ) -> Result<Value, String> {
     let mut data = Vec::with_capacity(n);
-    file.take(n as u64)
-        .read_to_end(&mut data)
-        .map_err(err)?;
+    file.take(n as u64).read_to_end(&mut data).map_err(err)?;
     charge(left, data.len())?;
     Ok(heap.new_bytes(&data))
 }
