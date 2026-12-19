@@ -1,5 +1,7 @@
 # Astra 0.8 · Guia da linguagem e biblioteca padrão
 
+[Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
+
 14 módulos, 67 funções e 3 constantes. Versão 0.8.0-dev. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
 
 ## Índice

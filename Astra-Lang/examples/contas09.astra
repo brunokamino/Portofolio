@@ -1,0 +1,22 @@
+class Conta:
+    def __init__(self, saldo):
+        self.saldo = saldo
+
+    @staticmethod
+    def valido(valor):
+        return valor > 0
+
+    def pagar(self, valor):
+        if not self.valido(valor):
+            raise ValueError("Valor inválido")
+        self.saldo -= valor
+        return self.saldo
+
+class ContaComTaxa(Conta):
+    def pagar(self, valor):
+        return super().pagar(valor + 2)
+
+conta = ContaComTaxa(500)
+print(type_name(conta), isinstance(conta, Conta))
+print(conta.pagar(100))
+print(issubclass(ContaComTaxa, Conta), Conta.valido(5))

@@ -32,6 +32,10 @@ pub enum Kind {
     Arrow,
     Pipe,
     Coalesce,
+    VectorAdd,
+    VectorSub,
+    VectorMul,
+    VectorDiv,
     PlusEq,
     MinusEq,
     StarEq,
@@ -97,6 +101,8 @@ pub fn needs_more_input(source: &str, blank: bool) -> bool {
 fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
     let mut delimiters: Vec<(char, Span)> = Vec::new();
     let mut continuation = None;
+    let mut query = false;
+    let mut projection = false;
     let mut tokens = Vec::new();
     let mut levels = vec![0usize];
     for (li, line) in source.lines().enumerate() {
@@ -121,6 +127,22 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
             ));
         }
         let level = *levels.last().unwrap();
+        // A fallback clause can start its own indented line after an attempt.
+        if delimiters.is_empty()
+            && i > level
+            && line.trim_start().starts_with("fallback ")
+            && tokens
+                .last()
+                .is_some_and(|t: &Token| t.kind == Kind::Newline)
+            && tokens
+                .iter()
+                .rev()
+                .skip(1)
+                .take_while(|t| t.kind != Kind::Newline)
+                .any(|t| matches!(&t.kind,Kind::Name(n) if n=="attempt"))
+        {
+            continuation = tokens.pop().map(|t| t.span);
+        }
         if !delimiters.is_empty() {
             // A physical line inside delimiters never changes the enclosing suite.
         } else if continuation.take().is_some() {
@@ -298,6 +320,15 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 ')' => Kind::RParen,
                 ',' => Kind::Comma,
                 ':' => Kind::Colon,
+                '.' if matches!(chars.get(i), Some('+' | '-' | '*' | '/')) => {
+                    i += 1;
+                    match chars[i - 1] {
+                        '+' => Kind::VectorAdd,
+                        '-' => Kind::VectorSub,
+                        '*' => Kind::VectorMul,
+                        _ => Kind::VectorDiv,
+                    }
+                }
                 '.' => Kind::Dot,
                 '[' => Kind::LBracket,
                 ']' => Kind::RBracket,
@@ -358,39 +389,60 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 },
                 _ => {}
             }
+            if kind == Kind::From
+                && matches!(
+                    tokens.last().map(|t| &t.kind),
+                    Some(Kind::Equal | Kind::Return)
+                )
+            {
+                query = true;
+            }
+            if query && matches!(&kind,Kind::Name(n) if n=="select") {
+                query = false;
+                projection = true;
+            }
             tokens.push(Token { kind, span });
         }
         if !delimiters.is_empty() {
             continue;
         }
         if let Some(t) = tokens.last() {
-            if matches!(
-                t.kind,
-                Kind::Equal
-                    | Kind::PlusEq
-                    | Kind::MinusEq
-                    | Kind::StarEq
-                    | Kind::Pipe
-                    | Kind::Coalesce
-                    | Kind::Plus
-                    | Kind::Minus
-                    | Kind::Star
-                    | Kind::Slash
-                    | Kind::FloorDiv
-                    | Kind::Percent
-                    | Kind::And
-                    | Kind::Or
-                    | Kind::EqEq
-                    | Kind::Ne
-                    | Kind::Lt
-                    | Kind::Le
-                    | Kind::Gt
-                    | Kind::Ge
-            ) {
+            if query
+                || (projection
+                    && (t.kind == Kind::Comma || matches!(&t.kind,Kind::Name(n) if n=="select")))
+                || matches!(
+                    t.kind,
+                    Kind::Equal
+                        | Kind::VectorAdd
+                        | Kind::VectorSub
+                        | Kind::VectorMul
+                        | Kind::VectorDiv
+                        | Kind::PlusEq
+                        | Kind::MinusEq
+                        | Kind::StarEq
+                        | Kind::Pipe
+                        | Kind::Coalesce
+                        | Kind::Plus
+                        | Kind::Minus
+                        | Kind::Star
+                        | Kind::Slash
+                        | Kind::FloorDiv
+                        | Kind::Percent
+                        | Kind::And
+                        | Kind::Or
+                        | Kind::EqEq
+                        | Kind::Ne
+                        | Kind::Lt
+                        | Kind::Le
+                        | Kind::Gt
+                        | Kind::Ge
+                )
+            {
                 continuation = Some(t.span);
                 continue;
             }
         }
+        projection = false;
         tokens.push(Token {
             kind: Kind::Newline,
             span: make(len + 1),

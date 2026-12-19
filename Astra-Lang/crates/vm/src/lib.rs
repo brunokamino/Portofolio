@@ -4,6 +4,8 @@ pub use session::Session;
 mod heap;
 mod native;
 mod operations;
+mod parallel;
+mod quick;
 use heap::Heap;
 pub use heap::HeapStats;
 
@@ -65,6 +67,7 @@ struct Frame {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExecutionStats {
     pub instructions: u64,
+    pub specialized: u64,
     pub heap: HeapStats,
 }
 pub struct Vm<'a> {
@@ -80,6 +83,7 @@ pub struct Vm<'a> {
     object_limit: Option<usize>,
     call_limit: usize,
     remaining: Option<u64>,
+    specialize: bool,
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
@@ -95,6 +99,11 @@ impl<'a> Vm<'a> {
                     "len" => Some(Value::Builtin(Builtin::Len)),
                     "append" => Some(Value::Builtin(Builtin::Append)),
                     "keys" => Some(Value::Builtin(Builtin::Keys)),
+                    name if astra_bytecode::Utility::lookup(name).is_some() => {
+                        Some(Value::Builtin(Builtin::Utility(
+                            astra_bytecode::Utility::lookup(name).unwrap(),
+                        )))
+                    }
                     name => astra_bytecode::exception_tag(name)
                         .map(|tag| Value::Builtin(Builtin::Exception(tag))),
                 },
@@ -117,12 +126,17 @@ impl<'a> Vm<'a> {
             object_limit: None,
             call_limit: DEFAULT_CALL_LIMIT,
             remaining: None,
+            specialize: true,
             heap: Heap::default(),
             module_states: vec![0; program.modules.len()],
         }
     }
     pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
         self.host = automation::Host { io, gui, args };
+        self
+    }
+    pub fn with_specialization(mut self, enabled: bool) -> Self {
+        self.specialize = enabled;
         self
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
@@ -155,6 +169,7 @@ impl<'a> Vm<'a> {
         output: &mut impl Write,
         observer: impl FnMut(Location, Op, usize, &[Value]) -> Result<(), String>,
     ) -> Result<ExecutionStats, RuntimeError> {
+        self.specialize = false;
         self.execute(output, observer)
     }
     fn execute(
@@ -169,6 +184,12 @@ impl<'a> Vm<'a> {
         self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
         let mut instructions = 0u64;
+        let mut fast = None;
+        let mut warmup = if self.specialize && self.remaining.is_none() {
+            64u64
+        } else {
+            u64::MAX
+        };
         let mut handlers = Vec::new();
         // Cache metadata only. Instance fields always take priority over a method.
         let mut method_cache = vec![None; self.program.constants.len().min(1024)];
@@ -195,6 +216,11 @@ impl<'a> Vm<'a> {
                         message: "VM live object limit exceeded".into(),
                     });
                 }
+            }
+            if instructions >= warmup {
+                let cache = fast.get_or_insert_with(|| quick::Cache::warm(self.program));
+                cache.batch(self, &mut instructions);
+                warmup = 0;
             }
             let frame_index = self.frames.len() - 1;
             let frame = &self.frames[frame_index];
@@ -224,6 +250,24 @@ impl<'a> Vm<'a> {
             self.frames[frame_index].ip += 1;
             instructions = instructions.saturating_add(1);
             match instruction.op {
+                Op::Unpack(n) => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let items = self
+                        .heap
+                        .snapshot(&v, &mut self.remaining)
+                        .map_err(|e| fail(&e))?;
+                    if items.len() != n {
+                        return Err(fail("unpack length mismatch"));
+                    }
+                    self.stack.extend(items);
+                }
+                Op::Parallel(id) => {
+                    let source = pop(&mut self.stack, base, location)?;
+                    let cost = self
+                        .parallel(id, source, location, output)
+                        .map_err(|e| fail(&e))?;
+                    instructions = instructions.saturating_add(cost);
+                }
                 Op::Dup => self.stack.push(self.stack.last().unwrap().clone()),
                 Op::DupPair => {
                     let n = self.stack.len();
@@ -312,6 +356,7 @@ impl<'a> Vm<'a> {
                     return Ok(ExecutionStats {
                         instructions,
                         heap: self.heap.stats(),
+                        specialized: fast.as_ref().map_or(0, |q| q.hits),
                     })
                 }
                 Op::Constant(i) => {
@@ -358,7 +403,7 @@ impl<'a> Vm<'a> {
                         .get_mut(i)
                         .ok_or_else(|| fail("invalid local index"))? = Some(value);
                 }
-                Op::Pop => {
+                Op::Recover | Op::Pop => {
                     pop(&mut self.stack, base, location)?;
                 }
                 Op::Try(target) => handlers.push(Handler {
@@ -493,7 +538,11 @@ impl<'a> Vm<'a> {
                                 return Err(fail("native functions require positional arguments"));
                             }
                             let args = &self.stack[first + 1..];
-                            let value = match builtin {
+                            let result = match builtin {
+                                Builtin::Utility(op) => {
+                                    self.heap
+                                        .utility(op, args, &mut self.remaining, self.program)
+                                }
                                 Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
                                     self.heap.convert(builtin, args, &mut self.remaining)
                                 }
@@ -516,8 +565,36 @@ impl<'a> Vm<'a> {
                                     &mut self.native_state,
                                     &mut self.remaining,
                                 ),
-                            }
-                            .map_err(|e| fail(&e))?;
+                            };
+                            let value = match result {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    use astra_bytecode::NativeFunction as F;
+                                    let recoverable = matches!(
+                                        builtin,
+                                        Builtin::Native(F::JsonLoads | F::CsvLoads)
+                                    ) || (self.host.io
+                                        && matches!(builtin, Builtin::Native(F::IoReadText)));
+                                    if recoverable
+                                        && !e.contains("limit")
+                                        && !e.contains("exceeds")
+                                        && !e.contains("budget")
+                                    {
+                                        if let Some(h) = handlers.last() {
+                                            if h.frame == frame_index
+                                                && code[h.target].op == Op::Recover
+                                            {
+                                                let h = handlers.pop().unwrap();
+                                                self.stack.truncate(h.stack_len);
+                                                self.stack.push(Value::None);
+                                                self.frames[frame_index].ip = h.target;
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                    return Err(fail(&e));
+                                }
+                            };
                             self.stack.truncate(first);
                             self.stack.push(value);
                             continue;
@@ -682,6 +759,11 @@ impl<'a> Vm<'a> {
                     };
                     let object = pop(&mut self.stack, base, location)?;
                     let value = match object {
+                        Value::Builtin(Builtin::Utility(astra_bytecode::Utility::Dict))
+                            if name == "fromkeys" =>
+                        {
+                            Value::Builtin(Builtin::Utility(astra_bytecode::Utility::FromKeys))
+                        }
                         Value::Instance(receiver) => {
                             let (class, field) = self
                                 .heap
@@ -708,7 +790,11 @@ impl<'a> Vm<'a> {
                                         id
                                     }
                                 };
-                                Value::BoundMethod { receiver, function }
+                                if self.program.classes[class].statics.contains(&function) {
+                                    Value::Function(function)
+                                } else {
+                                    Value::BoundMethod { receiver, function }
+                                }
                             }
                         }
                         Value::Class(class) => {

@@ -112,7 +112,7 @@ benchmarks must be repeated before claims about 0.6 performance. File and deskto
 ## F6 native program images
 
 `astra build file.astra` writes file.astc with embedded module bytecode. The first
-eight bytes are ASTC, version byte 2 (version 1 remains readable) and three reserved zero bytes. A little-endian
+eight bytes are ASTC, version byte 3 (versions 1 and 2 remain readable) and three reserved zero bytes. A little-endian
 u32 payload length precedes tagged UTF-8 JSON. Decoding enforces an 8 MiB image
 cap, checks version, length, operands, stack states and handler joins. Heap
 handles cannot be imported as constants. Use run, check or disassemble on the image.
@@ -142,3 +142,7 @@ The parser expands a vars group into ordinary assignments, retaining the
 location of each name. A pipeline emits its input before the callee, then
 Rotate2 and the usual Call or CallKw. Coalescing uses a conditional jump
 after comparison with None. Both expressions use verified ASTC v2 instructions.
+
+## 0.9
+
+ASTC 3 adds unpack, recovery and parallel execution instructions. Parent indices must precede their children. The on-disk program is immutable during specialization. After warm-up, guarded runs of up to 512 operations can use a local accumulator and cached dictionary slots. The normal dispatcher handles misses. See [measurements](REVISAO_09.md).

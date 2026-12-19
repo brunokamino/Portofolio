@@ -1,5 +1,7 @@
 # Validation report
 
+[0.9 — metodologia, resultados, logs e limitações](REVISAO_09.md)
+
 See the [latest native and cross-target results](#f131-multiline-syntax) and [current release status](RELEASE.md). Earlier entries below describe historical checkpoints.
 
 | Item | Result | Evidence |

@@ -1,4 +1,4 @@
-# Ferramentas da Astra 0.8
+# Ferramentas da Astra 0.9
 
 | Comando | Uso |
 | --- | --- |
@@ -16,4 +16,8 @@ No REPL, erros de execução reiniciam a sessão. Cada envio recompila o histór
 
 Mantenha o arquivo de entrada, o lock e a pasta de instalação no mesmo diretório. Módulos nativos e arquivos locais têm prioridade. O instalador aceita módulos individuais e não executa scripts de instalação.
 
-Para experimentar a extensão no VS Code, copie a pasta editors/vscode para a pasta de extensões do usuário, renomeie para brunokamino.astra-language-0.8.0 e reinicie o editor. Configure astra.executable com o caminho do binário se necessário. Ative apenas em espaços de trabalho confiáveis. A extensão oferece diagnósticos durante a edição.
+Para experimentar a extensão no VS Code, copie a pasta editors/vscode para a pasta de extensões do usuário, renomeie para brunokamino.astra-language-0.9.0 e reinicie o editor. Configure astra.executable com o caminho do binário se necessário. Ative apenas em espaços de trabalho confiáveis. A extensão oferece diagnósticos durante a edição.
+
+## 0.9
+
+`astra run programa.astra --stats 2>vm.log` grava os contadores da VM principal em stderr. O campo `specialized` conta instruções lógicas no caminho especializado. Use `--no-specialize` para comparar o mesmo programa com a execução genérica. O depurador, o perfilador e a execução com limite de passos usam a execução genérica.

@@ -18,6 +18,7 @@ pub fn compile_with_modules(
         program: Program::default(),
         slots: HashMap::new(),
         locals: None,
+        base_class: None,
         loops: Vec::new(),
         try_depth: 0,
         contexts: BTreeMap::new(),
@@ -70,6 +71,11 @@ impl LocalScope {
         for stmt in body {
             match &stmt.kind {
                 StmtKind::Assign(name, _) => self.add(name),
+                StmtKind::Unpack(names, _) => {
+                    for n in names {
+                        self.add(n)
+                    }
+                }
                 StmtKind::With { alias, body, .. } => {
                     self.add(alias);
                     self.add(&format!("$ctx{}:{}", stmt.span.line, stmt.span.column));
@@ -125,6 +131,7 @@ struct Compiler {
     program: Program,
     slots: HashMap<String, usize>,
     locals: Option<LocalScope>,
+    base_class: Option<usize>,
     loops: Vec<LoopScope>,
     try_depth: usize,
     contexts: BTreeMap<usize, String>,
@@ -254,9 +261,34 @@ impl Compiler {
             }
         }
     }
+    fn unpack(&mut self, names: &[String], span: Span) {
+        self.emit(Op::Unpack(names.len()), span);
+        for n in names.iter().rev() {
+            self.store_name(n, span);
+        }
+    }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
         match &stmt.kind {
+            StmtKind::Unpack(names, e) => {
+                self.expression(e);
+                self.unpack(names, span);
+            }
+            StmtKind::Parallel(n, seq, body) => {
+                if !module_level || self.namespace.is_some() {
+                    return Err(Diagnostic::new(
+                        span,
+                        "parallel for requires entry module scope",
+                    ));
+                }
+                let id =
+                    self.function_body("<parallel>", std::slice::from_ref(n), &[], body, span)?;
+                if self.program.functions[id].generator {
+                    return Err(Diagnostic::new(span, "parallel body cannot yield"));
+                }
+                self.expression(seq);
+                self.emit(Op::Parallel(id), span);
+            }
             StmtKind::Assign(name, value) => {
                 self.expression(value);
                 self.store_name(name, span);
@@ -305,6 +337,28 @@ impl Compiler {
                 if !module_level {
                     return Err(Diagnostic::new(span, "classes must be at module level"));
                 }
+                let base_id = if let Some(base) = parent {
+                    let key = self
+                        .namespace
+                        .as_ref()
+                        .map(|n| format!("{n}::{base}"))
+                        .unwrap_or_else(|| base.clone());
+                    let parent = self
+                        .program
+                        .classes
+                        .iter()
+                        .rposition(|c| c.name == key)
+                        .ok_or_else(|| {
+                            Diagnostic::new(
+                                span,
+                                "base class must be declared earlier in this module",
+                            )
+                        })?;
+                    Some(parent)
+                } else {
+                    None
+                };
+                let mut statics = vec![];
                 let mut methods: Vec<(String, usize)> = Vec::new();
                 for stmt in body {
                     match &stmt.kind {
@@ -315,13 +369,22 @@ impl Compiler {
                             defaults,
                             body,
                         } => {
-                            if !decorators.is_empty() {
+                            let is_static =
+                                matches!(decorators.as_slice(),[d] if d=="staticmethod");
+                            if is_static && method == "__init__" {
+                                return Err(Diagnostic::new(
+                                    stmt.span,
+                                    "initializer cannot be static",
+                                ));
+                            }
+                            self.base_class = if is_static { None } else { base_id };
+                            if !decorators.is_empty() && !is_static {
                                 return Err(Diagnostic::new(
                                     stmt.span,
                                     "method decorators are unsupported",
                                 ));
                             }
-                            if params.is_empty() {
+                            if params.is_empty() && !is_static {
                                 return Err(Diagnostic::new(
                                     stmt.span,
                                     "method requires a receiver parameter",
@@ -337,6 +400,9 @@ impl Compiler {
                                 body,
                                 stmt.span,
                             )?;
+                            if is_static {
+                                statics.push(id);
+                            }
                             methods.push((method.clone(), id));
                         }
                         StmtKind::Pass => {}
@@ -348,32 +414,22 @@ impl Compiler {
                         }
                     }
                 }
-                if let Some(base) = parent {
-                    let key = self
-                        .namespace
-                        .as_ref()
-                        .map(|n| format!("{n}::{base}"))
-                        .unwrap_or_else(|| base.clone());
-                    let parent = self
-                        .program
-                        .classes
-                        .iter()
-                        .rev()
-                        .find(|c| c.name == key)
-                        .ok_or_else(|| {
-                            Diagnostic::new(
-                                span,
-                                "base class must be declared earlier in this module",
-                            )
-                        })?;
+                self.base_class = None;
+                if let Some(index) = base_id {
+                    let parent = &self.program.classes[index];
                     for (n, id) in &parent.methods {
                         if !methods.iter().any(|(m, _)| m == n) {
+                            if parent.statics.contains(id) {
+                                statics.push(*id);
+                            }
                             methods.push((n.clone(), *id));
                         }
                     }
                 }
                 let id = self.program.classes.len();
                 self.program.classes.push(Class {
+                    parent: base_id,
+                    statics,
                     name: self
                         .namespace
                         .as_ref()
@@ -715,6 +771,9 @@ impl Compiler {
         if piped {
             self.emit(Op::Rotate2, span);
         }
+        self.arguments(args, keywords, piped, span);
+    }
+    fn arguments(&mut self, args: &[Expr], keywords: &[String], piped: bool, span: Span) {
         for arg in args {
             self.expression(arg);
         }
@@ -757,11 +816,11 @@ impl Compiler {
             ExprKind::Lambda(params, body) => self.anonymous(params, body, None),
             ExprKind::Comprehension {
                 source,
-                name,
+                names,
                 item,
                 filter,
             } => {
-                self.anonymous(&["$iter".into()], item, Some((name, filter.as_deref())));
+                self.anonymous(&["$iter".into()], item, Some((names, filter.as_deref())));
                 self.expression(source);
                 self.emit(Op::Call(1), span);
             }
@@ -810,6 +869,24 @@ impl Compiler {
                 self.emit(Op::GetAttr(attr), span);
             }
             ExprKind::Call(callee, args, keywords) => {
+                if let (Some(base), ExprKind::Attr(receiver, n)) = (self.base_class, &callee.kind) {
+                    if matches!(&receiver.kind,ExprKind::Call(f,a,_) if a.is_empty() && matches!(&f.kind,ExprKind::Name(s) if s=="super"))
+                    {
+                        self.emit_constant(Value::Class(base), span);
+                        let index = self.constant(Value::Str(n.clone()));
+                        self.emit(Op::GetAttr(index), span);
+                        let parent = &self.program.classes[base];
+                        let bound = !parent
+                            .methods
+                            .iter()
+                            .any(|(k, id)| k == n && parent.statics.contains(id));
+                        if bound {
+                            self.emit(Op::LoadLocal(0), span);
+                        }
+                        self.arguments(args, keywords, bound, span);
+                        return;
+                    }
+                }
                 self.call(callee, args, keywords, false, span);
             }
             ExprKind::Unary(operator, value) => {
@@ -823,7 +900,34 @@ impl Compiler {
                     span,
                 );
             }
+            ExprKind::Binary(Binary::Attempt, left, right) => {
+                let catch = self.emit(Op::Try(0), span);
+                self.expression(left);
+                self.emit(Op::EndTry, span);
+                let done = self.emit(Op::Jump(0), span);
+                self.patch(catch);
+                self.emit(Op::Recover, span);
+                self.expression(right);
+                self.patch(done);
+            }
             ExprKind::Binary(operator, left, right) => {
+                let helper = match operator {
+                    Binary::In => Some("$in"),
+                    Binary::NotIn => Some("$notin"),
+                    Binary::VectorAdd => Some("$add"),
+                    Binary::VectorSub => Some("$sub"),
+                    Binary::VectorMul => Some("$mul"),
+                    Binary::VectorDiv => Some("$div"),
+                    _ => None,
+                };
+                if let Some(name) = helper {
+                    let slot = self.global_slot(name);
+                    self.emit(Op::LoadGlobal(slot), span);
+                    self.expression(left);
+                    self.expression(right);
+                    self.emit(Op::Call(2), span);
+                    return;
+                }
                 self.expression(left);
                 if *operator == Binary::Pipe {
                     if let ExprKind::Call(callee, args, keywords) = &right.kind {
@@ -872,7 +976,7 @@ impl Compiler {
                             Binary::Le => Op::Le,
                             Binary::Gt => Op::Gt,
                             Binary::Ge => Op::Ge,
-                            Binary::And | Binary::Or | Binary::Pipe | Binary::Coalesce => {
+                            _ => {
                                 unreachable!()
                             }
                         },

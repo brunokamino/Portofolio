@@ -25,7 +25,19 @@ impl Heap {
                     | "replace"
             ),
             Value::List(_) => matches!(name, "append" | "pop" | "reverse"),
-            Value::Dict(_) => matches!(name, "get" | "keys" | "values"),
+            Value::Dict(_) => matches!(
+                name,
+                "get"
+                    | "keys"
+                    | "values"
+                    | "pop"
+                    | "popitem"
+                    | "setdefault"
+                    | "items"
+                    | "update"
+                    | "copy"
+                    | "clear"
+            ),
             _ => false,
         }
     }
@@ -109,6 +121,7 @@ impl Heap {
                 charge(budget, d.entries.len())?;
                 self.new_list(d.entries.iter().map(|(_, v)| v.clone()).collect())
             }
+            (Dict(id), _, _) => self.mapping(id, name, args, budget)?,
             _ => return Err(format!("invalid arguments for {name}")),
         };
         if matches!(&result, Str(s) if s.len()>MAX_TEXT) {

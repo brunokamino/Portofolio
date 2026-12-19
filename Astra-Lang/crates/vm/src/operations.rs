@@ -45,7 +45,7 @@ fn compare_int_float(i: i64, f: f64) -> Option<Ordering> {
         ord => Some(ord),
     }
 }
-fn compare(a: &Value, b: &Value) -> Option<Ordering> {
+pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Int(a), Value::Int(b)) => Some(a.cmp(b)),
         (Value::Float(a), Value::Float(b)) => a.partial_cmp(b),

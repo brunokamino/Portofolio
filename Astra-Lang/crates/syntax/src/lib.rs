@@ -67,6 +67,13 @@ pub enum Binary {
     Or,
     Pipe,
     Coalesce,
+    In,
+    NotIn,
+    VectorAdd,
+    VectorSub,
+    VectorMul,
+    VectorDiv,
+    Attempt,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
@@ -84,7 +91,7 @@ pub enum ExprKind {
     Lambda(Vec<String>, Box<Expr>),
     Comprehension {
         item: Box<Expr>,
-        name: String,
+        names: Vec<String>,
         source: Box<Expr>,
         filter: Option<Box<Expr>>,
     },
@@ -108,6 +115,8 @@ pub struct Catch {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
     Assign(String, Expr),
+    Unpack(Vec<String>, Expr),
+    Parallel(String, Expr, Vec<Stmt>),
     Update(Box<Expr>, Binary, Box<Expr>),
     Yield(Expr),
     Match(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),

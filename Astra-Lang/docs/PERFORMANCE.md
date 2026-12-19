@@ -1,5 +1,7 @@
 # Performance gate before expanding Astra
 
+[0.9 — metodologia, resultados, logs e limitações](REVISAO_09.md)
+
 ## Decision
 
 Move performance work ahead of F5.3 (exceptions and the standard library). Avoid an unmeasured rewrite: preserve the parsed language, compiler/bytecode API, checked arithmetic, diagnostics, GC invariants and step-budget semantics. Establish native same-host comparisons and profile hot paths before committing to a new Value layout, compact encoding, superinstructions, specialization, register VM or JIT. A source-level speed claim needs identical outputs and a reproducible workload.

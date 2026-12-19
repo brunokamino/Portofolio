@@ -1,0 +1,232 @@
+//! Per-execution specialization for verified straight-line bytecode.
+//! Misses leave the failing instruction untouched for the ordinary dispatcher.
+use super::*;
+use astra_bytecode::{Instruction, IteratorValue};
+
+#[derive(Default)]
+pub(super) struct Cache {
+    // Only offsets and integer expressions, never live heap handles.
+    fields: Vec<Option<usize>>,
+    functions: Vec<Option<Vec<(Op, i64)>>>,
+    pub hits: u64,
+}
+fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
+    match op {
+        Op::Add => a.checked_add(b),
+        Op::Sub => a.checked_sub(b),
+        Op::Mul => a.checked_mul(b),
+        Op::Mod if a >= 0 && b > 0 => Some(a % b),
+        _ => None,
+    }
+}
+impl Cache {
+    pub fn warm(p: &Program) -> Self {
+        let functions = p
+            .functions
+            .iter()
+            .take(1024)
+            .map(|f| {
+                if f.generator || f.arity != 1 || f.code.len() > 16 {
+                    return None;
+                }
+                let [Instruction {
+                    op: Op::LoadLocal(0),
+                    ..
+                }, ops @ .., Instruction { op: Op::Return, .. }] = &f.code[..]
+                else {
+                    return None;
+                };
+                if ops.len() % 2 != 0 {
+                    return None;
+                }
+                ops.chunks_exact(2)
+                    .map(|pair| {
+                        let Op::Constant(k) = pair[0].op else {
+                            return None;
+                        };
+                        let Value::Int(n) = p.constants[k] else {
+                            return None;
+                        };
+                        let op = pair[1].op;
+                        matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Mod).then_some((op, n))
+                    })
+                    .collect()
+            })
+            .collect();
+        Self {
+            fields: vec![None; p.constants.len().min(2048)],
+            functions,
+            hits: 0,
+        }
+    }
+
+    // No heap allocation, frame transfer or observable host work inside a batch.
+    // A bounded batch returns regularly to the ordinary VM safe point.
+    #[inline(never)]
+    pub fn batch(&mut self, vm: &mut Vm<'_>, instructions: &mut u64) {
+        let can_call = vm.frames.len() <= vm.call_limit;
+        let frame = vm.frames.last_mut().unwrap();
+        let code = frame
+            .function
+            .map_or(&vm.program.code, |i| &vm.program.functions[i].code);
+        let stack = &mut vm.stack;
+        let mut ip = frame.ip;
+        let mut cost = 0u64;
+        for _ in 0..512 {
+            let len = stack.len();
+            let op = code[ip].op;
+            match op {
+                Op::LoadGlobal(i) => {
+                    let Some(v) = &vm.globals[i] else { break };
+                    if let Value::Dict(id) = v {
+                        if let [Instruction {
+                            op: Op::Constant(k),
+                            ..
+                        }, next, ..] = &code[ip + 1..]
+                        {
+                            if let (Value::Str(key), Some(cache)) =
+                                (&vm.program.constants[*k], self.fields.get_mut(*k))
+                            {
+                                if matches!(next.op, Op::GetIndex | Op::StoreIndex) {
+                                    let Some(slot) = vm.heap.cached_entry(*id, key, cache) else {
+                                        break;
+                                    };
+                                    if next.op == Op::GetIndex {
+                                        stack.push(slot.clone())
+                                    } else {
+                                        *slot = stack.pop().unwrap();
+                                    }
+                                    cost += 3;
+                                    ip += 3;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    stack.push(v.clone());
+                }
+                Op::LoadLocal(i) => {
+                    let Some(v) = &frame.locals[i] else { break };
+                    stack.push(v.clone());
+                }
+                Op::StoreGlobal(i) => vm.globals[i] = stack.pop(),
+                Op::StoreLocal(i) => frame.locals[i] = stack.pop(),
+                Op::Constant(k) => {
+                    let Value::Int(v) = vm.program.constants[k] else {
+                        break;
+                    };
+                    if let Some(Value::Int(x)) = stack.last_mut() {
+                        if let Some(n) = calc(code[ip + 1].op, *x, v) {
+                            *x = n;
+                            ip += 2;
+                            cost += 2;
+                            continue;
+                        }
+                    }
+                    stack.push(Value::Int(v))
+                }
+                Op::Add | Op::Mul | Op::Sub | Op::Mod => {
+                    let (Value::Int(x), Value::Int(y)) = (&stack[len - 2], &stack[len - 1]) else {
+                        break;
+                    };
+                    let Some(n) = calc(op, *x, *y) else { break };
+                    stack.pop();
+                    stack[len - 2] = Value::Int(n);
+                }
+                Op::IndexGlobals(a, b) => {
+                    let (Some(Value::List(id)), Some(Value::Int(i))) =
+                        (&vm.globals[a], &vm.globals[b])
+                    else {
+                        break;
+                    };
+                    let Some(value) = vm.heap.list(*id).ok().and_then(|v| v.get(*i as usize))
+                    else {
+                        break;
+                    };
+                    stack.push(value.clone());
+                }
+                Op::StoreIndex => {
+                    let (Value::List(id), Value::Int(i)) = (&stack[len - 2], &stack[len - 1])
+                    else {
+                        break;
+                    };
+                    let Some(slot) = vm
+                        .heap
+                        .list_mut(*id)
+                        .ok()
+                        .and_then(|v| v.get_mut(*i as usize))
+                    else {
+                        break;
+                    };
+                    stack.truncate(len - 2);
+                    *slot = stack.pop().unwrap();
+                }
+                Op::GetAttr(k) => {
+                    let (Some(Value::Instance(id)), Value::Str(name)) =
+                        (stack.last(), &vm.program.constants[k])
+                    else {
+                        break;
+                    };
+                    let Ok((_, Some(value))) = vm.heap.instance_attr(*id, name) else {
+                        break;
+                    };
+                    stack[len - 1] = value;
+                }
+                Op::StoreAttr(k) => {
+                    let (Some(Value::Instance(id)), Value::Str(name)) =
+                        (stack.last(), &vm.program.constants[k])
+                    else {
+                        break;
+                    };
+                    let id = *id;
+                    stack.pop();
+                    vm.heap
+                        .set_instance_attr(id, name, stack.pop().unwrap())
+                        .expect("live instance");
+                }
+                Op::Call(1) if can_call => {
+                    let (Value::Function(id), Value::Int(x)) = (&stack[len - 2], &stack[len - 1])
+                    else {
+                        break;
+                    };
+                    let Some(Some(ops)) = self.functions.get(*id) else {
+                        break;
+                    };
+                    let Some(n) = ops.iter().try_fold(*x, |v, &(op, b)| calc(op, v, b)) else {
+                        break;
+                    };
+                    cost += vm.program.functions[*id].code.len() as u64;
+                    stack.pop();
+                    stack[len - 2] = Value::Int(n);
+                }
+                Op::ForGlobal(slot, exit) | Op::ForLocal(slot, exit) => {
+                    let Some(Value::Iterator(IteratorValue::Range(it))) = stack.last_mut() else {
+                        break;
+                    };
+                    if let Some(v) = it.next_item() {
+                        if matches!(op, Op::ForGlobal(..)) {
+                            vm.globals[slot] = Some(Value::Int(v))
+                        } else {
+                            frame.locals[slot] = Some(Value::Int(v))
+                        }
+                    } else {
+                        ip = exit;
+                        cost += 1;
+                        break;
+                    }
+                }
+                Op::Jump(to) => {
+                    ip = to;
+                    cost += 1;
+                    continue;
+                }
+                _ => break,
+            }
+            cost += 1;
+            ip += 1;
+        }
+        frame.ip = ip;
+        self.hits += cost;
+        *instructions = instructions.saturating_add(cost);
+    }
+}

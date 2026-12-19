@@ -1,0 +1,28 @@
+# Valores inteiros em centavos.
+pagamentos = [
+    {"carteira": "ADM", "valor": 15000},
+    {"carteira": "BPG", "valor": 8000},
+    {"carteira": "ADM", "valor": 5000},
+    {"carteira": "BPG", "valor": 0},
+]
+
+resumo =
+    from pagamentos
+    where valor > 0
+    group by carteira
+    order by total desc
+    select
+        carteira,
+        sum(valor) as total,
+        count() as quantidade,
+        avg(valor) as media
+
+for linha in resumo:
+    print(linha["carteira"], linha["total"], linha["quantidade"])
+
+totais = {r["carteira"]: r["total"] for r in resumo}
+for nome, valor in totais.items():
+    if nome in ["ADM", "BPG"]:
+        print(f"{nome} = {valor} centavos")
+
+print(sorted(totais.values()) .* 2)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 em desenvolvimento
+
+- **F13.2–10** — mapas, compreensões, desempacotamento, testes de pertinência, agregações, especialização da VM, cache e reaproveitamento de memória do coletor.
+- **F14** — consultas, operações vetoriais, recuperação seletiva e laços paralelos isolados.
+- **Objetos** — `super()`, `@staticmethod`, `isinstance`, `issubclass` e `type_name`.
+- **Correções e compatibilidade** — verificação de ancestrais antes da execução e proteção do cache contra mudanças de chave. ASTC 3 lê imagens 1 e 2. Recompile o código para leitores antigos. Veja a [revisão](docs/REVISAO_09.md).
+
 ## 0.8.0 em desenvolvimento
 
 - **F13.1** — declarações em grupo com `vars:`, valor padrão com `??` e encadeamento com `|>`. Listas, dicionários, chamadas, assinaturas e atribuições aceitam múltiplas linhas.

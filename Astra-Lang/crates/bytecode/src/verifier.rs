@@ -55,9 +55,19 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             });
         }
     }
-    for class in &program.classes {
-        for (_, id) in &class.methods {
-            if !program.functions.get(*id).is_some_and(|f| f.arity > 0) {
+    for (id, class) in program.classes.iter().enumerate() {
+        if class.parent.is_some_and(|p| p >= id) {
+            return Err(VerificationError {
+                location: default_location,
+                message: "invalid class hierarchy".into(),
+            });
+        }
+
+        for (name, id) in &class.methods {
+            let is_static = class.statics.contains(id);
+            if !program.functions.get(*id).is_some_and(|f| {
+                (f.arity > 0 || is_static) && (name != "__init__" || (!is_static && !f.generator))
+            }) {
                 return Err(VerificationError {
                     location: default_location,
                     message: "invalid method function".into(),
@@ -126,6 +136,16 @@ fn verify_chunk(
     for instruction in code {
         let op = instruction.op;
         let message = match op {
+            Op::Unpack(n) if !(2..=256).contains(&n) => Some("invalid binding count"),
+            Op::Parallel(id)
+                if local_count.is_some()
+                    || !program
+                        .functions
+                        .get(id)
+                        .is_some_and(|f| f.arity == 1 && !f.generator) =>
+            {
+                Some("invalid parallel function")
+            }
             Op::CallKw(n, i)
                 if !program
                     .keywords
@@ -215,6 +235,8 @@ fn verify_chunk(
             | Op::ImportModule(_) => (0, 0, 1),
             Op::Dup | Op::IsException(_) => (1, 0, 1),
             Op::DupPair => (2, 0, 2),
+            Op::Unpack(n) => (1, 1, n),
+            Op::Parallel(_) | Op::Recover => (1, 1, 0),
             Op::Rotate2 => (2, 2, 2),
             Op::Rotate3 => (3, 3, 3),
             Op::Slice => (4, 4, 1),

@@ -12,10 +12,14 @@ fn reads(expr: &Expr, name: &str) -> bool {
         Lambda(params, body) => !params.iter().any(|n| n == name) && has(body),
         Comprehension {
             source,
-            name: n,
+            names: n,
             item,
             filter,
-        } => has(source) || (n != name && (has(item) || filter.as_deref().is_some_and(has))),
+        } => {
+            has(source)
+                || (!n.iter().any(|v| v == name)
+                    && (has(item) || filter.as_deref().is_some_and(has)))
+        }
         List(items) | Format(items) => items.iter().any(has),
         Slice(x, parts) => has(x) || parts.iter().any(has),
         Call(callee, args, _) => has(callee) || args.iter().any(has),
@@ -27,7 +31,7 @@ impl Compiler {
         &mut self,
         params: &[String],
         body: &Expr,
-        iteration: Option<(&str, Option<&Expr>)>,
+        iteration: Option<(&[String], Option<&Expr>)>,
     ) {
         let span = body.span;
         let mut scope = LocalScope::default();
@@ -37,7 +41,9 @@ impl Compiler {
         let mut captures = 0;
         if let Some(outer) = &self.locals {
             for (slot, n) in outer.names.iter().enumerate() {
-                if scope.slots.contains_key(n) || iteration.is_some_and(|(target, _)| target == n) {
+                if scope.slots.contains_key(n)
+                    || iteration.is_some_and(|(target, _)| target.contains(n))
+                {
                     continue;
                 }
                 if reads(body, n)
@@ -57,12 +63,19 @@ impl Compiler {
                 }
             }
         }
-        if let Some((n, _)) = iteration {
-            scope.add(n);
+        if let Some((names, _)) = iteration {
+            for n in names {
+                scope.add(n);
+            }
+            if names.len() > 1 {
+                scope.add("$row");
+            }
         }
         let outer = self.locals.replace(scope);
         let previous = std::mem::take(&mut self.program.code);
-        if let Some((target, test)) = iteration {
+        let base = self.base_class.take();
+        if let Some((names, test)) = iteration {
+            let target = if names.len() == 1 { &names[0] } else { "$row" };
             self.emit(Op::BuildList(0), span);
             self.emit(Op::LoadLocal(0), span);
             self.emit(Op::GetIter, span);
@@ -70,6 +83,10 @@ impl Compiler {
                 Op::ForLocal(self.local_slot(target).expect("iteration slot"), 0),
                 span,
             );
+            if names.len() > 1 {
+                self.emit(Op::LoadLocal(self.local_slot(target).unwrap()), span);
+                self.unpack(names, span);
+            }
             let skip = test.map(|cond| {
                 self.expression(cond);
                 let j = self.emit(Op::JumpIfFalse(0), span);
@@ -90,6 +107,7 @@ impl Compiler {
             self.expression(body);
         }
         self.emit(Op::Return, span);
+        self.base_class = base;
         let code = std::mem::replace(&mut self.program.code, previous);
         let locals = std::mem::replace(&mut self.locals, outer)
             .expect("anonymous scope")

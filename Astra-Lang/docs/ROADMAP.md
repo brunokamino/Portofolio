@@ -94,8 +94,17 @@ See [STDLIB.md](STDLIB.md) for the prioritized library roadmap and [STDLIB_INVEN
 F13.1 adds multiline expressions, declaration groups, None fallback and
 pipelines. See [declarations.astra](../examples/declarations.astra) and
 [language rules](LANGUAGE.md#f131-multiline-expressions-and-declarations).
-Additional dictionary APIs and bytecode specialization remain future work.
+
+## Astra 0.9 development cycle
+
+- F13.2–6 — dictionary methods, comprehensions, unpacking, membership and sequence functions.
+- F13.7–9 — adaptive execution, guarded slot cache and reusable GC buffers.
+- F13.10 — evaluated a local accumulator and retained the stack VM.
+- F14 — in-memory queries, numeric vectors, attempt and parallel for.
+- Objects — lexical super, static methods and ancestry checks.
+
+See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 
 ## F16 preview · per-user distribution
 
-The Astra 0.8 preview includes Language and Runtime installers and a portable Python launcher. See [installation](INSTALACAO.md) and [release checks](RELEASE.md). This standalone deliverable does not close the remaining F13–F15 work. Native Windows and macOS validation, signing and upgrade support are open.
+The Astra 0.8 preview includes Language and Runtime installers and a portable Python launcher. See [installation](INSTALACAO.md) and [release checks](RELEASE.md). This standalone deliverable does not close the remaining F15 work. Native Windows and macOS validation, signing and upgrade support are open.

@@ -32,7 +32,7 @@ impl Key {
         }
     }
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Dictionary {
     entries: Vec<(Key, Value)>,
     index: HashMap<Key, usize>,
@@ -69,6 +69,8 @@ impl Dictionary {
         self.position(key).map(|i| &self.entries[i].1)
     }
 }
+mod extras;
+mod query;
 mod sequences;
 pub(super) struct Suspension {
     pub function: usize,
@@ -134,6 +136,8 @@ pub struct HeapStats {
 pub struct Heap {
     objects: Vec<Option<Object>>,
     free: Vec<usize>,
+    marks: Vec<bool>,
+    work: Vec<usize>,
     stats: HeapStats,
     since_collection: usize,
     min_threshold: usize,
@@ -144,6 +148,8 @@ impl Default for Heap {
         Self {
             objects: Vec::new(),
             free: Vec::new(),
+            marks: vec![],
+            work: vec![],
             stats: HeapStats::default(),
             since_collection: 0,
             min_threshold: 256,
@@ -274,8 +280,11 @@ impl Heap {
     }
     // Called only at instruction boundaries, with all VM roots present.
     pub fn collect<'a>(&mut self, roots: impl IntoIterator<Item = &'a Value>) {
-        let mut marked = vec![false; self.objects.len()];
-        let mut pending: Vec<usize> = roots.into_iter().filter_map(handle).collect();
+        let marked = &mut self.marks;
+        marked.clear();
+        marked.resize(self.objects.len(), false);
+        let pending = &mut self.work;
+        pending.extend(roots.into_iter().filter_map(handle));
         while let Some(id) = pending.pop() {
             if id >= marked.len() || marked[id] {
                 continue;
@@ -316,6 +325,26 @@ impl Heap {
     }
     pub(super) fn dict_entries(&self, id: usize) -> Result<&[(Key, Value)], String> {
         Ok(&self.dict(id)?.entries)
+    }
+    // Validate the key on every hit: removal, insertion or a different receiver
+    // can change the offset even when the same bytecode site is executed.
+    pub(super) fn cached_entry(
+        &mut self,
+        id: usize,
+        key: &str,
+        cache: &mut Option<usize>,
+    ) -> Option<&mut Value> {
+        let dict = self.dict_mut(id).ok()?;
+        let i = if let Some(i) =
+            cache.filter(|&i| matches!(dict.entries.get(i),Some((Key::Str(s),_)) if s==key))
+        {
+            i
+        } else {
+            let i = dict.position(&Key::Str(key.to_owned()))?;
+            *cache = Some(i);
+            i
+        };
+        Some(&mut dict.entries[i].1)
     }
     pub fn new_instance(&mut self, class: usize) -> Value {
         Value::Instance(self.allocate(Object::Instance {

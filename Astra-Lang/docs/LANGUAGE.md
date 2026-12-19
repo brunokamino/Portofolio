@@ -1,5 +1,7 @@
 # Astra language specification (draft)
 
+[Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
+
 ## Source and statements
 - UTF-8 source, identifiers restricted to ASCII letters, digits and underscores (first character cannot be a digit).
 - One statement per logical line. Blank and comment-only lines are ignored.

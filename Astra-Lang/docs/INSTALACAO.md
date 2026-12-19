@@ -1,4 +1,4 @@
-# Astra 0.8.0-dev · Instalação e uso com Python
+# Astra 0.9.0-dev · Instalação e uso com Python
 
 Escolha uma edição. As duas incluem a mesma VM Rust, compilador, console interativo, bibliotecas e integração opcional com Python. Nenhuma requer Python para executar código Astra diretamente.
 
@@ -16,16 +16,16 @@ Extraia o ZIP da edição desejada e abra o instalador .exe. Confirme o destino.
 .\astra.exe repl
 ```
 
-O destino padrão fica em %LOCALAPPDATA%\Programs\Astra-Language-0.8.0-dev ou %LOCALAPPDATA%\Programs\Astra-Runtime-0.8.0-dev. A build é experimental e não tem assinatura de distribuidor.
+O destino padrão fica em %LOCALAPPDATA%\Programs\Astra-Language-0.9.0-dev ou %LOCALAPPDATA%\Programs\Astra-Runtime-0.9.0-dev. A build é experimental e não tem assinatura de distribuidor.
 
 ## Linux x64 e macOS Apple Silicon
 
 Extraia o ZIP e, na pasta do instalador, execute o arquivo .run da sua edição. Exemplo para Linux com o kit completo.
 
 ```sh
-chmod +x Astra-Language-0.8.0-dev-linux-x86_64.run
-./Astra-Language-0.8.0-dev-linux-x86_64.run
-cd ~/.local/opt/Astra-Language-0.8.0-dev
+chmod +x Astra-Language-0.9.0-dev-linux-x86_64.run
+./Astra-Language-0.9.0-dev-linux-x86_64.run
+cd ~/.local/opt/Astra-Language-0.9.0-dev
 ./astra run examples/total.astra
 ./astra repl
 ```

@@ -6,9 +6,86 @@ pub use native::{NativeFunction, NativeModule};
 pub use verifier::{verify, VerificationError, Verified};
 
 use std::fmt;
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Utility {
+    FromKeys,
+    Sum,
+    Min,
+    Max,
+    Sorted,
+    Zip,
+    Enumerate,
+    Dict,
+    IsInstance,
+    IsSubclass,
+    TypeName,
+    Delete,
+    BuildDict,
+    BuildSet,
+    Query,
+    Contains,
+    NotIn,
+    VectorAdd,
+    VectorSub,
+    VectorMul,
+    VectorDiv,
+}
+impl Utility {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FromKeys => "dict.fromkeys",
+            Self::Sum => "sum",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::Sorted => "sorted",
+            Self::Zip => "zip",
+            Self::Enumerate => "enumerate",
+            Self::Dict => "dict",
+            Self::IsInstance => "isinstance",
+            Self::IsSubclass => "issubclass",
+            Self::TypeName => "type_name",
+            Self::Delete => "$delete",
+            Self::BuildDict => "$dict",
+            Self::BuildSet => "$set",
+            Self::Query => "$query",
+            Self::Contains => "$in",
+            Self::NotIn => "$notin",
+            Self::VectorAdd => "$add",
+            Self::VectorSub => "$sub",
+            Self::VectorMul => "$mul",
+            Self::VectorDiv => "$div",
+        }
+    }
+    pub fn lookup(name: &str) -> Option<Self> {
+        match name {
+            "sum" => Some(Self::Sum),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            "sorted" => Some(Self::Sorted),
+            "zip" => Some(Self::Zip),
+            "enumerate" => Some(Self::Enumerate),
+            "dict" => Some(Self::Dict),
+            "isinstance" => Some(Self::IsInstance),
+            "issubclass" => Some(Self::IsSubclass),
+            "type_name" => Some(Self::TypeName),
+            "$delete" => Some(Self::Delete),
+            "$dict" => Some(Self::BuildDict),
+            "$set" => Some(Self::BuildSet),
+            "$query" => Some(Self::Query),
+            "$in" => Some(Self::Contains),
+            "$notin" => Some(Self::NotIn),
+            "$add" => Some(Self::VectorAdd),
+            "$sub" => Some(Self::VectorSub),
+            "$mul" => Some(Self::VectorMul),
+            "$div" => Some(Self::VectorDiv),
+            _ => None,
+        }
+    }
+}
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
+    Utility(Utility),
     Exception(u8),
     Tuple,
     Bytes,
@@ -195,6 +272,7 @@ impl fmt::Display for Value {
                     Builtin::Len => "len",
                     Builtin::Append => "append",
                     Builtin::Keys => "keys",
+                    Builtin::Utility(f) => f.name(),
                     Builtin::Native(function) => function.name(),
                 }
             ),
@@ -216,6 +294,9 @@ impl fmt::Display for Value {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
+    Unpack(usize),
+    Parallel(usize),
+    Recover,
     Dup,
     DupPair,
     Rotate2,
@@ -296,6 +377,10 @@ pub struct Function {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Class {
+    #[serde(default)]
+    pub statics: Vec<usize>,
+    #[serde(default)]
+    pub parent: Option<usize>,
     pub name: String,
     pub methods: Vec<(String, usize)>,
 }

@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.8.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.9.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--no-specialize] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -65,6 +65,7 @@ fn launch() -> Result<(), String> {
     let mut budget = None;
     let mut heap_limit = None;
     let mut stats = false;
+    let mut specialize = true;
     let mut allow_io = false;
     let mut gui = false;
     let mut argv = Vec::new();
@@ -99,6 +100,7 @@ fn launch() -> Result<(), String> {
                 break;
             }
             "--stats" if !stats => stats = true,
+            "--no-specialize" => specialize = false,
             _ => return Err(format!("invalid arguments\n{HELP}")),
         }
         i += 1;
@@ -138,7 +140,9 @@ fn launch() -> Result<(), String> {
         "check" => println!("{path}: syntax and bytecode OK"),
         "disassemble" => print!("{}", program.disassemble()),
         "run" => {
-            let mut vm = Vm::new(&program).with_host(allow_io, gui, argv);
+            let mut vm = Vm::new(&program)
+                .with_specialization(specialize)
+                .with_host(allow_io, gui, argv);
             if let Some(n) = heap_limit {
                 vm = vm.with_object_limit(n);
             }
@@ -149,9 +153,9 @@ fn launch() -> Result<(), String> {
                 .run_with_stats(&mut io::stdout().lock())
                 .map_err(|e| format!("{path}:{e}"))?;
             if stats {
-                eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={}",
+                eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={} specialized={}",
                     result.instructions, result.heap.allocations, result.heap.collections,
-                    result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots);
+                    result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots,result.specialized);
             }
         }
         _ => unreachable!(),
@@ -188,6 +192,7 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
             | StmtKind::While { body, .. }
             | StmtKind::For { body, .. }
             | StmtKind::Def { body, .. }
+            | StmtKind::Parallel(_, _, body)
             | StmtKind::Class { body, .. } => collect_imports(body, names),
             _ => {}
         }

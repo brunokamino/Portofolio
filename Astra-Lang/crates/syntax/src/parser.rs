@@ -1,3 +1,4 @@
+mod extended;
 use crate::Span;
 use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKind, Token, Unary};
 use std::mem::discriminant;
@@ -150,6 +151,9 @@ impl Parser {
         Ok(())
     }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        if let Some(stmt) = self.special_statement()? {
+            return Ok(stmt);
+        }
         let mut decorators = Vec::new();
         while self.accept(&Kind::At) {
             decorators.push(self.identifier("decorator")?);
@@ -386,10 +390,29 @@ impl Parser {
                 },
             });
         } else if self.accept(&Kind::For) {
-            let name = self.identifier("iteration variable")?;
+            let mut names = self.bindings()?;
             self.expect(&Kind::In, "'in'")?;
             let iterable = self.expression(0)?;
-            let body = self.suite()?;
+            let mut body = self.suite()?;
+            let name = if names.len() == 1 {
+                names.pop().unwrap()
+            } else {
+                let temp = format!("$row{}:{}", span.line, span.column);
+                body.insert(
+                    0,
+                    Stmt {
+                        span,
+                        kind: StmtKind::Unpack(
+                            names,
+                            Expr {
+                                span,
+                                kind: ExprKind::Name(temp.clone()),
+                            },
+                        ),
+                    },
+                );
+                temp
+            };
             return Ok(Stmt {
                 span,
                 kind: StmtKind::For {
@@ -502,148 +525,173 @@ impl Parser {
     fn expression_inner(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
         let t = self.advance();
         let span = t.span;
-        let mut lhs = match t.kind {
-            Kind::Lambda => {
-                let mut params = Vec::new();
-                if !self.at(&Kind::Colon) {
-                    loop {
-                        let n = self.identifier("lambda parameter")?;
-                        if params.contains(&n) {
-                            return Err(Diagnostic::new(span, "duplicate lambda parameter"));
-                        }
-                        params.push(n);
-                        if !self.accept(&Kind::Comma) {
-                            break;
-                        }
+        let mut lhs = 'primary: {
+            match t.kind {
+                Kind::From => self.query(span)?,
+                Kind::Name(ref n) if n == "attempt" && self.has_fallback() => {
+                    let value = self.expression(0)?;
+                    self.require_word("fallback")?;
+                    Expr {
+                        span,
+                        kind: ExprKind::Binary(
+                            Binary::Attempt,
+                            Box::new(value),
+                            Box::new(self.expression(0)?),
+                        ),
                     }
                 }
-                self.expect(&Kind::Colon, ":")?;
-                Expr {
-                    span,
-                    kind: ExprKind::Lambda(params, Box::new(self.expression(0)?)),
-                }
-            }
-            Kind::FString(text) => self.interpolation(&text, span)?,
-            Kind::Int(v) => Expr {
-                span,
-                kind: ExprKind::Literal(Literal::Int(v)),
-            },
-            Kind::IntBoundary => {
-                return Err(Diagnostic::new(
-                    span,
-                    "integer out of range (i64); only its negative form is allowed",
-                ))
-            }
-            Kind::Minus if self.at(&Kind::IntBoundary) => {
-                self.advance();
-                Expr {
-                    span,
-                    kind: ExprKind::Literal(Literal::Int(i64::MIN)),
-                }
-            }
-            Kind::Not if min_prec > 4 => {
-                return Err(Diagnostic::new(span, "'not' must be parenthesized here"))
-            }
-            Kind::Float(v) => Expr {
-                span,
-                kind: ExprKind::Literal(Literal::Float(v)),
-            },
-            Kind::Str(v) => Expr {
-                span,
-                kind: ExprKind::Literal(Literal::Str(v)),
-            },
-            Kind::True => Expr {
-                span,
-                kind: ExprKind::Literal(Literal::Bool(true)),
-            },
-            Kind::False => Expr {
-                span,
-                kind: ExprKind::Literal(Literal::Bool(false)),
-            },
-            Kind::None => Expr {
-                span,
-                kind: ExprKind::Literal(Literal::None),
-            },
-            Kind::Name(v) => Expr {
-                span,
-                kind: ExprKind::Name(v),
-            },
-            Kind::LParen => {
-                let e = self.expression(0)?;
-                self.expect(&Kind::RParen, "')'")?;
-                e
-            }
-            Kind::LBracket => {
-                let mut items = Vec::new();
-                if !self.at(&Kind::RBracket) {
-                    loop {
-                        items.push(self.expression(0)?);
-                        if items.len() == 1 && self.accept(&Kind::For) {
-                            break;
-                        }
-                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBracket) {
-                            break;
+                Kind::Lambda => {
+                    let mut params = Vec::new();
+                    if !self.at(&Kind::Colon) {
+                        loop {
+                            let n = self.identifier("lambda parameter")?;
+                            if params.contains(&n) {
+                                return Err(Diagnostic::new(span, "duplicate lambda parameter"));
+                            }
+                            params.push(n);
+                            if !self.accept(&Kind::Comma) {
+                                break;
+                            }
                         }
                     }
+                    self.expect(&Kind::Colon, ":")?;
+                    Expr {
+                        span,
+                        kind: ExprKind::Lambda(params, Box::new(self.expression(0)?)),
+                    }
                 }
-                if self.pos > 0 && self.tokens[self.pos - 1].kind == Kind::For {
-                    let name = self.identifier("iteration variable")?;
-                    self.expect(&Kind::In, "in")?;
-                    let source = Box::new(self.expression(0)?);
-                    let filter = if self.accept(&Kind::If) {
-                        Some(Box::new(self.expression(0)?))
+                Kind::FString(text) => self.interpolation(&text, span)?,
+                Kind::Int(v) => Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::Int(v)),
+                },
+                Kind::IntBoundary => {
+                    return Err(Diagnostic::new(
+                        span,
+                        "integer out of range (i64); only its negative form is allowed",
+                    ))
+                }
+                Kind::Minus if self.at(&Kind::IntBoundary) => {
+                    self.advance();
+                    Expr {
+                        span,
+                        kind: ExprKind::Literal(Literal::Int(i64::MIN)),
+                    }
+                }
+                Kind::Not if min_prec > 4 => {
+                    return Err(Diagnostic::new(span, "'not' must be parenthesized here"))
+                }
+                Kind::Float(v) => Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::Float(v)),
+                },
+                Kind::Str(v) => Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::Str(v)),
+                },
+                Kind::True => Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::Bool(true)),
+                },
+                Kind::False => Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::Bool(false)),
+                },
+                Kind::None => Expr {
+                    span,
+                    kind: ExprKind::Literal(Literal::None),
+                },
+                Kind::Name(v) => Expr {
+                    span,
+                    kind: ExprKind::Name(v),
+                },
+                Kind::LParen => {
+                    let e = self.expression(0)?;
+                    self.expect(&Kind::RParen, "')'")?;
+                    e
+                }
+                Kind::LBracket => {
+                    let mut items = Vec::new();
+                    if !self.at(&Kind::RBracket) {
+                        loop {
+                            items.push(self.expression(0)?);
+                            if items.len() == 1 && self.accept(&Kind::For) {
+                                break;
+                            }
+                            if !self.accept(&Kind::Comma) || self.at(&Kind::RBracket) {
+                                break;
+                            }
+                        }
+                    }
+                    if self.pos > 0 && self.tokens[self.pos - 1].kind == Kind::For {
+                        let names = self.bindings()?;
+                        self.expect(&Kind::In, "in")?;
+                        let source = Box::new(self.expression(0)?);
+                        let filter = if self.accept(&Kind::If) {
+                            Some(Box::new(self.expression(0)?))
+                        } else {
+                            None
+                        };
+                        self.expect(&Kind::RBracket, "]")?;
+                        Expr {
+                            span,
+                            kind: ExprKind::Comprehension {
+                                item: Box::new(items.remove(0)),
+                                names,
+                                source,
+                                filter,
+                            },
+                        }
                     } else {
-                        None
-                    };
-                    self.expect(&Kind::RBracket, "]")?;
-                    Expr {
-                        span,
-                        kind: ExprKind::Comprehension {
-                            item: Box::new(items.remove(0)),
-                            name,
-                            source,
-                            filter,
-                        },
-                    }
-                } else {
-                    self.expect(&Kind::RBracket, "]")?;
-                    Expr {
-                        span,
-                        kind: ExprKind::List(items),
-                    }
-                }
-            }
-            Kind::LBrace => {
-                let mut entries = Vec::new();
-                if !self.at(&Kind::RBrace) {
-                    loop {
-                        let key = self.expression(0)?;
-                        self.expect(&Kind::Colon, "':' between dictionary key and value")?;
-                        let value = self.expression(0)?;
-                        entries.push((key, value));
-                        if !self.accept(&Kind::Comma) || self.at(&Kind::RBrace) {
-                            break;
+                        self.expect(&Kind::RBracket, "]")?;
+                        Expr {
+                            span,
+                            kind: ExprKind::List(items),
                         }
                     }
                 }
-                self.expect(&Kind::RBrace, "'}'")?;
-                Expr {
-                    span,
-                    kind: ExprKind::Dict(entries),
+                Kind::LBrace => {
+                    let mut entries = Vec::new();
+                    if !self.at(&Kind::RBrace) {
+                        loop {
+                            let key = self.expression(0)?;
+                            if entries.is_empty() && self.accept(&Kind::For) {
+                                break 'primary self.brace_comprehension(span, key, "$set")?;
+                            }
+                            self.expect(&Kind::Colon, "':' between dictionary key and value")?;
+                            let value = self.expression(0)?;
+                            if entries.is_empty() && self.accept(&Kind::For) {
+                                let pair = Expr {
+                                    span,
+                                    kind: ExprKind::List(vec![key, value]),
+                                };
+                                break 'primary self.brace_comprehension(span, pair, "$dict")?;
+                            }
+                            entries.push((key, value));
+                            if !self.accept(&Kind::Comma) || self.at(&Kind::RBrace) {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Kind::RBrace, "'}'")?;
+                    Expr {
+                        span,
+                        kind: ExprKind::Dict(entries),
+                    }
                 }
-            }
-            Kind::Minus | Kind::Plus | Kind::Not => {
-                let (op, prec) = match t.kind {
-                    Kind::Minus => (Unary::Neg, 8),
-                    Kind::Plus => (Unary::Pos, 8),
-                    _ => (Unary::Not, 4),
-                };
-                Expr {
-                    span,
-                    kind: ExprKind::Unary(op, Box::new(self.expression(prec)?)),
+                Kind::Minus | Kind::Plus | Kind::Not => {
+                    let (op, prec) = match t.kind {
+                        Kind::Minus => (Unary::Neg, 8),
+                        Kind::Plus => (Unary::Pos, 8),
+                        _ => (Unary::Not, 4),
+                    };
+                    Expr {
+                        span,
+                        kind: ExprKind::Unary(op, Box::new(self.expression(prec)?)),
+                    }
                 }
+                _ => return Err(Diagnostic::new(span, "expected an expression")),
             }
-            _ => return Err(Diagnostic::new(span, "expected an expression")),
         };
         let mut compared = false;
         loop {
@@ -738,6 +786,19 @@ impl Parser {
                 Kind::Coalesce => (Binary::Coalesce, 1),
                 Kind::Or => (Binary::Or, 2),
                 Kind::And => (Binary::And, 3),
+                Kind::In => (Binary::In, 5),
+                Kind::Not
+                    if self
+                        .tokens
+                        .get(self.pos + 1)
+                        .is_some_and(|t| t.kind == Kind::In) =>
+                {
+                    (Binary::NotIn, 5)
+                }
+                Kind::VectorAdd => (Binary::VectorAdd, 6),
+                Kind::VectorSub => (Binary::VectorSub, 6),
+                Kind::VectorMul => (Binary::VectorMul, 7),
+                Kind::VectorDiv => (Binary::VectorDiv, 7),
                 Kind::EqEq => (Binary::Eq, 5),
                 Kind::Ne => (Binary::Ne, 5),
                 Kind::Lt => (Binary::Lt, 5),
@@ -766,6 +827,9 @@ impl Parser {
             }
             self.count_expr_node()?;
             let operator = self.advance().span;
+            if op == Binary::NotIn {
+                self.advance();
+            }
             let rhs = self.expression(prec + 1)?;
             if op == Binary::Pipe
                 && !matches!(

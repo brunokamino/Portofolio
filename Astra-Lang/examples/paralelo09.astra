@@ -1,0 +1,10 @@
+import json
+
+dados = attempt json.loads("inválido")
+    fallback [2, 4, 6, 8]
+
+def quadrado(n):
+    return n * n
+
+parallel for valor in dados:
+    print(quadrado(valor))

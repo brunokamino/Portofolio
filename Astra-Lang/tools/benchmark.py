@@ -30,6 +30,7 @@ def main():
     parser.add_argument("--baseline-exe", type=Path, help="previous Astra release built on this host")
     parser.add_argument("--max-regression-pct", type=float, default=5.0,
                         help="fail when any candidate median exceeds baseline by this percentage")
+    parser.add_argument("--generic", action="store_true", help="also measure the same binary with specialization disabled")
     parser.add_argument("--skip-build", action="store_true", help="use an existing release candidate binary")
     args = parser.parse_args()
     if args.runs <= 0:
@@ -66,6 +67,8 @@ def main():
                 raise ValueError(f"{source.name}: stdout mismatch {actual!r} != {expected!r}")
             case["astra_stats"] = stats.decode().strip()
             commands = {"astra": [astra, "run", str(source)], "python": [args.python_exe, str(source)]}
+            if args.generic:
+                commands["generic"] = [astra, "run", str(source), "--no-specialize"]
             if args.baseline_exe:
                 commands["baseline"] = [baseline, "run", str(source)]
                 base_output, _, _ = invoke(commands["baseline"])
