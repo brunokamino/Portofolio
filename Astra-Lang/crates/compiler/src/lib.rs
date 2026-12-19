@@ -532,6 +532,8 @@ impl Compiler {
                 implements,
                 name,
                 parent,
+                mixins,
+                modifiers,
                 body,
             } => {
                 if !module_level {
@@ -565,9 +567,40 @@ impl Compiler {
                 if base_id.is_some_and(|i| self.program.classes[i].interface) {
                     return Err(Diagnostic::new(span, "use implements for an interface"));
                 }
-                let mut contracts = base_id
-                    .map(|i| self.program.classes[i].contracts.clone())
-                    .unwrap_or_default();
+                let mut bases: Vec<_> = base_id.into_iter().collect();
+                for n in mixins {
+                    let key = self
+                        .namespace
+                        .as_ref()
+                        .map(|ns| format!("{ns}::{n}"))
+                        .unwrap_or_else(|| n.clone());
+                    let key = self.imported_types.get(n).unwrap_or(&key);
+                    let i = self
+                        .program
+                        .classes
+                        .iter()
+                        .rposition(|c| &c.name == key)
+                        .ok_or_else(|| Diagnostic::new(span, "unknown additional base"))?;
+                    bases.push(i);
+                }
+                let order = astra_bytecode::ClassRules::linearize(&self.program.classes, &bases)
+                    .map_err(|e| Diagnostic::new(span, e))?;
+                let mut rules = astra_bytecode::ClassRules {
+                    bases,
+                    order,
+                    sealed: modifiers.iter().any(|m| m == "final"),
+                    generic: modifiers.iter().any(|m| m == "generic"),
+                    abstract_class: modifiers.iter().any(|m| m == "abstract"),
+                    ..Default::default()
+                };
+                let mut contracts = vec![];
+                for &i in &rules.bases {
+                    for &contract in &self.program.classes[i].contracts {
+                        if !contracts.contains(&contract) {
+                            contracts.push(contract);
+                        }
+                    }
+                }
                 for n in implements {
                     let key = self
                         .namespace
@@ -611,6 +644,20 @@ impl Compiler {
                                     "interface requires public instance method stubs with pass",
                                 ));
                             }
+                            let required = matches!(decorators.as_slice(), [d] if d == "abstractmethod");
+                            let sealed = matches!(decorators.as_slice(), [d] if d == "final");
+                            if required {
+                                if !matches!(body.as_slice(), [s] if matches!(s.kind, StmtKind::Pass)) {
+                                    return Err(Diagnostic::new(stmt.span, "abstract method requires pass"));
+                                }
+                                rules.required.push(self.member_name(method));
+                            }
+                            if sealed {
+                                rules.finals.push(self.member_name(method));
+                            }
+                            if method == "__init__" && modifiers.iter().any(|m| m == "dataclass") {
+                                rules.fields = params.iter().skip(1).cloned().collect();
+                            }
                             let getter = matches!(decorators.as_slice(),[d] if d=="property");
                             let setter = matches!(decorators.as_slice(),[d] if d.strip_suffix(".setter")==Some(method));
                             if (getter || setter)
@@ -643,6 +690,8 @@ impl Compiler {
                             if !decorators.is_empty()
                                 && !is_static
                                 && !is_class
+                                && !required
+                                && !sealed
                                 && !getter
                                 && !setter
                             {
@@ -710,9 +759,19 @@ impl Compiler {
                 }
                 self.base_class = None;
                 self.owner = None;
-                if let Some(index) = base_id {
+                for &index in &rules.order {
                     let parent = &self.program.classes[index];
+                    let inherited = |id: usize| {
+                        parent.rules.bases.iter().any(|&base| {
+                            let b = &self.program.classes[base];
+                            b.methods.iter().any(|(_, f)| *f == id)
+                                || b.properties.iter().any(|p| p.get == id)
+                        })
+                    };
                     for prop in &parent.properties {
+                        if inherited(prop.get) {
+                            continue;
+                        }
                         if !methods.iter().any(|(m, _)| m == &prop.name)
                             && !properties.iter().any(|p| p.name == prop.name)
                         {
@@ -720,9 +779,23 @@ impl Compiler {
                         }
                     }
                     for (n, id) in &parent.methods {
+                        if inherited(*id) {
+                            continue;
+                        }
+                        if parent.rules.finals.contains(n) {
+                            if methods.iter().any(|(m, _)| m == n)
+                                || properties.iter().any(|p| &p.name == n)
+                            {
+                                return Err(Diagnostic::new(span, "cannot override final method"));
+                            }
+                            rules.finals.push(n.clone());
+                        }
                         if !methods.iter().any(|(m, _)| m == n)
                             && !properties.iter().any(|p| &p.name == n)
                         {
+                            if parent.rules.required.contains(n) {
+                                rules.required.push(n.clone());
+                            }
                             if parent.statics.contains(id) {
                                 statics.push(*id);
                             }
@@ -734,7 +807,12 @@ impl Compiler {
                     }
                 }
                 let id = self.program.classes.len();
+                rules.abstract_class |= !rules.required.is_empty();
+                if rules.sealed && rules.abstract_class {
+                    return Err(Diagnostic::new(span, "abstract class cannot be final"));
+                }
                 self.program.classes.push(Class {
+                    rules,
                     variants: variants.clone(),
                     interface: *interface,
                     contracts,

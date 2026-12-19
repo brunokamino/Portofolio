@@ -1,3 +1,4 @@
+mod data;
 mod extended;
 use crate::Span;
 use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKind, Token, Unary};
@@ -10,6 +11,7 @@ pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
         expr_depth: 0,
         expr_nodes: 0,
         block_depth: 0,
+        data_depth: None,
     }
     .program()
 }
@@ -30,6 +32,7 @@ struct Parser {
     expr_depth: usize,
     expr_nodes: usize,
     block_depth: usize,
+    data_depth: Option<usize>,
 }
 impl Parser {
     fn current(&self) -> &Token {
@@ -260,6 +263,8 @@ impl Parser {
                 variants,
                 interface: false,
                 parent: None,
+                mixins: vec![],
+                modifiers: vec![],
                 implements: vec![],
                 body: vec![],
             },
@@ -453,7 +458,7 @@ impl Parser {
             decorators.push(d);
             self.expect(&Kind::Newline, "end of decorator")?;
         }
-        if !decorators.is_empty() && !self.at(&Kind::Def) {
+        if !decorators.is_empty() && !self.at(&Kind::Def) && !self.at(&Kind::Class) {
             return Err(Diagnostic::new(
                 self.current().span,
                 "decorator requires def",
@@ -519,8 +524,23 @@ impl Parser {
         {
             let interface = matches!(self.advance().kind, Kind::Name(_));
             let name = self.identifier("class name")?;
+            for d in &decorators {
+                if interface || !matches!(d.as_str(), "dataclass" | "abstract" | "final") {
+                    return Err(Diagnostic::new(span, "unsupported class decorator"));
+                }
+            }
+            let generic = self.accept(&Kind::LBracket);
+            if generic {
+                self.require_word("T")?;
+                self.expect(&Kind::RBracket, "]")?;
+                decorators.push("generic".into());
+            }
+            let mut mixins = Vec::new();
             let parent = if self.accept(&Kind::LParen) {
                 let n = self.identifier("base class")?;
+                while self.accept(&Kind::Comma) {
+                    mixins.push(self.identifier("additional base")?);
+                }
                 self.expect(&Kind::RParen, ")")?;
                 Some(n)
             } else {
@@ -536,7 +556,18 @@ impl Parser {
                     }
                 }
             }
-            let body = self.suite()?;
+            let saved = self.data_depth;
+            if decorators.iter().any(|d| d == "dataclass") {
+                self.data_depth = Some(self.block_depth + 1);
+            }
+            let mut body = self.suite()?;
+            self.data_depth = saved;
+            if decorators.iter().any(|d| d == "dataclass") {
+                data::expand(&mut body, span)?;
+            }
+            if generic {
+                data::bind(&mut body, span)?;
+            }
             return Ok(Stmt {
                 span,
                 kind: StmtKind::Class {
@@ -545,6 +576,8 @@ impl Parser {
                     implements,
                     name,
                     parent,
+                    mixins,
+                    modifiers: decorators,
                     body,
                 },
             });
@@ -688,7 +721,17 @@ impl Parser {
                 if !matches!(target.kind, ExprKind::Name(_)) {
                     return Err(Diagnostic::new(span, "annotation requires a name"));
                 }
-                hint = Some(self.annotation()?);
+                let ty = self.annotation()?;
+                if self.data_depth == Some(self.block_depth) && self.accept(&Kind::Newline) {
+                    let ExprKind::Name(name) = target.kind else {
+                        unreachable!()
+                    };
+                    return Ok(Stmt {
+                        span,
+                        kind: StmtKind::Typed(name, ty, None),
+                    });
+                }
+                hint = Some(ty);
                 if !self.at(&Kind::Equal) {
                     return Err(Diagnostic::new(span, "annotation requires a value"));
                 }
@@ -1155,6 +1198,7 @@ impl Parser {
                 expr_depth: self.expr_depth,
                 expr_nodes: self.expr_nodes,
                 block_depth: self.block_depth,
+                data_depth: None,
             };
             let mut field = parser.expression(0)?;
             if parser.accept(&Kind::Colon) {
