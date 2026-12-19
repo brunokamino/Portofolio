@@ -74,3 +74,11 @@ Use tools/release_check.py on each native release host. The old Playground bundl
 The report at [VALIDATION.md](VALIDATION.md) records each executed check and any blockers. Every new stage extends the tests and report.
 
 See [STDLIB.md](STDLIB.md) for the prioritized library roadmap and [STDLIB_INVENTORY.md](STDLIB_INVENTORY.md) for the CPython module-name inventory. Development may continue on the draft branch; the native performance and correctness gates still block stable release/merge.
+
+## Astra 0.7 development cycle
+
+| Stage | Scope | Evidence required |
+| --- | --- | --- |
+| F10 | Diagnostics, bounded work, GC roots and 500+ tests | Rust stable and MSRV, native and cross-platform status, baseline comparison |
+| F11 | Checked folding, unreachable code, dispatch caches, calls, allocations and register-VM evaluation | Same-host output, time and memory comparisons against 0.6 and CPython |
+| F12 | Comprehensions, lambdas, f-strings, slices, inheritance, decorators, generators, match, type hints, exceptions, augmented assignments and methods | Executable examples, negative tests, ASTC round trips and scope checks |

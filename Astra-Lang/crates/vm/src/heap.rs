@@ -124,6 +124,11 @@ fn handle(value: &Value) -> Option<usize> {
 }
 
 fn index(value: &Value, len: usize) -> Result<usize, String> {
+    if let Value::Int(i) = value {
+        if *i >= 0 && (*i as u64) < len as u64 {
+            return Ok(*i as usize);
+        }
+    }
     let i = match value {
         Value::Int(i) => i128::from(*i),
         _ => return Err("sequence index must be an integer".to_owned()),
@@ -516,7 +521,7 @@ impl Heap {
         Ok(true)
     }
     pub fn format(&self, value: &Value) -> Result<String, String> {
-        self.format_value(value, false, 0, &mut HashSet::new())
+        self.format_value(value, false, 0, &mut HashSet::new(), &mut 8_388_608)
     }
     fn format_value(
         &self,
@@ -524,7 +529,16 @@ impl Heap {
         nested: bool,
         depth: usize,
         path: &mut HashSet<usize>,
+        remaining: &mut usize,
     ) -> Result<String, String> {
+        // Account for each visit, including repeated edges of acyclic shared graphs.
+        let cost = match value {
+            Value::Str(s) => s.len().saturating_add(4),
+            _ => 32,
+        };
+        *remaining = remaining
+            .checked_sub(cost)
+            .ok_or("formatted value exceeds work limit")?;
         if depth > 64 {
             return Ok("...".into());
         }
@@ -535,7 +549,7 @@ impl Heap {
                 }
                 let mut items = Vec::new();
                 for item in self.list(*id)? {
-                    items.push(self.format_value(item, true, depth + 1, path)?);
+                    items.push(self.format_value(item, true, depth + 1, path, remaining)?);
                 }
                 path.remove(id);
                 let content = items.join(", ");
@@ -555,8 +569,8 @@ impl Heap {
                 }
                 let mut items = Vec::new();
                 for (key, value) in &self.dict(*id)?.entries {
-                    let key = self.format_value(&key.value(), true, depth + 1, path)?;
-                    let value = self.format_value(value, true, depth + 1, path)?;
+                    let key = self.format_value(&key.value(), true, depth + 1, path, remaining)?;
+                    let value = self.format_value(value, true, depth + 1, path, remaining)?;
                     items.push(format!("{key}: {value}"));
                 }
                 path.remove(id);

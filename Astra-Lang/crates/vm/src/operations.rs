@@ -85,6 +85,9 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
     }
     if let (Value::Str(a), Value::Str(b)) = (&a, &b) {
         if op == Op::Add {
+            if a.len().saturating_add(b.len()) > 8 * 1024 * 1024 {
+                return Err("string exceeds 8 MiB".into());
+            }
             return Ok(Value::Str(format!("{a}{b}")));
         }
     }

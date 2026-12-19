@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.6.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.7.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--max-steps N] [--max-objects N] [--stats] [--allow-io] [--gui] [-- ARGS]\n  astra build FILE.astra\n  astra check FILE.astra\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -20,6 +20,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+fn report(path: &str, source: &str, d: astra_syntax::Diagnostic) -> String {
+    let Some(line) = source.lines().nth(d.span.line.saturating_sub(1)) else {
+        return format!("{path}:{d}");
+    };
+    let col = d.span.column.saturating_sub(1);
+    let start = col.saturating_sub(72);
+    let excerpt = line.chars().skip(start).take(144).collect::<String>();
+    format!("{path}:{d}\n  {excerpt}\n  {}^", " ".repeat(col - start))
 }
 fn launch() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -109,7 +118,7 @@ fn launch() -> Result<(), String> {
         astra_bytecode::decode(&bytes)?
     } else {
         let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let ast = parse(&source).map_err(|e| format!("{path}:{e}"))?;
+        let ast = parse(&source).map_err(|e| report(path, &source, e))?;
         let modules = load_modules(Path::new(path), &ast)?;
         compile_with_modules(&ast, &modules).map_err(|e| format!("{path}:{e}"))?
     };
@@ -202,7 +211,7 @@ fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>
         } else {
             packages::load(base, &name)?
         };
-        let body = parse(&source).map_err(|e| format!("{}:{e}", path.display()))?;
+        let body = parse(&source).map_err(|e| report(&path.to_string_lossy(), &source, e))?;
         collect_imports(&body, &mut pending);
         loaded.insert(name, body);
     }

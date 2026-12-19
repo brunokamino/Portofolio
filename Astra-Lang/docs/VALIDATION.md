@@ -161,3 +161,13 @@ Native Linux debug tests covered named arguments, context unwinding, GC, package
 - The two Tcl event paths passed a headless test with mock widgets. Real Tk reported that no display was available. This leaves visual callback checks open.
 - Windows x86_64 GNU and Apple Silicon passed cargo check --workspace --all-targets --locked and cross-linking. Native execution on those systems remains open.
 - The F9 dictionary transition test checks the fifth insertion and preservation of earlier keys. The final 21-sample results, including regressions against 184d197, are in PERFORMANCE.md.
+
+## F10 — 0.7.0 development
+
+507 tests passed in the first Linux debug run. The 400 independent fixtures in
+matrix.rs cover signed division, mixed comparisons, positive and negative ranges,
+aliasing, indexing and argument binding with collection pressure. Regenerate via
+python tools/generate_matrix.py. A live method receiver survived 500 allocation
+cycles under a low heap cap. An acyclic graph with repeated aliases now reports a
+formatting work limit instead of expanding exponentially. Concatenation is capped
+at 8 MiB. CLI syntax failures show the offending source and a caret.

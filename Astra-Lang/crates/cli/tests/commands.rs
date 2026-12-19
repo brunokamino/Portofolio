@@ -146,3 +146,17 @@ fn lsp_opens_and_clears_diagnostics() {
             && out.contains("\"id\":2")
     );
 }
+#[test]
+fn parser_reports_source_position() {
+    let p = Project::new("diagnostic");
+    p.write("bad.astra", "x = 2\nprint(1 + )");
+    let result = p.run(&["check", "bad.astra"]);
+    let message = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        !result.status.success()
+            && message.contains("bad.astra:2:11:")
+            && message.contains("print(1 + )")
+            && message.contains('^'),
+        "{message}"
+    );
+}

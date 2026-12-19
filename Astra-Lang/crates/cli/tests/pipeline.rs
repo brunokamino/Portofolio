@@ -907,3 +907,22 @@ fn dictionary_index_transition_preserves_replaced_values_and_order() {
         "8\n8 9 5 [0, 1, 2, 3, 4]\n"
     );
 }
+
+#[test]
+fn shared_dags_do_not_expand_without_bound() {
+    let err = run("a = [0]\nfor n in range(40):\n    a = [a,a]\nprint(a)").unwrap_err();
+    assert!(err.contains("formatted value"));
+}
+#[test]
+fn unreachable_cycles_and_live_bound_receivers() {
+    let src="class C:\n    def read(self):\n        return self.x\na = C()\na.x = [4]\nread = a.read\na = None\nfor i in range(500):\n    b = []\n    append(b,b)\nprint(read())";
+    let p = compile(&parse(src).unwrap()).unwrap();
+    let mut out = Vec::new();
+    let stats = Vm::new(&p)
+        .with_gc_threshold(1)
+        .with_object_limit(8)
+        .run_with_stats(&mut out)
+        .unwrap();
+    assert_eq!(out, b"[4]\n");
+    assert!(stats.heap.reclaimed > 490 && stats.heap.arena_slots <= 9);
+}
