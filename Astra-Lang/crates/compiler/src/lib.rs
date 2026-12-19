@@ -1184,7 +1184,8 @@ impl Compiler {
                             return Ok(());
                         }
                     }
-                    return Err(Diagnostic::new(span, "expected a simple local function"));
+                    let msg = "only simple single-return functions are allowed below module level";
+                    return Err(Diagnostic::new(span, msg));
                 }
                 if !module_level {
                     return Err(Diagnostic::new(

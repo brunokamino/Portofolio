@@ -1,5 +1,9 @@
 # Astra engineering roadmap and quality gates
 
+## Integração experimental posterior ao PR 14
+
+[Guia de uso e limites](NEXT.md). F33–F44 têm entregas parciais nesta branch. Os critérios de promoção, testes de longa duração e a revisão independente continuam em aberto.
+
 ## Current status — 0.12.0 development
 
 F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
