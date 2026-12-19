@@ -11,6 +11,8 @@ class Child(Parent):
     def value(self):
         return super().value()+2"#;
     let sources = [
+        ("astra.orm", include_str!("../stdlib/orm.astra")),
+        ("astra.data", include_str!("../stdlib/data.astra")),
         ("astra.mvc", include_str!("../stdlib/mvc.astra")),
         ("astra.dao", include_str!("../stdlib/dao.astra")),
         ("astra.objects", include_str!("../stdlib/objects.astra")),
@@ -151,4 +153,204 @@ try:
 except ValueError:
     print("invalid")"#;
     assert_eq!(run(src, false).unwrap(), "2 80\ninvalid\n");
+}
+
+#[test]
+fn data_fields_and_reflection() {
+    let src = r#"from astra.objects import Record
+@dataclass
+class Pago implements Record:
+    nome: str
+    valor: int = 20
+p = Pago("ADM")
+print(p.nome, p.to_record()["valor"], inspect_class(p)["fields"][1])
+print(Pago("CL", 7).valor)"#;
+    assert_eq!(run(src, false).unwrap(), "ADM 20 valor\n7\n");
+}
+
+#[test]
+fn abstract_and_final() {
+    let src = r#"@abstract
+class Base:
+    @abstractmethod
+    def valor(self):
+        pass
+class Meio(Base):
+    pass
+@final
+class Filha(Meio):
+    def valor(self):
+        return 1
+"#;
+    let ok = format!("{src}print(Filha().valor())");
+    assert_eq!(run(&ok, false).unwrap(), "1\n");
+    for name in ["Base", "Meio"] {
+        let error = run(&format!("{src}{name}()"), false).unwrap_err();
+        assert!(error.contains("abstract"));
+    }
+    let bad = format!("{src}class X(Filha):\n    pass");
+    assert!(run(&bad, false).unwrap_err().contains("final"));
+}
+
+#[test]
+fn final_method_guards() {
+    let src = "class A:\n    @final\n    def f(self):\n        return 1\n";
+    for tail in [
+        "class B(A):\n    def f(self):\n        pass",
+        "a=A()\na.f=3",
+    ] {
+        let error = run(&format!("{src}{tail}"), false).unwrap_err();
+        assert!(error.contains("final"));
+    }
+}
+
+#[test]
+fn diamond_and_secondary_base() {
+    let src = r#"class A:
+    def f(self):
+        return 1
+class B(A):
+    pass
+class C(A):
+    def f(self):
+        return 2
+class D(B, C):
+    pass
+print(D().f(), isinstance(D(), C), issubclass(D, A))
+"#;
+    assert_eq!(run(src, false).unwrap(), "2 True True\n");
+    let bad = format!("{src}class X(C, B):\n    pass\nclass Y(D, X):\n    pass");
+    assert!(run(&bad, false).unwrap_err().contains("inconsistent"));
+}
+
+#[test]
+fn generic_binding_is_per_instance() {
+    let src = r#"class Box[T]:
+    def __init__(self, x: T):
+        self.x = x
+    def put(self, x: T):
+        self.x = x
+    def get(self) -> T:
+        return self.x
+a = Box(1)
+b = Box("ADM")
+a.put(2)
+print(a.get(), b.get())
+"#;
+    assert_eq!(run(src, false).unwrap(), "2 ADM\n");
+    let error = run(&format!("{src}a.put('x')"), false).unwrap_err();
+    assert!(error.contains("mismatch"));
+}
+
+#[test]
+fn binary_object_operators() {
+    let src = r#"class V:
+    def __init__(self, x):
+        self.x = x
+    def __add__(self, other):
+        return V(self.x + other.x)
+    def __mul__(self, n):
+        return V(self.x * n)
+    def __lt__(self, other):
+        return self.x < other.x
+    def __eq__(self, other):
+        return self.x == other.x
+a = V(3)
+b = V(4)
+print(((a+b)*2).x, a < b, a == V(3))"#;
+    assert_eq!(run(src, false).unwrap(), "14 True True\n");
+}
+
+#[test]
+fn protected_access_and_inheritance() {
+    let src = r#"class Parent:
+    protected amount
+    def __init__(self):
+        self.amount = 12
+    @protected
+    def tax(self):
+        return self.amount + 1
+class Child(Parent):
+    def total(self):
+        return self.tax() + self.amount
+c = Child()
+print(c.total())
+"#;
+    assert_eq!(run(src, false).unwrap(), "25\n");
+    for field in ["amount", "tax"] {
+        assert!(run(&format!("{src}print(c.{field})"), false).is_err());
+    }
+}
+
+#[test]
+fn dispatch_by_signature() {
+    let src = r#"class Converter:
+    @overload
+    def convert(self, x: int):
+        return x + 10
+    @overload
+    def convert(self, x: str):
+        return x + "!"
+c = Converter()
+print(c.convert(2), c.convert("abc"))
+try:
+    c.convert(True)
+except TypeError:
+    print("invalid")"#;
+    assert_eq!(run(src, false).unwrap(), "12 abc!\ninvalid\n");
+}
+
+#[test]
+fn orm_crud_and_bound_filters() {
+    let src = r#"from astra.orm import Table
+import sqlite3 as db
+@dataclass
+class Conta:
+    id: int
+    nome: str
+c = db.connect(":memory:")
+db.execute(c, "CREATE TABLE contas (id INTEGER PRIMARY KEY, nome TEXT)")
+t = Table(c, Conta, "contas", "id")
+print(t.insert(Conta(7, "O'Brien")))
+print(t.find(7).nome, len(t.where("nome", "=", "O'Brien")))
+print(t.update(Conta(7, "ADM")), t.find(7).nome)
+try:
+    t.where("erro", "=", 1)
+except ValueError:
+    print("field")
+print(t.delete(7), t.find(7))
+db.close(c)"#;
+    let expected = "1\nO'Brien 1\n1 ADM\nfield\n1 None\n";
+    assert_eq!(run(src, true).unwrap(), expected);
+}
+
+#[test]
+fn join_cardinality_null_and_limit() {
+    let src = r#"from astra.data import join
+a = [{"id":1}, {"id":None}, {"id":2}]
+b = [{"k":1}, {"k":1}, {"k":None}]
+print(len(join(a, b, "id", "k")))
+r = join(a, b, "id", "k", "left")
+print(len(r), r[2]["right"])
+try:
+    join(a, b, "id", "k", "inner", 1)
+except ValueError:
+    print("limit")"#;
+    assert_eq!(run(src, false).unwrap(), "2\n4 None\nlimit\n");
+}
+
+#[test]
+fn abstract_signature_and_invalid_order() {
+    let src = r#"class A:
+    @abstractmethod
+    def cost(self, n: int):
+        pass
+class B(A):
+    def cost(self):
+        return 0"#;
+    assert!(run(src, false).unwrap_err().contains("compatible"));
+    let ast = parse("class A:\n    pass\nclass B(A):\n    pass").unwrap();
+    let mut p = compile_mode(&ast, &BTreeMap::new(), true).unwrap();
+    p.classes[1].rules.order = vec![1];
+    assert!(encode(&p).is_err());
 }

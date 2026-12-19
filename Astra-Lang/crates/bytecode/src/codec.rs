@@ -1,9 +1,10 @@
-//! ASTC v7 uses a fixed eight-byte signature followed by a little-endian
+//! ASTC v8 uses a fixed eight-byte signature followed by a little-endian
 //! payload length and a UTF-8, Serde-tagged bytecode program.
 use super::{verify, Program};
 const LEGACY: &[u8; 8] = b"ASTC\x01\x00\x00\x00";
 const V2: &[u8; 8] = b"ASTC\x02\x00\x00\x00";
-const MAGIC: &[u8; 8] = b"ASTC\x07\x00\x00\x00";
+const MAGIC: &[u8; 8] = b"ASTC\x08\x00\x00\x00";
+const V7: &[u8; 8] = b"ASTC\x07\x00\x00\x00";
 const V6: &[u8; 8] = b"ASTC\x06\x00\x00\x00";
 const V5: &[u8; 8] = b"ASTC\x05\x00\x00\x00";
 const V4: &[u8; 8] = b"ASTC\x04\x00\x00\x00";
@@ -24,6 +25,7 @@ pub fn decode(data: &[u8]) -> Result<Program, String> {
     if data.len() > MAX_IMAGE
         || data.len() < 12
         || (!data.starts_with(MAGIC)
+            && !data.starts_with(V7)
             && !data.starts_with(V6)
             && !data.starts_with(V5)
             && !data.starts_with(V4)
@@ -70,7 +72,9 @@ mod tests {
         assert!(decode(&bytes).is_ok());
         bytes[4] = 6;
         assert!(decode(&bytes).is_ok());
-        bytes[4] = 8;
+        bytes[4] = 7;
+        assert!(decode(&bytes).is_ok());
+        bytes[4] = 9;
         assert!(decode(&bytes).is_err());
         bytes[4] = 1;
         bytes.push(0);

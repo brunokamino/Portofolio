@@ -30,6 +30,7 @@ pub enum Utility {
     VectorSub,
     VectorMul,
     VectorDiv,
+    InspectClass,
 }
 impl Utility {
     pub fn name(self) -> &'static str {
@@ -56,6 +57,7 @@ impl Utility {
             Self::VectorSub => "$sub",
             Self::VectorMul => "$mul",
             Self::VectorDiv => "$div",
+            Self::InspectClass => "inspect_class",
         }
     }
     pub fn lookup(name: &str) -> Option<Self> {
@@ -81,6 +83,7 @@ impl Utility {
             "$sub" => Some(Self::VectorSub),
             "$mul" => Some(Self::VectorMul),
             "$div" => Some(Self::VectorDiv),
+            "inspect_class" => Some(Self::InspectClass),
             _ => None,
         }
     }
@@ -421,6 +424,8 @@ pub struct Function {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Class {
+    #[serde(default)]
+    pub rules: ClassRules,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<String>,
     #[serde(default)]
@@ -444,6 +449,62 @@ pub struct Property {
     pub get: usize,
     pub set: Option<usize>,
 }
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct ClassRules {
+    pub bases: Vec<usize>,
+    pub order: Vec<usize>,
+    pub protected: Vec<(String, usize)>,
+    pub sealed: bool,
+    pub abstract_class: bool,
+    pub required: Vec<String>,
+    pub finals: Vec<String>,
+    pub fields: Vec<String>,
+    pub generic: bool,
+}
+
+impl ClassRules {
+    pub fn linearize(classes: &[Class], bases: &[usize]) -> Result<Vec<usize>, String> {
+        if bases.len() > 32 || bases.iter().any(|&i| i >= classes.len()) {
+            return Err("invalid or excessive base list".into());
+        }
+        let mut lists = vec![bases.to_vec()];
+        for &i in bases {
+            let c = &classes[i];
+            if !c.variants.is_empty() {
+                return Err("cannot extend enum".into());
+            }
+            if c.rules.sealed || c.interface {
+                return Err("cannot extend final class or interface".into());
+            }
+            let mut line = vec![i];
+            line.extend_from_slice(&c.rules.order);
+            if bases.len() == 1 {
+                return Ok(line);
+            }
+            lists.push(line);
+        }
+        let mut result = vec![];
+        while lists.iter().any(|l| !l.is_empty()) {
+            let head = lists
+                .iter()
+                .filter_map(|l| l.first().copied())
+                .find(|h| {
+                    lists
+                        .iter()
+                        .all(|l| !l.get(1..).unwrap_or_default().contains(h))
+                })
+                .ok_or("inconsistent inheritance order or duplicate base")?;
+            result.push(head);
+            for line in &mut lists {
+                if line.first() == Some(&head) {
+                    line.remove(0);
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
 impl Class {
     pub fn property(&self, n: &str) -> Option<&Property> {
         self.properties.iter().find(|p| p.name == n)

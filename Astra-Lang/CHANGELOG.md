@@ -2,6 +2,13 @@
 
 ## 0.12.0 em desenvolvimento
 
+### F32 · Objetos e persistência · 19/12/2026
+
+- [Classes e dados](docs/OBJETOS32.md). Herança múltipla, contratos abstratos,
+  membros protegidos e finais, classes de dados, genéricos, sobrecarga e reflexão.
+- A CLI passa a priorizar os módulos embutidos astra.orm e astra.data.
+  O compilador gera ASTC 8, exigindo atualização da VM. Leitura legada preservada.
+
 ### F32/F35/F36 · 19/12/2026
 
 - Classes e interfaces importadas diretamente podem ser usadas como bases

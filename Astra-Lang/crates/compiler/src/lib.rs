@@ -40,6 +40,7 @@ pub fn compile_mode(
         namespace: None,
         module_ids: HashMap::new(),
         imported_types: HashMap::new(),
+        protected: HashMap::new(),
     };
     for name in sources.keys() {
         if NativeModule::from_name(name).is_some() {
@@ -182,6 +183,7 @@ struct Compiler {
     namespace: Option<String>,
     module_ids: HashMap<String, usize>,
     imported_types: HashMap<String, String>,
+    protected: HashMap<String, usize>,
 }
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
@@ -232,6 +234,9 @@ impl Compiler {
             .and_then(|scope| scope.slots.get(name).copied())
     }
     fn member_name(&self, name: &str) -> String {
+        if let Some(owner) = self.protected.get(name) {
+            return format!("$protected{owner}:{name}");
+        }
         if let Some(owner) = self.owner {
             if name.starts_with("__") && !name.ends_with("__") {
                 return format!("$private{owner}:{name}");
@@ -240,7 +245,7 @@ impl Compiler {
         name.to_owned()
     }
     fn attribute(&mut self, name: &str) -> usize {
-        if name.starts_with("__") && !name.ends_with("__") {
+        if self.protected.contains_key(name) || (name.starts_with("__") && !name.ends_with("__")) {
             return self.string_constant(&self.member_name(name));
         }
         self.string_constant(name)
@@ -372,6 +377,9 @@ impl Compiler {
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
+        if matches!(&stmt.kind, StmtKind::Typed(_, t, None) if t == "$protected") {
+            return Err(Diagnostic::new(span, "protected requires class scope"));
+        }
         if module_level && !self.imported_types.is_empty() {
             let mut bindings = LocalScope::default();
             bindings.collect(std::slice::from_ref(stmt));
@@ -532,6 +540,8 @@ impl Compiler {
                 implements,
                 name,
                 parent,
+                mixins,
+                modifiers,
                 body,
             } => {
                 if !module_level {
@@ -565,9 +575,40 @@ impl Compiler {
                 if base_id.is_some_and(|i| self.program.classes[i].interface) {
                     return Err(Diagnostic::new(span, "use implements for an interface"));
                 }
-                let mut contracts = base_id
-                    .map(|i| self.program.classes[i].contracts.clone())
-                    .unwrap_or_default();
+                let mut bases: Vec<_> = base_id.into_iter().collect();
+                for n in mixins {
+                    let key = self
+                        .namespace
+                        .as_ref()
+                        .map(|ns| format!("{ns}::{n}"))
+                        .unwrap_or_else(|| n.clone());
+                    let key = self.imported_types.get(n).unwrap_or(&key);
+                    let i = self
+                        .program
+                        .classes
+                        .iter()
+                        .rposition(|c| &c.name == key)
+                        .ok_or_else(|| Diagnostic::new(span, "unknown additional base"))?;
+                    bases.push(i);
+                }
+                let order = astra_bytecode::ClassRules::linearize(&self.program.classes, &bases)
+                    .map_err(|e| Diagnostic::new(span, e))?;
+                let mut rules = astra_bytecode::ClassRules {
+                    bases,
+                    order,
+                    sealed: modifiers.iter().any(|m| m == "final"),
+                    generic: modifiers.iter().any(|m| m == "generic"),
+                    abstract_class: modifiers.iter().any(|m| m == "abstract"),
+                    ..Default::default()
+                };
+                let mut contracts = vec![];
+                for &i in &rules.bases {
+                    for &contract in &self.program.classes[i].contracts {
+                        if !contracts.contains(&contract) {
+                            contracts.push(contract);
+                        }
+                    }
+                }
                 for n in implements {
                     let key = self
                         .namespace
@@ -587,6 +628,39 @@ impl Compiler {
                     contracts.push(i);
                 }
                 self.owner = Some(self.program.classes.len());
+                self.protected.clear();
+                for &i in &rules.bases {
+                    for (field, owner) in &self.program.classes[i].rules.protected {
+                        if self
+                            .protected
+                            .insert(field.clone(), *owner)
+                            .is_some_and(|n| n != *owner)
+                        {
+                            return Err(Diagnostic::new(span, "ambiguous protected member"));
+                        }
+                    }
+                }
+                for child in body {
+                    let key = match &child.kind {
+                        StmtKind::Typed(n, t, None) if t == "$protected" => n,
+                        StmtKind::Def {
+                            name, decorators, ..
+                        } if matches!(decorators.as_slice(), [d] if d == "protected") => name,
+                        _ => continue,
+                    };
+                    if *interface || key.starts_with("__") {
+                        return Err(Diagnostic::new(child.span, "invalid protected declaration"));
+                    }
+                    self.protected
+                        .entry(key.clone())
+                        .or_insert(self.program.classes.len());
+                }
+                rules.protected = self
+                    .protected
+                    .iter()
+                    .map(|(k, v)| (k.clone(), *v))
+                    .collect();
+                rules.protected.sort();
                 let mut properties: Vec<astra_bytecode::Property> = vec![];
                 let mut statics = vec![];
                 let mut class_methods = vec![];
@@ -610,6 +684,25 @@ impl Compiler {
                                     stmt.span,
                                     "interface requires public instance method stubs with pass",
                                 ));
+                            }
+                            let required =
+                                matches!(decorators.as_slice(), [d] if d == "abstractmethod");
+                            let sealed = matches!(decorators.as_slice(), [d] if d == "final");
+                            if required {
+                                if !matches!(body.as_slice(), [s] if matches!(s.kind, StmtKind::Pass))
+                                {
+                                    return Err(Diagnostic::new(
+                                        stmt.span,
+                                        "abstract method requires pass",
+                                    ));
+                                }
+                                rules.required.push(self.member_name(method));
+                            }
+                            if sealed {
+                                rules.finals.push(self.member_name(method));
+                            }
+                            if method == "__init__" && modifiers.iter().any(|m| m == "dataclass") {
+                                rules.fields = params.iter().skip(1).cloned().collect();
                             }
                             let getter = matches!(decorators.as_slice(),[d] if d=="property");
                             let setter = matches!(decorators.as_slice(),[d] if d.strip_suffix(".setter")==Some(method));
@@ -643,6 +736,9 @@ impl Compiler {
                             if !decorators.is_empty()
                                 && !is_static
                                 && !is_class
+                                && !matches!(decorators.as_slice(), [d] if d == "protected")
+                                && !required
+                                && !sealed
                                 && !getter
                                 && !setter
                             {
@@ -700,6 +796,7 @@ impl Compiler {
                             methods.push((member, id));
                         }
                         StmtKind::Pass => {}
+                        StmtKind::Typed(_, t, None) if t == "$protected" => {}
                         _ => {
                             return Err(Diagnostic::new(
                                 stmt.span,
@@ -710,9 +807,20 @@ impl Compiler {
                 }
                 self.base_class = None;
                 self.owner = None;
-                if let Some(index) = base_id {
+                self.protected.clear();
+                for &index in &rules.order {
                     let parent = &self.program.classes[index];
+                    let inherited = |id: usize| {
+                        parent.rules.bases.iter().any(|&base| {
+                            let b = &self.program.classes[base];
+                            b.methods.iter().any(|(_, f)| *f == id)
+                                || b.properties.iter().any(|p| p.get == id)
+                        })
+                    };
                     for prop in &parent.properties {
+                        if inherited(prop.get) {
+                            continue;
+                        }
                         if !methods.iter().any(|(m, _)| m == &prop.name)
                             && !properties.iter().any(|p| p.name == prop.name)
                         {
@@ -720,9 +828,23 @@ impl Compiler {
                         }
                     }
                     for (n, id) in &parent.methods {
+                        if inherited(*id) {
+                            continue;
+                        }
+                        if parent.rules.finals.contains(n) {
+                            if methods.iter().any(|(m, _)| m == n)
+                                || properties.iter().any(|p| &p.name == n)
+                            {
+                                return Err(Diagnostic::new(span, "cannot override final method"));
+                            }
+                            rules.finals.push(n.clone());
+                        }
                         if !methods.iter().any(|(m, _)| m == n)
                             && !properties.iter().any(|p| &p.name == n)
                         {
+                            if parent.rules.required.contains(n) {
+                                rules.required.push(n.clone());
+                            }
                             if parent.statics.contains(id) {
                                 statics.push(*id);
                             }
@@ -734,7 +856,12 @@ impl Compiler {
                     }
                 }
                 let id = self.program.classes.len();
+                rules.abstract_class |= !rules.required.is_empty();
+                if rules.sealed && rules.abstract_class {
+                    return Err(Diagnostic::new(span, "abstract class cannot be final"));
+                }
                 self.program.classes.push(Class {
+                    rules,
                     variants: variants.clone(),
                     interface: *interface,
                     contracts,
@@ -1302,7 +1429,7 @@ impl Compiler {
                             return;
                         }
                         self.emit_constant(Value::Class(base), span);
-                        let index = self.string_constant(n);
+                        let index = self.attribute(n);
                         self.emit(Op::GetAttr(index), span);
                         let parent = &self.program.classes[base];
                         let bound = !parent

@@ -391,6 +391,31 @@ fn verify_chunk(
 // Shared by source compilation and deserialization. Validate indices before dereferencing.
 impl crate::Class {
     pub fn validate_members(&self, program: &Program, index: usize) -> Result<(), String> {
+        let extended = !self.rules.bases.is_empty() || !self.rules.order.is_empty();
+        if extended
+            && (self.rules.bases.first().copied() != self.parent
+                || self.rules.bases.iter().any(|&i| i >= index)
+                || self.rules.order.iter().any(|&i| i >= index)
+                || crate::ClassRules::linearize(&program.classes, &self.rules.bases)?
+                    != self.rules.order)
+        {
+            return Err("invalid class linearization".into());
+        }
+        if (self.rules.abstract_class && self.rules.sealed)
+            || (!self.rules.abstract_class && !self.rules.required.is_empty())
+        {
+            return Err("invalid abstract class metadata".into());
+        }
+        for &i in &self.rules.bases {
+            let base = &program.classes[i];
+            for name in &base.rules.finals {
+                let method =
+                    |c: &crate::Class| c.methods.iter().find(|(n, _)| n == name).map(|m| m.1);
+                if !self.rules.finals.contains(name) || method(self) != method(base) {
+                    return Err("invalid final override".into());
+                }
+            }
+        }
         if !self.variants.is_empty() {
             let mut seen = std::collections::HashSet::new();
             if self.interface
@@ -448,13 +473,18 @@ impl crate::Class {
             }
         }
         let mut required = std::collections::HashSet::new();
-        for &id in &self.contracts {
+        for &id in self.contracts.iter().chain(&self.rules.order) {
             let contract = program
                 .classes
                 .get(id)
-                .filter(|c| id < index && c.interface && required.insert(id))
+                .filter(|c| {
+                    id < index && c.interface == self.contracts.contains(&id) && required.insert(id)
+                })
                 .ok_or("invalid interface reference")?;
             for (name, want) in &contract.methods {
+                if !contract.interface && !contract.rules.required.contains(name) {
+                    continue;
+                }
                 let message = || {
                     format!(
                         "{} must implement {}.{} with compatible parameters",
