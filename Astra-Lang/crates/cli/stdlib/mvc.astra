@@ -1,0 +1,21 @@
+# Headless MVC. The caller owns the lifetime of both collaborators.
+interface Model:
+    def load(self, request):
+        pass
+
+interface View:
+    def render(self, data):
+        pass
+
+class Controller:
+    def __init__(self, model, view):
+        if not isinstance(model, Model):
+            raise ValueError("expected an MVC Model")
+        if not isinstance(view, View):
+            raise ValueError("expected an MVC View")
+        self.__model = model
+        self.__view = view
+
+    def handle(self, request):
+        data = self.__model.load(request)
+        return self.__view.render(data)

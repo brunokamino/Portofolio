@@ -39,6 +39,7 @@ pub fn compile_mode(
         cleaning: false,
         namespace: None,
         module_ids: HashMap::new(),
+        imported_types: HashMap::new(),
     };
     for name in sources.keys() {
         if NativeModule::from_name(name).is_some() {
@@ -56,6 +57,27 @@ pub fn compile_mode(
             exports: Vec::new(),
         });
     }
+    // Emit class metadata before consumers. The VM still initializes on import.
+    let mut pending = sources.iter().collect::<BTreeMap<_, _>>();
+    while !pending.is_empty() {
+        let ready = pending.iter().find(|(_, body)| {
+            !body.iter().any(|stmt| match &stmt.kind {
+                StmtKind::Import {
+                    module,
+                    member: Some(_),
+                    ..
+                } => pending.contains_key(module),
+                _ => false,
+            })
+        });
+        // Ordinary import cycles retain runtime diagnostics. A cyclic base
+        // cannot be resolved until its definition exists.
+        let (&name, &body) = ready.unwrap_or_else(|| pending.first_key_value().unwrap());
+        compiler.compile_module(name, body)?;
+        pending.remove(name);
+    }
+    compiler.types = Default::default();
+    compiler.imported_types.clear();
     for stmt in statements {
         compiler.statement(stmt, true)?;
     }
@@ -64,9 +86,6 @@ pub fn compile_mode(
         .map(|s| s.span)
         .unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
-    for (name, body) in sources {
-        compiler.compile_module(name, body)?;
-    }
     Ok(compiler.program)
 }
 
@@ -162,6 +181,7 @@ struct Compiler {
     cleaning: bool,
     namespace: Option<String>,
     module_ids: HashMap<String, usize>,
+    imported_types: HashMap<String, String>,
 }
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
@@ -251,6 +271,7 @@ impl Compiler {
     fn compile_module(&mut self, name: &str, body: &[Stmt]) -> Result<(), Diagnostic> {
         let root = std::mem::take(&mut self.program.code);
         self.namespace = Some(name.to_owned());
+        self.imported_types.clear();
         self.types = Default::default();
         let mut bindings = LocalScope::default();
         bindings.collect(body);
@@ -351,6 +372,13 @@ impl Compiler {
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
+        if module_level && !self.imported_types.is_empty() {
+            let mut bindings = LocalScope::default();
+            bindings.collect(std::slice::from_ref(stmt));
+            for name in bindings.names {
+                self.imported_types.remove(&name);
+            }
+        }
         if self.cleaning
             && matches!(
                 stmt.kind,
@@ -490,6 +518,12 @@ impl Compiler {
                     let id = self.string_constant(name);
                     self.emit(Op::GetAttr(id), span);
                 }
+                if module_level {
+                    if let Some(member) = member {
+                        self.imported_types
+                            .insert(alias.clone(), format!("{module}::{member}"));
+                    }
+                }
                 self.store_name(alias, span);
             }
             StmtKind::Class {
@@ -509,15 +543,16 @@ impl Compiler {
                         .as_ref()
                         .map(|n| format!("{n}::{base}"))
                         .unwrap_or_else(|| base.clone());
+                    let key = self.imported_types.get(base).unwrap_or(&key);
                     let parent = self
                         .program
                         .classes
                         .iter()
-                        .rposition(|c| c.name == key)
+                        .rposition(|c| &c.name == key)
                         .ok_or_else(|| {
                             Diagnostic::new(
                                 span,
-                                "base class must be declared earlier in this module",
+                                "base class must be declared earlier in this module or imported",
                             )
                         })?;
                     Some(parent)
@@ -539,11 +574,12 @@ impl Compiler {
                         .as_ref()
                         .map(|ns| format!("{ns}::{n}"))
                         .unwrap_or_else(|| n.clone());
+                    let key = self.imported_types.get(n).unwrap_or(&key);
                     let i = self
                         .program
                         .classes
                         .iter()
-                        .rposition(|c| c.name == key && c.interface)
+                        .rposition(|c| &c.name == key && c.interface)
                         .ok_or_else(|| Diagnostic::new(span, format!("unknown interface {n}")))?;
                     if contracts.contains(&i) {
                         return Err(Diagnostic::new(span, "duplicate interface"));

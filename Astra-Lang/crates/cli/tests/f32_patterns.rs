@@ -1,0 +1,154 @@
+use astra_bytecode::{decode, encode};
+use astra_compiler::compile_mode;
+use astra_syntax::parse;
+use astra_vm::Vm;
+use std::collections::BTreeMap;
+
+fn run(src: &str, db: bool) -> Result<String, String> {
+    let base = "class Base:\n    def value(self):\n        return 40";
+    let child = r#"from zbase import Base as Parent
+class Child(Parent):
+    def value(self):
+        return super().value()+2"#;
+    let sources = [
+        ("astra.mvc", include_str!("../stdlib/mvc.astra")),
+        ("astra.dao", include_str!("../stdlib/dao.astra")),
+        ("astra.objects", include_str!("../stdlib/objects.astra")),
+        ("zbase", base),
+        ("achild", child),
+    ];
+    let mut modules = BTreeMap::new();
+    for (name, body) in sources {
+        modules.insert(name.to_owned(), parse(body).map_err(|e| e.to_string())?);
+    }
+    let ast = parse(src).map_err(|e| e.to_string())?;
+    let p = compile_mode(&ast, &modules, true).map_err(|e| e.to_string())?;
+    let p = decode(&encode(&p)?)?;
+    let execute = |fast| {
+        let mut out = Vec::new();
+        Vm::new(&p)
+            .with_services(false, db, None)
+            .with_gc_threshold(1)
+            .with_specialization(fast)
+            .run(&mut out)
+            .map_err(|e| e.to_string())?;
+        String::from_utf8(out).map_err(|e| e.to_string())
+    };
+    let result = execute(true);
+    assert_eq!(result, execute(false));
+    result
+}
+
+#[test]
+fn imported_parent_alias_and_super() {
+    let src = "from achild import Child as C\nclass D(C):\n    pass\nprint(D().value())";
+    assert_eq!(run(src, false).unwrap(), "42\n");
+}
+
+#[test]
+fn missing_imported_contract_method() {
+    let src = "from astra.mvc import View as V\nclass Broken implements V:\n    pass";
+    assert!(run(src, false).unwrap_err().contains("must implement"));
+}
+
+#[test]
+fn mvc_without_db() {
+    let src = r#"from astra.mvc import View
+from astra.mvc import Model
+from astra.mvc import Controller
+class Double implements Model:
+    def load(self, request):
+        return request * 2
+class Add implements View:
+    def render(self, data):
+        return data + 1
+print(Controller(Double(), Add()).handle(20))
+try:
+    Controller(Double(), Double())
+except ValueError:
+    print("invalid")"#;
+    assert_eq!(run(src, false).unwrap(), "41\ninvalid\n");
+}
+
+#[test]
+fn dao_parameters_cardinality_and_rollback() {
+    let src = r#"import sqlite3 as db
+from astra.dao import SQLiteDAO
+c = db.connect(":memory:")
+d = SQLiteDAO(c)
+d.execute("CREATE TABLE t (name TEXT, n INTEGER)", [])
+print(d.one("SELECT n FROM t", []))
+db.begin(c)
+name = "O'Brien"
+d.execute("INSERT INTO t VALUES (?, ?)", [name, None])
+print(d.one("SELECT name FROM t WHERE name = ?", [name])[0])
+print(d.one("SELECT n FROM t", [])[0])
+try:
+    d.one("SELECT 1 UNION ALL SELECT 2", [])
+except ValueError:
+    print("many")
+try:
+    d.records("SELECT 1, 2", [], ["a", "a"])
+except ValueError:
+    print("duplicate")
+try:
+    d.records("SELECT 1, 2", [], ["a"])
+except ValueError:
+    print("width")
+db.rollback(c)
+print(len(d.rows("SELECT n FROM t", [])))
+db.close(c)"#;
+    let expected = "None\nO'Brien\nNone\nmany\nduplicate\nwidth\n0\n";
+    assert_eq!(run(src, true).unwrap(), expected);
+    assert!(run(src, false).unwrap_err().contains("--allow-db"));
+}
+
+#[test]
+fn payments_controller_with_gc() {
+    let src = include_str!("../../../examples/pagamentos32.astra");
+    let expected = "ADM 20000 2\nBPG 8000 1\n2\nADM 5000\n";
+    assert_eq!(run(src, true).unwrap(), expected);
+}
+
+#[test]
+fn rebound_alias_is_not_a_base() {
+    let src = "from zbase import Base\nBase=1\nclass D(Base):\n    pass";
+    assert!(run(src, false).unwrap_err().contains("base class"));
+}
+
+#[test]
+fn same_report_in_sql_and_in_memory() {
+    let src = include_str!("../../../examples/pagamentos32.astra");
+    let sql = r#"sql = "SELECT carteira, SUM(valor), COUNT(*) FROM pagos WHERE valor >= ? AND valor > 0 GROUP BY carteira ORDER BY SUM(valor) DESC"
+resumo = dao.records(sql, [100], ["carteira", "total", "quantidade"])
+print(Relatorio().render(resumo))"#;
+    let reference = src.replace("print(controle.handle(100))", sql);
+    assert_ne!(reference, src);
+    assert_eq!(run(&reference, true).unwrap(), run(src, true).unwrap());
+}
+
+#[test]
+fn records_json_and_query() {
+    let src = r#"import astra.objects as objects
+from astra.objects import Record
+class Item implements Record:
+    def __init__(self, data):
+        self.dados = data
+        self.__hidden = 10
+    def to_record(self):
+        return self.dados
+a = Item({"valor": 50, "grupo": "ADM"})
+b = objects.clone_record(a)
+b.dados["valor"] = 30
+rows = objects.records([a, b])
+resumo =
+    from rows
+    group by grupo
+    select grupo, sum(valor) as total
+print(len(objects.as_dict(b)), resumo[0]["total"])
+try:
+    objects.loads("[]", Item)
+except ValueError:
+    print("invalid")"#;
+    assert_eq!(run(src, false).unwrap(), "2 80\ninvalid\n");
+}
