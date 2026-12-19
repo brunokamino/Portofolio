@@ -12,7 +12,8 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-TARGETS = {"x86_64-pc-windows-gnu": "win32-x86_64",
+TARGETS = {"x86_64-pc-windows-msvc": "win32-x86_64",
+           "x86_64-pc-windows-gnu": "win32-x86_64",
            "x86_64-unknown-linux-gnu": "linux-x86_64",
            "aarch64-apple-darwin": "darwin-arm64"}
 
@@ -73,7 +74,13 @@ def build(args):
                     cmd += ["-C", "linker=" + linker]
                 if windows:
                     resource = Path(tmp) / "setup.res"
-                    sp.run([args.zig, "rc", "setup.rc", resource], cwd=HERE, check=True)
+                    if target.endswith("msvc"):
+                        sdk = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+                        rc = max(sdk.glob("10.*/x64/rc.exe"),
+                                 key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+                        sp.run([rc, "/nologo", "/fo", resource, "setup.rc"], cwd=HERE, check=True)
+                    else:
+                        sp.run([args.zig, "rc", "setup.rc", resource], cwd=HERE, check=True)
                     cmd += ["-C", "link-arg=" + str(resource)]
                 sp.run(cmd, cwd=HERE, env=dict(os.environ, ASTRA_FILES=str(src)), check=True)
                 print(binary, flush=True)
@@ -89,6 +96,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--targets", nargs="+", choices=TARGETS, default=list(TARGETS))
+    p.add_argument("--targets", nargs="+", choices=TARGETS, default=[t for t in TARGETS if not t.endswith("msvc")])
     p.add_argument("--zig", default="zig")
     build(p.parse_args())

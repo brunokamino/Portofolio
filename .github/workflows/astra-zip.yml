@@ -1,0 +1,49 @@
+name: Astra ZIP
+on:
+  push:
+    branches: [main, astra/instaladores-012-docs]
+    paths: ['Astra-Lang/**', '.github/workflows/astra-zip.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup component add rust-docs
+      - run: python Astra-Lang/installer/distribute.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: astra-${{ matrix.os }}
+          path: Astra-Lang/target/packages/*.zip
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: astra-*
+          merge-multiple: true
+          path: packages
+      - working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(ls -1 *.zip | wc -l)" -eq 9
+          sha256sum *.zip > SHA256SUMS
+          gh release create "astra-dev-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Astra experimental · ${GITHUB_SHA:0:8}" --notes "Instaladores Language e Runtime e pacote Python. Builds experimentais sem assinatura." *.zip SHA256SUMS
