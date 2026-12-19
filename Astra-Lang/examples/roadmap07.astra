@@ -1,0 +1,31 @@
+def positive(values):
+    for value in values:
+        if value > 0:
+            yield value
+
+def double(f):
+    return lambda x: 2 * f(x)
+
+@double
+def score(x: int) -> int:
+    return x + 1
+
+class Report:
+    def title(self):
+        return "report"
+
+class Summary(Report):
+    def show(self, rows):
+        print(f"{self.title().upper()} {rows[::-1]}")
+
+rows = [score(n) for n in positive([-1, 1, 2, 3]) if n != 2]
+rows[0] += 1
+Summary().show(rows)
+try:
+    match len(rows):
+        case 2:
+            print("ok")
+        case _:
+            raise ValueError("unexpected length")
+except ValueError as error:
+    print(error)

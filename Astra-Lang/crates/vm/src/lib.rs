@@ -1,91 +1,1112 @@
+mod automation;
+mod session;
+pub use session::Session;
+mod heap;
+mod native;
 mod operations;
+mod parallel;
+mod quick;
+use heap::Heap;
+pub use heap::HeapStats;
 
-use astra_bytecode::{Location, Op, Program, Value};
+use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
+const DEFAULT_CALL_LIMIT: usize = 256;
+// Bound retained memory; larger/deeper frames are freed normally.
+const LOCAL_POOL_LIMIT: usize = 32;
+const LOCAL_POOL_MAX_SLOTS: usize = 1024;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RuntimeError { pub location: Location, pub message: String }
+pub struct RuntimeError {
+    pub location: Location,
+    pub message: String,
+}
 impl fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.location.line, self.location.column, self.message)
+        write!(
+            f,
+            "{}:{}: {}",
+            self.location.line, self.location.column, self.message
+        )
     }
 }
 impl std::error::Error for RuntimeError {}
 
+enum FrameExit {
+    Generator {
+        id: usize,
+        slot: usize,
+        local: bool,
+        exit: usize,
+    },
+    Normal,
+    Construct(Value),
+    Module(usize),
+}
+impl FrameExit {
+    fn root(&self) -> Option<&Value> {
+        match self {
+            Self::Construct(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+struct Handler {
+    frame: usize,
+    stack_len: usize,
+    target: usize,
+}
+struct Frame {
+    function: Option<usize>,
+    ip: usize,
+    stack_base: usize,
+    locals: Vec<Option<Value>>,
+    exit: FrameExit,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecutionStats {
+    pub instructions: u64,
+    pub specialized: u64,
+    pub heap: HeapStats,
+}
 pub struct Vm<'a> {
     program: &'a Program,
     stack: Vec<Value>,
     globals: Vec<Option<Value>>,
-    ip: usize,
+    frames: Vec<Frame>,
+    local_pool: Vec<Vec<Option<Value>>>,
+    host: automation::Host,
+    native_state: astra_stdlib::State,
+    heap: Heap,
+    module_states: Vec<u8>,
+    object_limit: Option<usize>,
+    call_limit: usize,
     remaining: Option<u64>,
+    specialize: bool,
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
-        Self { program, stack: Vec::new(), globals: vec![None; program.globals.len()], ip: 0, remaining: None }
+        let globals = program
+            .globals
+            .iter()
+            .map(
+                |name| match name.rsplit("::").next().unwrap_or(name.as_str()) {
+                    "tuple" => Some(Value::Builtin(Builtin::Tuple)),
+                    "bytes" => Some(Value::Builtin(Builtin::Bytes)),
+                    "set" => Some(Value::Builtin(Builtin::Set)),
+                    "range" => Some(Value::Builtin(Builtin::Range)),
+                    "len" => Some(Value::Builtin(Builtin::Len)),
+                    "append" => Some(Value::Builtin(Builtin::Append)),
+                    "keys" => Some(Value::Builtin(Builtin::Keys)),
+                    name if astra_bytecode::Utility::lookup(name).is_some() => {
+                        Some(Value::Builtin(Builtin::Utility(
+                            astra_bytecode::Utility::lookup(name).unwrap(),
+                        )))
+                    }
+                    name => astra_bytecode::exception_tag(name)
+                        .map(|tag| Value::Builtin(Builtin::Exception(tag))),
+                },
+            )
+            .collect();
+        Self {
+            program,
+            stack: Vec::new(),
+            globals,
+            frames: vec![Frame {
+                function: None,
+                ip: 0,
+                stack_base: 0,
+                locals: Vec::new(),
+                exit: FrameExit::Normal,
+            }],
+            local_pool: Vec::new(),
+            host: Default::default(),
+            native_state: astra_stdlib::State::default(),
+            object_limit: None,
+            call_limit: DEFAULT_CALL_LIMIT,
+            remaining: None,
+            specialize: true,
+            heap: Heap::default(),
+            module_states: vec![0; program.modules.len()],
+        }
+    }
+    pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
+        self.host = automation::Host { io, gui, args };
+        self
+    }
+    pub fn with_specialization(mut self, enabled: bool) -> Self {
+        self.specialize = enabled;
+        self
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
         self.remaining = Some(limit);
         self
     }
-    pub fn run(mut self, output: &mut impl Write) -> Result<(), RuntimeError> {
+    pub fn with_object_limit(mut self, n: usize) -> Self {
+        self.object_limit = Some(n);
+        self
+    }
+    pub fn with_call_limit(mut self, limit: usize) -> Self {
+        self.call_limit = limit;
+        self
+    }
+    pub fn with_gc_threshold(mut self, threshold: usize) -> Self {
+        self.heap.set_threshold(threshold);
+        self
+    }
+    pub fn run(self, output: &mut impl Write) -> Result<(), RuntimeError> {
+        self.run_with_stats(output).map(|_| ())
+    }
+    pub fn run_with_stats(
+        mut self,
+        output: &mut impl Write,
+    ) -> Result<ExecutionStats, RuntimeError> {
+        self.execute(output, |_, _, _, _| Ok(()))
+    }
+    pub fn run_observed(
+        mut self,
+        output: &mut impl Write,
+        observer: impl FnMut(Location, Op, usize, &[Value]) -> Result<(), String>,
+    ) -> Result<ExecutionStats, RuntimeError> {
+        self.specialize = false;
+        self.execute(output, observer)
+    }
+    fn execute(
+        &mut self,
+        output: &mut impl Write,
+        mut observer: impl FnMut(Location, Op, usize, &[Value]) -> Result<(), String>,
+    ) -> Result<ExecutionStats, RuntimeError> {
+        let verified = verify(self.program).map_err(|e| RuntimeError {
+            location: e.location,
+            message: format!("invalid bytecode: {}", e.message),
+        })?;
+        self.stack.reserve(verified.max_stack);
         let mut location = Location { line: 1, column: 1 };
+        let mut instructions = 0u64;
+        let mut fast = None;
+        let mut warmup = if self.specialize && self.remaining.is_none() {
+            64u64
+        } else {
+            u64::MAX
+        };
+        let mut handlers = Vec::new();
+        // Cache metadata only. Instance fields always take priority over a method.
+        let mut method_cache = vec![None; self.program.constants.len().min(1024)];
         loop {
-            let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
-            let instruction = *self.program.code.get(self.ip).ok_or_else(|| fail("instruction pointer out of bounds"))?;
+            if self.heap.should_collect()
+                || self
+                    .object_limit
+                    .is_some_and(|limit| self.heap.stats().live_objects > limit)
+            {
+                let roots =
+                    self.stack
+                        .iter()
+                        .chain(self.globals.iter().flatten())
+                        .chain(self.frames.iter().flat_map(|frame| {
+                            frame.locals.iter().flatten().chain(frame.exit.root())
+                        }));
+                self.heap.collect(roots);
+                if self
+                    .object_limit
+                    .is_some_and(|limit| self.heap.stats().live_objects > limit)
+                {
+                    return Err(RuntimeError {
+                        location,
+                        message: "VM live object limit exceeded".into(),
+                    });
+                }
+            }
+            if instructions >= warmup {
+                let cache = fast.get_or_insert_with(|| quick::Cache::warm(self.program));
+                cache.batch(self, &mut instructions);
+                warmup = 0;
+            }
+            let frame_index = self.frames.len() - 1;
+            let frame = &self.frames[frame_index];
+            let code = match frame.function {
+                Some(id) => &self.program.functions[id].code,
+                None => &self.program.code,
+            };
+            let instruction = *code.get(frame.ip).ok_or_else(|| RuntimeError {
+                location,
+                message: "instruction pointer out of bounds".to_owned(),
+            })?;
+            let base = frame.stack_base;
+            let code_len = code.len();
             location = instruction.location;
-            let fail = |message: &str| RuntimeError { location, message: message.to_owned() };
+            let fail = |message: &str| RuntimeError {
+                location,
+                message: message.to_owned(),
+            };
+            observer(location, instruction.op, frame_index, &self.stack[base..])
+                .map_err(|e| fail(&e))?;
             if let Some(remaining) = &mut self.remaining {
-                if *remaining == 0 { return Err(fail("VM step limit exceeded")); }
+                if *remaining == 0 {
+                    return Err(fail("VM step limit exceeded"));
+                }
                 *remaining -= 1;
             }
-            self.ip += 1;
+            self.frames[frame_index].ip += 1;
+            instructions = instructions.saturating_add(1);
             match instruction.op {
-                Op::Halt => return Ok(()),
+                Op::Unpack(n) => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let items = self
+                        .heap
+                        .snapshot(&v, &mut self.remaining)
+                        .map_err(|e| fail(&e))?;
+                    if items.len() != n {
+                        return Err(fail("unpack length mismatch"));
+                    }
+                    self.stack.extend(items);
+                }
+                Op::Parallel(id) => {
+                    let source = pop(&mut self.stack, base, location)?;
+                    let cost = self
+                        .parallel(id, source, location, output)
+                        .map_err(|e| fail(&e))?;
+                    instructions = instructions.saturating_add(cost);
+                }
+                Op::Dup => self.stack.push(self.stack.last().unwrap().clone()),
+                Op::DupPair => {
+                    let n = self.stack.len();
+                    self.stack.extend_from_within(n - 2..);
+                }
+                Op::Rotate2 | Op::Rotate3 => {
+                    let n = self.stack.len()
+                        - if matches!(instruction.op, Op::Rotate2) {
+                            2
+                        } else {
+                            3
+                        };
+                    self.stack[n..].rotate_right(1);
+                }
+                Op::Closure(function, n) => {
+                    let items = self.stack.split_off(self.stack.len() - n);
+                    let env = self.heap.environment(items);
+                    self.stack.push(Value::Closure { function, env });
+                }
+                Op::IsException(tag) => {
+                    let yes = matches!(self.stack.last(),Some(Value::Exception(t,_)) if tag==*t);
+                    self.stack.push(Value::Bool(yes));
+                }
+                Op::Format(n) => {
+                    let start = self.stack.len() - n;
+                    let mut out = String::new();
+                    for v in &self.stack[start..] {
+                        let part = self.heap.format(v).map_err(|e| fail(&e))?;
+                        Heap::extend_text(&mut out, &part).map_err(|e| fail(&e))?;
+                    }
+                    self.stack.truncate(start);
+                    self.stack.push(Value::Str(out));
+                }
+                Op::Slice => {
+                    let i = self.stack.len() - 4;
+                    let v = self
+                        .heap
+                        .slice(&self.stack[i..], &mut self.remaining)
+                        .map_err(|e| fail(&e))?;
+                    self.stack.truncate(i);
+                    self.stack.push(v);
+                }
+                Op::ListPush => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let Value::List(id) = self.stack[self.stack.len() - 2] else {
+                        return Err(fail("expected comprehension list"));
+                    };
+                    let a = self.heap.list_mut(id).map_err(|e| fail(&e))?;
+                    if a.len() >= astra_stdlib::MAX_SEQUENCE_ITEMS {
+                        return Err(fail("comprehension limit exceeded"));
+                    }
+                    a.push(v);
+                }
+                Op::Yield => {
+                    let v = pop(&mut self.stack, base, location)?;
+                    let frame = self.frames.pop().unwrap();
+                    let FrameExit::Generator {
+                        id, slot, local, ..
+                    } = frame.exit
+                    else {
+                        return Err(fail("yield outside generator"));
+                    };
+                    // Store relative offsets because a later loop can resume under a different caller.
+                    let cut = handlers.partition_point(|h: &Handler| h.frame < frame_index);
+                    let saved = handlers
+                        .drain(cut..)
+                        .map(|h| (h.stack_len - base, h.target))
+                        .collect();
+                    self.heap.suspend(
+                        id,
+                        Some(heap::Suspension {
+                            function: frame.function.unwrap(),
+                            ip: frame.ip,
+                            locals: frame.locals,
+                            stack: self.stack.split_off(base),
+                            handlers: saved,
+                        }),
+                    );
+                    if local {
+                        self.frames[frame_index - 1].locals[slot] = Some(v)
+                    } else {
+                        self.globals[slot] = Some(v)
+                    }
+                }
+                Op::Halt => {
+                    return Ok(ExecutionStats {
+                        instructions,
+                        heap: self.heap.stats(),
+                        specialized: fast.as_ref().map_or(0, |q| q.hits),
+                    })
+                }
                 Op::Constant(i) => {
-                    let v = self.program.constants.get(i).ok_or_else(|| fail("invalid constant index"))?;
+                    let v = self
+                        .program
+                        .constants
+                        .get(i)
+                        .ok_or_else(|| fail("invalid constant index"))?;
                     self.stack.push(v.clone());
                 }
                 Op::LoadGlobal(i) => {
-                    let slot = self.globals.get(i).ok_or_else(|| fail("invalid global index"))?;
-                    let name = self.program.globals.get(i).ok_or_else(|| fail("invalid global name"))?;
-                    self.stack.push(slot.clone().ok_or_else(|| fail(&format!("undefined name '{name}'")))?);
+                    let slot = self
+                        .globals
+                        .get(i)
+                        .ok_or_else(|| fail("invalid global index"))?;
+                    self.stack.push(slot.clone().ok_or_else(|| {
+                        let name = &self.program.globals[i]; // verified with the global slot
+                        fail(&format!("undefined name '{name}'"))
+                    })?);
                 }
                 Op::StoreGlobal(i) => {
-                    let value = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
-                    *self.globals.get_mut(i).ok_or_else(|| fail("invalid global index"))? = Some(value);
+                    let value = pop(&mut self.stack, base, location)?;
+                    *self
+                        .globals
+                        .get_mut(i)
+                        .ok_or_else(|| fail("invalid global index"))? = Some(value);
                 }
-                Op::Pop => { self.stack.pop().ok_or_else(|| fail("stack underflow"))?; }
-                Op::Jump(i) => self.ip = check_jump(i, self.program, location)?,
+                Op::LoadLocal(i) => {
+                    let frame = &self.frames[frame_index];
+                    let slot = frame
+                        .locals
+                        .get(i)
+                        .ok_or_else(|| fail("invalid local index"))?;
+                    self.stack.push(slot.clone().ok_or_else(|| {
+                        let function = frame.function.expect("verified local access");
+                        let name = &self.program.functions[function].locals[i];
+                        fail(&format!("unbound local '{name}'"))
+                    })?);
+                }
+                Op::StoreLocal(i) => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    *self.frames[frame_index]
+                        .locals
+                        .get_mut(i)
+                        .ok_or_else(|| fail("invalid local index"))? = Some(value);
+                }
+                Op::Recover | Op::Pop => {
+                    pop(&mut self.stack, base, location)?;
+                }
+                Op::Try(target) => handlers.push(Handler {
+                    frame: frame_index,
+                    stack_len: self.stack.len(),
+                    target,
+                }),
+                Op::EndTry => {
+                    handlers
+                        .pop()
+                        .ok_or_else(|| fail("missing exception handler"))?;
+                }
+                Op::Raise => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let Some(handler) = handlers.pop() else {
+                        let message = self.heap.format(&value).map_err(|e| fail(&e))?;
+                        return Err(fail(&format!("uncaught exception: {message}")));
+                    };
+                    // No allocation or GC between popping the payload and rooting it again.
+                    for frame in self.frames.drain(handler.frame + 1..) {
+                        if let FrameExit::Generator { id, .. } = frame.exit {
+                            self.heap.suspend(id, None);
+                        }
+                        if let FrameExit::Module(id) = frame.exit {
+                            self.module_states[id] = 0;
+                            for (_, slot) in &self.program.modules[id].exports {
+                                self.globals[*slot] = None;
+                            }
+                        }
+                    }
+                    self.stack.truncate(handler.stack_len);
+                    self.stack.push(value);
+                    self.frames[handler.frame].ip = handler.target;
+                }
+                Op::Jump(i) => self.frames[frame_index].ip = check_jump(i, code_len, location)?,
                 Op::JumpIfFalse(i) | Op::JumpIfTrue(i) => {
-                    let truth = self.stack.last().ok_or_else(|| fail("stack underflow"))?.truthy();
+                    if self.stack.len() <= base {
+                        return Err(fail("stack underflow"));
+                    }
+                    let truth = self
+                        .heap
+                        .truthy(self.stack.last().ok_or_else(|| fail("stack underflow"))?)
+                        .map_err(|e| fail(&e))?;
                     if truth == matches!(instruction.op, Op::JumpIfTrue(_)) {
-                        self.ip = check_jump(i, self.program, location)?;
+                        self.frames[frame_index].ip = check_jump(i, code_len, location)?;
                     }
                 }
                 Op::Print(count) => {
-                    let first = self.stack.len().checked_sub(count).ok_or_else(|| fail("stack underflow"))?;
+                    let first = self
+                        .stack
+                        .len()
+                        .checked_sub(count)
+                        .filter(|n| *n >= base)
+                        .ok_or_else(|| fail("stack underflow"))?;
                     for (index, value) in self.stack[first..].iter().enumerate() {
-                        if index > 0 { write!(output, " ").map_err(|e| fail(&e.to_string()))?; }
-                        write!(output, "{value}").map_err(|e| fail(&e.to_string()))?;
+                        if index > 0 {
+                            write!(output, " ").map_err(|e| fail(&e.to_string()))?;
+                        }
+                        let repr = self.heap.format(value).map_err(|e| fail(&e))?;
+                        write!(output, "{repr}").map_err(|e| fail(&e.to_string()))?;
                     }
                     writeln!(output).map_err(|e| fail(&e.to_string()))?;
                     self.stack.truncate(first);
                 }
-                Op::Neg | Op::Pos | Op::Not => {
-                    let value = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
-                    self.stack.push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
+                Op::Call(argc) | Op::CallKw(argc, _) => {
+                    let keys: &[String] = match instruction.op {
+                        Op::CallKw(_, id) => &self.program.keywords[id],
+                        _ => &[],
+                    };
+                    let count = argc
+                        .checked_add(1)
+                        .ok_or_else(|| fail("call arity overflow"))?;
+                    let first = self
+                        .stack
+                        .len()
+                        .checked_sub(count)
+                        .filter(|n| *n >= base)
+                        .ok_or_else(|| fail("stack underflow"))?;
+                    let mut callee = self.stack[first].clone();
+                    let mut argc = argc;
+                    if matches!(
+                        callee,
+                        Value::Builtin(Builtin::Native(
+                            astra_bytecode::NativeFunction::TkinterButton
+                        ))
+                    ) {
+                        if !keys.is_empty() {
+                            return Err(fail("button expects positional arguments"));
+                        }
+                        let callback = self
+                            .host
+                            .button(&self.stack[first + 1..])
+                            .map_err(|e| fail(&e))?;
+                        self.stack.truncate(first);
+                        let Some(cb) = callback else {
+                            self.stack.push(Value::None);
+                            continue;
+                        };
+                        callee = cb;
+                        self.stack.push(callee.clone());
+                        argc = 0;
+                    }
+                    let mut captured = None;
+                    let (id, receiver, exit) = match callee {
+                        Value::Closure { function, env } => {
+                            captured = Some(env);
+                            (function, None, FrameExit::Normal)
+                        }
+                        Value::Method { env, name } => {
+                            if !keys.is_empty() {
+                                return Err(fail("methods require positional arguments"));
+                            }
+                            let Value::Str(method) = &self.program.constants[name] else {
+                                return Err(fail("invalid method"));
+                            };
+                            let receiver = self.heap.list(env).map_err(|e| fail(&e))?[0].clone();
+                            let v = self
+                                .heap
+                                .method(
+                                    receiver,
+                                    method,
+                                    &self.stack[first + 1..],
+                                    &mut self.remaining,
+                                )
+                                .map_err(|e| fail(&e))?;
+                            self.stack.truncate(first);
+                            self.stack.push(v);
+                            continue;
+                        }
+                        Value::Builtin(builtin) => {
+                            if !keys.is_empty() {
+                                return Err(fail("native functions require positional arguments"));
+                            }
+                            let args = &self.stack[first + 1..];
+                            let result = match builtin {
+                                Builtin::Utility(op) => {
+                                    self.heap
+                                        .utility(op, args, &mut self.remaining, self.program)
+                                }
+                                Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
+                                    self.heap.convert(builtin, args, &mut self.remaining)
+                                }
+                                Builtin::Exception(tag) => match args {
+                                    [] => Ok(Value::Exception(tag, String::new())),
+                                    [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
+                                    _ => Err("exception expects optional message string".into()),
+                                },
+                                Builtin::Range => build_range(args),
+                                Builtin::Len => self.heap.len(args),
+                                Builtin::Append => self.heap.append(args),
+                                Builtin::Keys => self.heap.keys(args),
+                                Builtin::Native(function) if automation::handles(function) => self
+                                    .host
+                                    .call(function, args, &mut self.heap, &mut self.remaining),
+                                Builtin::Native(function) => native::call(
+                                    function,
+                                    args,
+                                    &mut self.heap,
+                                    &mut self.native_state,
+                                    &mut self.remaining,
+                                ),
+                            };
+                            let value = match result {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    use astra_bytecode::NativeFunction as F;
+                                    let recoverable = matches!(
+                                        builtin,
+                                        Builtin::Native(F::JsonLoads | F::CsvLoads)
+                                    ) || (self.host.io
+                                        && matches!(builtin, Builtin::Native(F::IoReadText)));
+                                    if recoverable
+                                        && !e.contains("limit")
+                                        && !e.contains("exceeds")
+                                        && !e.contains("budget")
+                                    {
+                                        if let Some(h) = handlers.last() {
+                                            if h.frame == frame_index
+                                                && code[h.target].op == Op::Recover
+                                            {
+                                                let h = handlers.pop().unwrap();
+                                                self.stack.truncate(h.stack_len);
+                                                self.stack.push(Value::None);
+                                                self.frames[frame_index].ip = h.target;
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                    return Err(fail(&e));
+                                }
+                            };
+                            self.stack.truncate(first);
+                            self.stack.push(value);
+                            continue;
+                        }
+                        Value::Function(id) => (id, None, FrameExit::Normal),
+                        Value::BoundMethod { receiver, function } => {
+                            (function, Some(Value::Instance(receiver)), FrameExit::Normal)
+                        }
+                        Value::Class(class) => {
+                            let meta = self
+                                .program
+                                .classes
+                                .get(class)
+                                .ok_or_else(|| fail("invalid class index"))?;
+                            if let Some((_, init)) =
+                                meta.methods.iter().find(|(name, _)| name == "__init__")
+                            {
+                                let instance = self.heap.new_instance(class);
+                                (
+                                    *init,
+                                    Some(instance.clone()),
+                                    FrameExit::Construct(instance),
+                                )
+                            } else {
+                                if argc != 0 {
+                                    return Err(fail(
+                                        "class without initializer expects 0 arguments",
+                                    ));
+                                }
+                                let instance = self.heap.new_instance(class);
+                                self.stack.truncate(first);
+                                self.stack.push(instance);
+                                continue;
+                            }
+                        }
+                        v => return Err(fail(&format!("{} is not callable", v.type_name()))),
+                    };
+                    let function = self
+                        .program
+                        .functions
+                        .get(id)
+                        .ok_or_else(|| fail("invalid function index"))?;
+                    let offset = usize::from(receiver.is_some());
+                    if argc + offset > function.arity
+                        || argc + offset + function.defaults.len() < function.arity
+                    {
+                        return Err(fail(&format!(
+                            "{} expects {} arguments, got {argc}",
+                            function.name,
+                            function.arity.saturating_sub(offset)
+                        )));
+                    }
+                    if self.frames.len() > self.call_limit {
+                        return Err(fail("VM call depth limit exceeded"));
+                    }
+                    // Move arguments directly from the caller stack into recycled
+                    // slots. Never allocate an intermediate argument Vec.
+                    let mut locals = self.local_pool.pop().unwrap_or_default();
+                    locals.resize_with(function.locals.len(), || None);
+                    if keys.is_empty() && argc == 1 && offset == 0 {
+                        locals[0] = self.stack.pop();
+                    } else if keys.is_empty() {
+                        for (slot, value) in locals
+                            .iter_mut()
+                            .zip(receiver.into_iter().chain(self.stack.drain(first + 1..)))
+                        {
+                            *slot = Some(value);
+                        }
+                    } else {
+                        let positional = argc + offset - keys.len();
+                        for (i, v) in receiver
+                            .into_iter()
+                            .chain(self.stack.drain(first + 1..))
+                            .enumerate()
+                        {
+                            let slot = if i < positional {
+                                i
+                            } else {
+                                let key = &keys[i - positional];
+                                function.locals[..function.arity]
+                                    .iter()
+                                    .position(|s| s == key)
+                                    .ok_or_else(|| fail(&format!("unknown keyword '{key}'")))?
+                            };
+                            if locals[slot].replace(v).is_some() {
+                                return Err(fail("multiple values for parameter"));
+                            }
+                        }
+                    }
+                    if argc + offset < function.arity {
+                        let required = function.arity - function.defaults.len();
+                        for (i, slot) in locals[..function.arity].iter_mut().enumerate() {
+                            if slot.is_none() {
+                                if i < required {
+                                    return Err(fail(&format!(
+                                        "missing argument '{}'",
+                                        function.locals[i]
+                                    )));
+                                }
+                                *slot = Some(function.defaults[i - required].clone());
+                            }
+                        }
+                    }
+                    self.stack.pop();
+                    if let Some(env) = captured {
+                        for (slot, v) in locals[function.arity..]
+                            .iter_mut()
+                            .zip(self.heap.list(env).map_err(|e| fail(&e))?)
+                        {
+                            *slot = Some(v.clone());
+                        }
+                    }
+                    if function.generator {
+                        if !matches!(exit, FrameExit::Normal) {
+                            return Err(fail("invalid generator constructor"));
+                        }
+                        self.stack.push(self.heap.generator(id, locals));
+                        continue;
+                    }
+                    self.frames.push(Frame {
+                        function: Some(id),
+                        ip: 0,
+                        stack_base: first,
+                        locals,
+                        exit,
+                    });
+                }
+                Op::ImportModule(id) => {
+                    let state = *self
+                        .module_states
+                        .get(id)
+                        .ok_or_else(|| fail("invalid module index"))?;
+                    if state == 2 {
+                        self.stack.push(Value::Module(id));
+                    } else if state == 1 {
+                        return Err(fail(&format!(
+                            "circular import of '{}'",
+                            self.program.modules[id].name
+                        )));
+                    } else {
+                        if self.frames.len() > self.call_limit {
+                            return Err(fail("VM call depth limit exceeded"));
+                        }
+                        self.module_states[id] = 1;
+                        let init = self.program.modules[id].init;
+                        let mut locals = self.local_pool.pop().unwrap_or_default();
+                        locals.resize_with(self.program.functions[init].locals.len(), || None);
+                        let stack_base = self.stack.len();
+                        self.frames.push(Frame {
+                            function: Some(init),
+                            ip: 0,
+                            stack_base,
+                            locals,
+                            exit: FrameExit::Module(id),
+                        });
+                    }
+                }
+                Op::GetAttr(index) => {
+                    let name = match &self.program.constants[index] {
+                        Value::Str(name) => name,
+                        _ => return Err(fail("invalid attribute name")),
+                    };
+                    let object = pop(&mut self.stack, base, location)?;
+                    let value = match object {
+                        Value::Builtin(Builtin::Utility(astra_bytecode::Utility::Dict))
+                            if name == "fromkeys" =>
+                        {
+                            Value::Builtin(Builtin::Utility(astra_bytecode::Utility::FromKeys))
+                        }
+                        Value::Instance(receiver) => {
+                            let (class, field) = self
+                                .heap
+                                .instance_attr(receiver, name)
+                                .map_err(|e| fail(&e))?;
+                            if let Some(value) = field {
+                                value
+                            } else {
+                                let cached = method_cache.get(index).copied().flatten();
+                                let function = match cached {
+                                    Some((owner, id)) if owner == class => id,
+                                    _ => {
+                                        let id = self.program.classes[class]
+                                            .methods
+                                            .iter()
+                                            .find(|(n, _)| n == name)
+                                            .map(|(_, id)| *id)
+                                            .ok_or_else(|| {
+                                                fail(&format!("unknown attribute '{name}'"))
+                                            })?;
+                                        if let Some(entry) = method_cache.get_mut(index) {
+                                            *entry = Some((class, id));
+                                        }
+                                        id
+                                    }
+                                };
+                                if self.program.classes[class].statics.contains(&function) {
+                                    Value::Function(function)
+                                } else {
+                                    Value::BoundMethod { receiver, function }
+                                }
+                            }
+                        }
+                        Value::Class(class) => {
+                            let (_, id) = self.program.classes[class]
+                                .methods
+                                .iter()
+                                .find(|(n, _)| n == name)
+                                .ok_or_else(|| {
+                                    fail(&format!("unknown class attribute '{name}'"))
+                                })?;
+                            Value::Function(*id)
+                        }
+                        Value::NativeModule(module) => module.attribute(name).ok_or_else(|| {
+                            fail(&format!("unknown attribute '{}.{}'", module.name(), name))
+                        })?,
+                        Value::Module(id) => {
+                            let (_, slot) = self.program.modules[id]
+                                .exports
+                                .iter()
+                                .find(|(n, _)| n == name)
+                                .ok_or_else(|| {
+                                    fail(&format!("unknown module attribute '{name}'"))
+                                })?;
+                            self.globals[*slot].clone().ok_or_else(|| {
+                                fail(&format!("uninitialized module attribute '{name}'"))
+                            })?
+                        }
+                        v if Heap::supports(&v, name) => Value::Method {
+                            env: self.heap.environment(vec![v]),
+                            name: index,
+                        },
+                        v => return Err(fail(&format!("{} has no attributes", v.type_name()))),
+                    };
+                    self.stack.push(value);
+                }
+                Op::StoreAttr(index) => {
+                    let name = match &self.program.constants[index] {
+                        Value::Str(name) => name,
+                        _ => return Err(fail("invalid attribute name")),
+                    };
+                    let object = pop(&mut self.stack, base, location)?;
+                    let value = pop(&mut self.stack, base, location)?;
+                    if let Value::Instance(id) = object {
+                        self.heap
+                            .set_instance_attr(id, name, value)
+                            .map_err(|e| fail(&e))?;
+                    } else {
+                        return Err(fail("attribute assignment requires instance"));
+                    }
+                }
+                Op::GetIter => {
+                    if matches!(self.stack.last(), Some(Value::Generator(_))) {
+                        continue;
+                    }
+                    let value = pop(&mut self.stack, base, location)?;
+                    self.stack
+                        .push(self.heap.iterator(value).map_err(|e| fail(&e))?);
+                }
+                Op::ForGlobal(slot, exit) | Op::ForLocal(slot, exit) => {
+                    if let Some(Value::Generator(id)) = self.stack.last() {
+                        let id = *id;
+                        if self.frames.len() > self.call_limit {
+                            return Err(fail("VM call depth limit exceeded"));
+                        }
+                        if let Some(s) = self.heap.resume(id).map_err(|e| fail(&e))? {
+                            let stack_base = self.stack.len();
+                            self.stack.extend(s.stack);
+                            for (offset, target) in s.handlers {
+                                handlers.push(Handler {
+                                    frame: self.frames.len(),
+                                    stack_len: stack_base + offset,
+                                    target,
+                                });
+                            }
+                            self.frames.push(Frame {
+                                function: Some(s.function),
+                                ip: s.ip,
+                                stack_base,
+                                locals: s.locals,
+                                exit: FrameExit::Generator {
+                                    id,
+                                    slot,
+                                    exit,
+                                    local: matches!(instruction.op, Op::ForLocal(..)),
+                                },
+                            });
+                        } else {
+                            self.frames[frame_index].ip = exit;
+                        }
+                        continue;
+                    }
+                    let Some(Value::Iterator(it)) = self.stack.last_mut() else {
+                        return Err(fail("expected loop iterator"));
+                    };
+                    match self.heap.next_item(it).map_err(|e| fail(&e))? {
+                        Some(value) => {
+                            if matches!(instruction.op, Op::ForLocal(..)) {
+                                self.frames[frame_index].locals[slot] = Some(value);
+                            } else {
+                                self.globals[slot] = Some(value);
+                            }
+                        }
+                        None => self.frames[frame_index].ip = exit,
+                    }
+                }
+                Op::IterNext => {
+                    if self.stack.len() <= base {
+                        return Err(fail("stack underflow"));
+                    }
+                    let iterator = self
+                        .stack
+                        .last_mut()
+                        .ok_or_else(|| fail("stack underflow"))?;
+                    let item = match iterator {
+                        Value::Iterator(iterator) => {
+                            self.heap.next_item(iterator).map_err(|e| fail(&e))?
+                        }
+                        _ => return Err(fail("IterNext requires an iterator")),
+                    };
+                    let has_item = item.is_some();
+                    self.stack.push(item.unwrap_or(Value::None));
+                    self.stack.push(Value::Bool(has_item));
+                }
+                Op::DropBelowTop(count) => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let next_len = self
+                        .stack
+                        .len()
+                        .checked_sub(count)
+                        .filter(|n| *n >= base)
+                        .ok_or_else(|| fail("stack underflow"))?;
+                    self.stack.truncate(next_len);
+                    self.stack.push(value);
+                }
+                Op::BuildList(count) | Op::BuildDict(count) => {
+                    let is_dict = matches!(instruction.op, Op::BuildDict(_));
+                    let count = if is_dict {
+                        count
+                            .checked_mul(2)
+                            .ok_or_else(|| fail("dictionary operand count overflow"))?
+                    } else {
+                        count
+                    };
+                    let first = self
+                        .stack
+                        .len()
+                        .checked_sub(count)
+                        .filter(|n| *n >= base)
+                        .ok_or_else(|| fail("stack underflow"))?;
+                    let args = self.stack.split_off(first);
+                    let collection = if is_dict {
+                        self.heap.new_dict(args).map_err(|e| fail(&e))?
+                    } else {
+                        self.heap.new_list(args)
+                    };
+                    self.stack.push(collection);
+                }
+                Op::IndexGlobals(a, b) => {
+                    let read = |slot: usize| {
+                        self.globals[slot].as_ref().ok_or_else(|| {
+                            fail(&format!("undefined name '{}'", self.program.globals[slot]))
+                        })
+                    };
+                    let (object, key) = (read(a)?, read(b)?);
+                    let value = self
+                        .heap
+                        .get_index(object.clone(), key.clone())
+                        .map_err(|e| fail(&e))?;
+                    self.stack.push(value);
+                }
+                Op::GetIndex => {
+                    let index = pop(&mut self.stack, base, location)?;
+                    let collection = pop(&mut self.stack, base, location)?;
+                    self.stack.push(
+                        self.heap
+                            .get_index(collection, index)
+                            .map_err(|e| fail(&e))?,
+                    );
+                }
+                Op::StoreIndex => {
+                    let index = pop(&mut self.stack, base, location)?;
+                    let collection = pop(&mut self.stack, base, location)?;
+                    let value = pop(&mut self.stack, base, location)?;
+                    self.heap
+                        .set_index(collection, index, value)
+                        .map_err(|e| fail(&e))?;
+                }
+                Op::Eq | Op::Ne => {
+                    let right = pop(&mut self.stack, base, location)?;
+                    let left = pop(&mut self.stack, base, location)?;
+                    let equal = self.heap.equals(left, right).map_err(|e| fail(&e))?;
+                    self.stack.push(Value::Bool(if instruction.op == Op::Eq {
+                        equal
+                    } else {
+                        !equal
+                    }));
+                }
+                Op::Not => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    let truth = self.heap.truthy(&value).map_err(|e| fail(&e))?;
+                    self.stack.push(Value::Bool(!truth));
+                }
+                Op::Return => {
+                    if frame_index == 0 {
+                        return Err(fail("return outside function"));
+                    }
+                    if self.stack.len() != base + 1 {
+                        return Err(fail("unbalanced operand stack on return"));
+                    }
+                    let result = pop(&mut self.stack, base, location)?;
+                    let mut frame = self.frames.pop().expect("function frame");
+                    // Drop all references before pooling; cached slots are not GC roots.
+                    frame.locals.clear();
+                    if self.local_pool.len() < LOCAL_POOL_LIMIT
+                        && frame.locals.capacity() <= LOCAL_POOL_MAX_SLOTS
+                    {
+                        self.local_pool.push(frame.locals);
+                    }
+                    let result = match frame.exit {
+                        FrameExit::Generator { id, exit, .. } => {
+                            self.heap.suspend(id, None);
+                            self.frames[frame_index - 1].ip = exit;
+                            continue;
+                        }
+                        FrameExit::Normal => result,
+                        FrameExit::Construct(instance) => {
+                            if result != Value::None {
+                                return Err(fail("__init__ must return None"));
+                            }
+                            instance
+                        }
+                        FrameExit::Module(id) => {
+                            self.module_states[id] = 2;
+                            Value::Module(id)
+                        }
+                    };
+                    self.stack.push(result);
+                }
+                Op::Neg | Op::Pos => {
+                    let value = pop(&mut self.stack, base, location)?;
+                    self.stack
+                        .push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
                 }
                 _ => {
-                    let right = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
-                    let left = self.stack.pop().ok_or_else(|| fail("stack underflow"))?;
-                    self.stack.push(operations::binary(instruction.op, left, right).map_err(|e| fail(&e))?);
+                    // For hot integer arithmetic, resolve checked operations on
+                    // borrowed operands without cloning/moving the full Value enum.
+                    let len = self.stack.len();
+                    if len.saturating_sub(base) >= 2 {
+                        if let (Value::Int(a), Value::Int(b)) =
+                            (&self.stack[len - 2], &self.stack[len - 1])
+                        {
+                            let result = match instruction.op {
+                                Op::Mod if *a >= 0 && *b > 0 => Some(Some(a % b)),
+                                Op::Add => Some(a.checked_add(*b)),
+                                Op::Sub => Some(a.checked_sub(*b)),
+                                Op::Mul => Some(a.checked_mul(*b)),
+                                _ => None,
+                            };
+                            if let Some(result) = result {
+                                let value = result.ok_or_else(|| fail("integer overflow (i64)"))?;
+                                self.stack.pop();
+                                self.stack[len - 2] = Value::Int(value);
+                                continue;
+                            }
+                        }
+                    }
+                    let right = pop(&mut self.stack, base, location)?;
+                    let left = pop(&mut self.stack, base, location)?;
+                    self.stack.push(
+                        operations::binary(instruction.op, left, right).map_err(|e| fail(&e))?,
+                    );
                 }
             }
         }
     }
 }
-fn check_jump(target: usize, program: &Program, location: Location) -> Result<usize, RuntimeError> {
-    if target < program.code.len() { Ok(target) } else {
-        Err(RuntimeError { location, message: "invalid jump target".to_owned() })
+fn pop(stack: &mut Vec<Value>, base: usize, location: Location) -> Result<Value, RuntimeError> {
+    if stack.len() <= base {
+        return Err(RuntimeError {
+            location,
+            message: "stack underflow".to_owned(),
+        });
     }
+    stack.pop().ok_or_else(|| RuntimeError {
+        location,
+        message: "stack underflow".to_owned(),
+    })
+}
+fn check_jump(target: usize, code_len: usize, location: Location) -> Result<usize, RuntimeError> {
+    if target < code_len {
+        Ok(target)
+    } else {
+        Err(RuntimeError {
+            location,
+            message: "invalid jump target".to_owned(),
+        })
+    }
+}
+
+fn build_range(args: &[Value]) -> Result<Value, String> {
+    let int = |v: &Value| match v {
+        Value::Int(i) => Ok(*i),
+        _ => Err("range arguments must be integers".to_owned()),
+    };
+    let (start, stop, step) = match args {
+        [stop] => (0, int(stop)?, 1),
+        [start, stop] => (int(start)?, int(stop)?, 1),
+        [start, stop, step] => (int(start)?, int(stop)?, int(step)?),
+        _ => return Err("range expects 1, 2 or 3 arguments".to_owned()),
+    };
+    if step == 0 {
+        return Err("range step must not be zero".to_owned());
+    }
+    Ok(Value::Range(RangeValue { start, stop, step }))
 }

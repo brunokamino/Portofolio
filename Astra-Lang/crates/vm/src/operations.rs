@@ -10,18 +10,34 @@ pub fn unary(op: Op, value: Value) -> Result<Value, String> {
         (_, v) => Err(format!("invalid unary operation for {}", v.type_name())),
     }
 }
-fn overflow() -> String { "integer overflow (i64)".to_owned() }
+fn overflow() -> String {
+    "integer overflow (i64)".to_owned()
+}
 fn finite(v: f64) -> Result<Value, String> {
-    if v.is_finite() { Ok(Value::Float(v)) } else { Err("non-finite floating-point result".to_owned()) }
+    if v.is_finite() {
+        Ok(Value::Float(v))
+    } else {
+        Err("non-finite floating-point result".to_owned())
+    }
 }
 fn number(v: &Value) -> Option<f64> {
-    match v { Value::Int(v) => Some(*v as f64), Value::Float(v) => Some(*v), _ => None }
+    match v {
+        Value::Int(v) => Some(*v as f64),
+        Value::Float(v) => Some(*v),
+        _ => None,
+    }
 }
 // Preserve exact ordering for mixed integer and floating values even above 2^53.
 fn compare_int_float(i: i64, f: f64) -> Option<Ordering> {
-    if f.is_nan() { return None; }
-    if f >= 9223372036854775808.0 { return Some(Ordering::Less); }
-    if f < -9223372036854775808.0 { return Some(Ordering::Greater); }
+    if f.is_nan() {
+        return None;
+    }
+    if f >= 9223372036854775808.0 {
+        return Some(Ordering::Less);
+    }
+    if f < -9223372036854775808.0 {
+        return Some(Ordering::Greater);
+    }
     let truncated = f as i64;
     match i.cmp(&truncated) {
         Ordering::Equal if f.fract() > 0.0 => Some(Ordering::Less),
@@ -29,7 +45,7 @@ fn compare_int_float(i: i64, f: f64) -> Option<Ordering> {
         ord => Some(ord),
     }
 }
-fn compare(a: &Value, b: &Value) -> Option<Ordering> {
+pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Int(a), Value::Int(b)) => Some(a.cmp(b)),
         (Value::Float(a), Value::Float(b)) => a.partial_cmp(b),
@@ -39,44 +55,71 @@ fn compare(a: &Value, b: &Value) -> Option<Ordering> {
         _ => None,
     }
 }
+pub fn equal(a: &Value, b: &Value) -> bool {
+    compare(a, b) == Some(Ordering::Equal) || a == b
+}
 pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
-    let bad = || format!("operation {op:?} is not supported for {} and {}", a.type_name(), b.type_name());
+    let bad = || {
+        format!(
+            "operation {op:?} is not supported for {} and {}",
+            a.type_name(),
+            b.type_name()
+        )
+    };
     match op {
         Op::Eq | Op::Ne => {
-            let equal = compare(&a, &b) == Some(Ordering::Equal) || a == b;
+            let equal = equal(&a, &b);
             return Ok(Value::Bool(if op == Op::Eq { equal } else { !equal }));
         }
         Op::Lt | Op::Le | Op::Gt | Op::Ge => {
             let ord = compare(&a, &b).ok_or_else(bad)?;
             return Ok(Value::Bool(match op {
-                Op::Lt => ord == Ordering::Less, Op::Le => ord != Ordering::Greater,
-                Op::Gt => ord == Ordering::Greater, Op::Ge => ord != Ordering::Less,
+                Op::Lt => ord == Ordering::Less,
+                Op::Le => ord != Ordering::Greater,
+                Op::Gt => ord == Ordering::Greater,
+                Op::Ge => ord != Ordering::Less,
                 _ => unreachable!(),
             }));
         }
         _ => {}
     }
     if let (Value::Str(a), Value::Str(b)) = (&a, &b) {
-        if op == Op::Add { return Ok(Value::Str(format!("{a}{b}"))); }
+        if op == Op::Add {
+            if a.len().saturating_add(b.len()) > 8 * 1024 * 1024 {
+                return Err("string exceeds 8 MiB".into());
+            }
+            return Ok(Value::Str(format!("{a}{b}")));
+        }
     }
     if let (Value::Int(x), Value::Int(y)) = (&a, &b) {
         let (x, y) = (*x, *y);
         let checked = match op {
-            Op::Add => x.checked_add(y), Op::Sub => x.checked_sub(y), Op::Mul => x.checked_mul(y),
+            Op::Add => x.checked_add(y),
+            Op::Sub => x.checked_sub(y),
+            Op::Mul => x.checked_mul(y),
             Op::FloorDiv | Op::Mod => {
-                if y == 0 { return Err("division by zero".to_owned()); }
+                if y == 0 {
+                    return Err("division by zero".to_owned());
+                }
                 if x == i64::MIN && y == -1 {
-                    if op == Op::Mod { return Ok(Value::Int(0)); }
+                    if op == Op::Mod {
+                        return Ok(Value::Int(0));
+                    }
                     return Err(overflow());
                 }
                 let q = x / y;
                 let r = x % y;
                 let adjust = r != 0 && (r < 0) != (y < 0);
-                if op == Op::FloorDiv { Some(if adjust { q - 1 } else { q }) }
-                else { Some(if adjust { r + y } else { r }) }
+                if op == Op::FloorDiv {
+                    Some(if adjust { q - 1 } else { q })
+                } else {
+                    Some(if adjust { r + y } else { r })
+                }
             }
             Op::Div => {
-                if y == 0 { return Err("division by zero".to_owned()); }
+                if y == 0 {
+                    return Err("division by zero".to_owned());
+                }
                 return finite(x as f64 / y as f64);
             }
             _ => return Err(bad()),
@@ -87,13 +130,22 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
         (Some(x), Some(y)) => (x, y),
         _ => return Err(bad()),
     };
-    if matches!(op, Op::Div | Op::FloorDiv | Op::Mod) && y == 0.0 { return Err("division by zero".to_owned()); }
+    if matches!(op, Op::Div | Op::FloorDiv | Op::Mod) && y == 0.0 {
+        return Err("division by zero".to_owned());
+    }
     finite(match op {
-        Op::Add => x+y, Op::Sub => x-y, Op::Mul => x*y, Op::Div => x/y,
-        Op::FloorDiv => (x/y).floor(),
+        Op::Add => x + y,
+        Op::Sub => x - y,
+        Op::Mul => x * y,
+        Op::Div => x / y,
+        Op::FloorDiv => (x / y).floor(),
         Op::Mod => {
             let r = x % y;
-            if r != 0.0 && r.is_sign_negative() != y.is_sign_negative() { r + y } else { r }
+            if r != 0.0 && r.is_sign_negative() != y.is_sign_negative() {
+                r + y
+            } else {
+                r
+            }
         }
         _ => return Err(bad()),
     })

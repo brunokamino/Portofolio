@@ -1,0 +1,7 @@
+import csv
+import datetime
+import re
+from argparse import get
+rows = csv.loads("name,year\nAstra,2026")
+print(rows[1][0], re.search("[0-9]+", rows[1][1]))
+print(datetime.fromtimestamp(0), get("--name"))

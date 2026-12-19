@@ -18,7 +18,12 @@ jobs:
         working-directory: Astra-Lang
     steps:
       - uses: actions/checkout@v4
-      - run: rustc --version && cargo --version
-      - run: cargo test --workspace
-      - run: cargo build --workspace --release
-      - run: cargo run -p astra -- run examples/fibonacci.astra
+      - run: rustc --version && cargo --version && python3 --version
+      - run: python3 tools/check_workspace.py
+      - run: python3 tools/generate_differential.py && git diff --exit-code -- crates/cli/tests/differential.rs
+      - run: cargo test --locked --workspace
+      - run: cargo test --locked --workspace --release
+      - run: cargo build --locked --workspace --release
+      - run: cargo run --locked -p astra -- run examples/fibonacci.astra
+      - run: cargo run --locked -p astra -- run examples/collections.astra --stats
+      - run: python3 tools/benchmark.py --reference-only

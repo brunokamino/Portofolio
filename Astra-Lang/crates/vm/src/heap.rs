@@ -1,0 +1,731 @@
+//! VM-owned collection heap with stable handles and iterative mark/sweep.
+use super::operations;
+use astra_bytecode::{Builtin, IteratorValue, RangeIterator, Value};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub(super) enum Key {
+    None,
+    Bool(bool),
+    Int(i64),
+    Str(String),
+}
+impl Key {
+    fn new(value: Value) -> Result<Self, String> {
+        match value {
+            Value::None => Ok(Self::None),
+            Value::Bool(v) => Ok(Self::Bool(v)),
+            Value::Int(v) => Ok(Self::Int(v)),
+            Value::Str(v) => Ok(Self::Str(v)),
+            v => Err(format!(
+                "{} is not a supported dictionary key",
+                v.type_name()
+            )),
+        }
+    }
+    fn value(&self) -> Value {
+        match self {
+            Self::None => Value::None,
+            Self::Bool(v) => Value::Bool(*v),
+            Self::Int(v) => Value::Int(*v),
+            Self::Str(v) => Value::Str(v.clone()),
+        }
+    }
+}
+#[derive(Default, Clone)]
+struct Dictionary {
+    entries: Vec<(Key, Value)>,
+    index: HashMap<Key, usize>,
+}
+impl Dictionary {
+    // A short ordered scan avoids hashing and a second copy of each tiny map's keys.
+    const INLINE: usize = 4;
+    fn position(&self, key: &Key) -> Option<usize> {
+        if self.entries.len() <= Self::INLINE {
+            self.entries.iter().position(|(k, _)| k == key)
+        } else {
+            self.index.get(key).copied()
+        }
+    }
+    fn set(&mut self, key: Key, value: Value) {
+        if let Some(index) = self.position(&key) {
+            self.entries[index].1 = value;
+        } else {
+            if self.entries.len() == Self::INLINE {
+                self.index.extend(
+                    self.entries
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (k, _))| (k.clone(), i)),
+                );
+            }
+            if self.entries.len() >= Self::INLINE {
+                self.index.insert(key.clone(), self.entries.len());
+            }
+            self.entries.push((key, value));
+        }
+    }
+    fn get(&self, key: &Key) -> Option<&Value> {
+        self.position(key).map(|i| &self.entries[i].1)
+    }
+}
+mod extras;
+mod query;
+mod sequences;
+pub(super) struct Suspension {
+    pub function: usize,
+    pub ip: usize,
+    pub locals: Vec<Option<Value>>,
+    pub stack: Vec<Value>,
+    pub handlers: Vec<(usize, usize)>,
+}
+enum State {
+    Ready(Box<Suspension>),
+    Running,
+    Done,
+}
+// Most instances have only a few fields. Promote once, preserving shadowing and GC roots.
+enum Fields {
+    Small(Vec<(String, Value)>),
+    Large(HashMap<String, Value>),
+}
+impl Fields {
+    fn get(&self, name: &str) -> Option<&Value> {
+        match self {
+            Self::Small(entries) => entries.iter().find(|(key, _)| key == name).map(|(_, v)| v),
+            Self::Large(map) => map.get(name),
+        }
+    }
+    fn set(&mut self, name: &str, value: Value) {
+        if let Self::Small(entries) = self {
+            if let Some((_, slot)) = entries.iter_mut().find(|(key, _)| key == name) {
+                *slot = value;
+                return;
+            }
+            if entries.len() < 4 {
+                entries.push((name.to_owned(), value));
+                return;
+            }
+            *self = Self::Large(std::mem::take(entries).into_iter().collect());
+        }
+        if let Self::Large(map) = self {
+            if let Some(slot) = map.get_mut(name) {
+                *slot = value;
+            } else {
+                map.insert(name.to_owned(), value);
+            }
+        }
+    }
+}
+enum Object {
+    Generator(State),
+    List(Vec<Value>),
+    Dict(Dictionary),
+    Instance { class: usize, fields: Fields },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeapStats {
+    pub allocations: usize,
+    pub collections: usize,
+    pub reclaimed: usize,
+    pub live_objects: usize,
+    pub peak_live_objects: usize,
+    pub arena_slots: usize,
+}
+pub struct Heap {
+    objects: Vec<Option<Object>>,
+    free: Vec<usize>,
+    marks: Vec<bool>,
+    work: Vec<usize>,
+    stats: HeapStats,
+    since_collection: usize,
+    min_threshold: usize,
+    next_threshold: usize,
+}
+impl Default for Heap {
+    fn default() -> Self {
+        Self {
+            objects: Vec::new(),
+            free: Vec::new(),
+            marks: vec![],
+            work: vec![],
+            stats: HeapStats::default(),
+            since_collection: 0,
+            min_threshold: 256,
+            next_threshold: 256,
+        }
+    }
+}
+fn handle(value: &Value) -> Option<usize> {
+    match value {
+        Value::Tuple(id)
+        | Value::Bytes(id)
+        | Value::Set(id)
+        | Value::List(id)
+        | Value::Dict(id)
+        | Value::Instance(id) => Some(*id),
+        Value::Generator(id) | Value::Method { env: id, .. } | Value::Closure { env: id, .. } => {
+            Some(*id)
+        }
+        Value::BoundMethod { receiver, .. } => Some(*receiver),
+        Value::Iterator(IteratorValue::List { id, .. } | IteratorValue::Dict { id, .. }) => {
+            Some(*id)
+        }
+        _ => None,
+    }
+}
+
+fn index(value: &Value, len: usize) -> Result<usize, String> {
+    if let Value::Int(i) = value {
+        if *i >= 0 && (*i as u64) < len as u64 {
+            return Ok(*i as usize);
+        }
+    }
+    let i = match value {
+        Value::Int(i) => i128::from(*i),
+        _ => return Err("sequence index must be an integer".to_owned()),
+    };
+    let len = len as i128;
+    let i = if i < 0 { i + len } else { i };
+    if i < 0 || i >= len {
+        return Err("sequence index out of bounds".into());
+    }
+    Ok(i as usize)
+}
+impl Heap {
+    pub(super) fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
+        match self.objects.get(id) {
+            Some(Some(Object::List(items))) => Ok(items),
+            _ => Err("invalid list handle".into()),
+        }
+    }
+    pub(super) fn list_mut(&mut self, id: usize) -> Result<&mut Vec<Value>, String> {
+        match self.objects.get_mut(id) {
+            Some(Some(Object::List(items))) => Ok(items),
+            _ => Err("invalid list handle".into()),
+        }
+    }
+    fn dict(&self, id: usize) -> Result<&Dictionary, String> {
+        match self.objects.get(id) {
+            Some(Some(Object::Dict(dict))) => Ok(dict),
+            _ => Err("invalid dictionary handle".into()),
+        }
+    }
+    fn dict_mut(&mut self, id: usize) -> Result<&mut Dictionary, String> {
+        match self.objects.get_mut(id) {
+            Some(Some(Object::Dict(dict))) => Ok(dict),
+            _ => Err("invalid dictionary handle".into()),
+        }
+    }
+    pub fn set_threshold(&mut self, threshold: usize) {
+        self.min_threshold = threshold.max(1);
+        self.next_threshold = self.min_threshold;
+    }
+    pub fn should_collect(&self) -> bool {
+        self.since_collection >= self.next_threshold
+    }
+    pub fn stats(&self) -> HeapStats {
+        self.stats
+    }
+    pub fn environment(&mut self, items: Vec<Value>) -> usize {
+        self.allocate(Object::List(items))
+    }
+    pub fn generator(&mut self, function: usize, locals: Vec<Option<Value>>) -> Value {
+        Value::Generator(
+            self.allocate(Object::Generator(State::Ready(Box::new(Suspension {
+                function,
+                locals,
+                ip: 0,
+                stack: vec![],
+                handlers: vec![],
+            })))),
+        )
+    }
+    pub fn resume(&mut self, id: usize) -> Result<Option<Box<Suspension>>, String> {
+        let Some(Object::Generator(state)) = &mut self.objects[id] else {
+            return Err("invalid generator".into());
+        };
+        match state {
+            State::Done => Ok(None),
+            State::Running => Err("generator already executing".into()),
+            State::Ready(_) => {
+                let State::Ready(s) = std::mem::replace(state, State::Running) else {
+                    unreachable!()
+                };
+                Ok(Some(s))
+            }
+        }
+    }
+    pub fn suspend(&mut self, id: usize, s: Option<Suspension>) {
+        self.objects[id] = Some(Object::Generator(
+            s.map_or(State::Done, |v| State::Ready(Box::new(v))),
+        ));
+    }
+    fn allocate(&mut self, object: Object) -> usize {
+        let id = if let Some(id) = self.free.pop() {
+            self.objects[id] = Some(object);
+            id
+        } else {
+            let id = self.objects.len();
+            self.objects.push(Some(object));
+            id
+        };
+        self.stats.allocations = self.stats.allocations.saturating_add(1);
+        self.stats.live_objects += 1;
+        self.stats.peak_live_objects = self.stats.peak_live_objects.max(self.stats.live_objects);
+        self.stats.arena_slots = self.objects.len();
+        self.since_collection = self.since_collection.saturating_add(1);
+        id
+    }
+    // Called only at instruction boundaries, with all VM roots present.
+    pub fn collect<'a>(&mut self, roots: impl IntoIterator<Item = &'a Value>) {
+        let marked = &mut self.marks;
+        marked.clear();
+        marked.resize(self.objects.len(), false);
+        let pending = &mut self.work;
+        pending.extend(roots.into_iter().filter_map(handle));
+        while let Some(id) = pending.pop() {
+            if id >= marked.len() || marked[id] {
+                continue;
+            }
+            if let Some(object) = &self.objects[id] {
+                marked[id] = true;
+                match object {
+                    Object::Generator(State::Ready(s)) => pending.extend(
+                        s.stack
+                            .iter()
+                            .chain(s.locals.iter().flatten())
+                            .filter_map(handle),
+                    ),
+                    Object::Generator(_) => {}
+                    Object::List(items) => pending.extend(items.iter().filter_map(handle)),
+                    Object::Dict(dict) => {
+                        pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
+                    }
+                    Object::Instance { fields, .. } => match fields {
+                        Fields::Small(entries) => {
+                            pending.extend(entries.iter().filter_map(|(_, v)| handle(v)))
+                        }
+                        Fields::Large(map) => pending.extend(map.values().filter_map(handle)),
+                    },
+                }
+            }
+        }
+        for (id, slot) in self.objects.iter_mut().enumerate() {
+            if !marked[id] && slot.take().is_some() {
+                self.free.push(id);
+                self.stats.live_objects -= 1;
+                self.stats.reclaimed = self.stats.reclaimed.saturating_add(1);
+            }
+        }
+        self.stats.collections = self.stats.collections.saturating_add(1);
+        self.since_collection = 0;
+        self.next_threshold = self.min_threshold.max(self.stats.live_objects);
+    }
+    pub(super) fn dict_entries(&self, id: usize) -> Result<&[(Key, Value)], String> {
+        Ok(&self.dict(id)?.entries)
+    }
+    // Validate the key on every hit: removal, insertion or a different receiver
+    // can change the offset even when the same bytecode site is executed.
+    pub(super) fn cached_entry(
+        &mut self,
+        id: usize,
+        key: &str,
+        cache: &mut Option<usize>,
+    ) -> Option<&mut Value> {
+        let dict = self.dict_mut(id).ok()?;
+        let i = if let Some(i) =
+            cache.filter(|&i| matches!(dict.entries.get(i),Some((Key::Str(s),_)) if s==key))
+        {
+            i
+        } else {
+            let i = dict.position(&Key::Str(key.to_owned()))?;
+            *cache = Some(i);
+            i
+        };
+        Some(&mut dict.entries[i].1)
+    }
+    pub fn new_instance(&mut self, class: usize) -> Value {
+        Value::Instance(self.allocate(Object::Instance {
+            class,
+            fields: Fields::Small(Vec::new()),
+        }))
+    }
+    pub fn instance_attr(&self, id: usize, name: &str) -> Result<(usize, Option<Value>), String> {
+        match self.objects.get(id) {
+            Some(Some(Object::Instance { class, fields })) => {
+                Ok((*class, fields.get(name).cloned()))
+            }
+            _ => Err("invalid instance handle".into()),
+        }
+    }
+    pub fn set_instance_attr(&mut self, id: usize, name: &str, value: Value) -> Result<(), String> {
+        match self.objects.get_mut(id) {
+            Some(Some(Object::Instance { fields, .. })) => {
+                fields.set(name, value);
+                Ok(())
+            }
+            _ => Err("invalid instance handle".into()),
+        }
+    }
+    pub fn convert(
+        &mut self,
+        kind: Builtin,
+        args: &[Value],
+        remaining: &mut Option<u64>,
+    ) -> Result<Value, String> {
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        match args {
+            [] => {}
+            [source] => {
+                let Value::Iterator(mut iter) = self.iterator(source.clone())? else {
+                    unreachable!()
+                };
+                let mut count = 0;
+                while let Some(v) = self.next_item(&mut iter)? {
+                    count += 1;
+                    if count > astra_stdlib::MAX_SEQUENCE_ITEMS {
+                        return Err("sequence item limit exceeded".into());
+                    }
+                    if let Some(left) = remaining {
+                        *left = left.checked_sub(1).ok_or("VM step limit exceeded")?;
+                    }
+                    match kind {
+                        Builtin::Bytes if !matches!(v, Value::Int(0..=255)) => {
+                            return Err("bytes expects integers in 0..255".into())
+                        }
+                        Builtin::Set if !seen.insert(Key::new(v.clone())?) => continue,
+                        _ => items.push(v),
+                    }
+                }
+            }
+            _ => return Err("expected zero or one iterable".into()),
+        }
+        let id = self.allocate(Object::List(items));
+        Ok(match kind {
+            Builtin::Tuple => Value::Tuple(id),
+            Builtin::Bytes => Value::Bytes(id),
+            Builtin::Set => Value::Set(id),
+            _ => unreachable!(),
+        })
+    }
+    pub fn new_list(&mut self, items: Vec<Value>) -> Value {
+        Value::List(self.allocate(Object::List(items)))
+    }
+    pub fn new_dict(&mut self, items: Vec<Value>) -> Result<Value, String> {
+        if items.len() % 2 != 0 {
+            return Err("dictionary expects key/value pairs".into());
+        }
+        let mut dict = Dictionary::default();
+        let mut values = items.into_iter();
+        while let Some(key) = values.next() {
+            let value = values
+                .next()
+                .ok_or_else(|| "missing dictionary value".to_owned())?;
+            dict.set(Key::new(key)?, value);
+        }
+        Ok(Value::Dict(self.allocate(Object::Dict(dict))))
+    }
+    pub fn truthy(&self, value: &Value) -> Result<bool, String> {
+        match value {
+            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
+                Ok(!self.list(*id)?.is_empty())
+            }
+            Value::Dict(id) => Ok(!self.dict(*id)?.entries.is_empty()),
+            v => Ok(v.truthy()),
+        }
+    }
+    pub fn get_index(&self, value: Value, key: Value) -> Result<Value, String> {
+        match value {
+            Value::Tuple(id) | Value::Bytes(id) | Value::List(id) => {
+                let items = self.list(id)?;
+                Ok(items[index(&key, items.len())?].clone())
+            }
+            Value::Dict(id) => self
+                .dict(id)?
+                .get(&Key::new(key)?)
+                .cloned()
+                .ok_or_else(|| "dictionary key not found".into()),
+            Value::Str(s) => {
+                let n = index(&key, s.chars().count())?;
+                Ok(Value::Str(
+                    s.chars()
+                        .nth(n)
+                        .expect("validated character index")
+                        .to_string(),
+                ))
+            }
+            v => Err(format!("{} is not indexable", v.type_name())),
+        }
+    }
+    pub fn set_index(&mut self, collection: Value, key: Value, value: Value) -> Result<(), String> {
+        match collection {
+            Value::List(id) => {
+                let items = self.list_mut(id)?;
+                let idx = index(&key, items.len())?;
+                items[idx] = value;
+                Ok(())
+            }
+            Value::Dict(id) => {
+                self.dict_mut(id)?.set(Key::new(key)?, value);
+                Ok(())
+            }
+            v => Err(format!(
+                "{} does not support indexed assignment",
+                v.type_name()
+            )),
+        }
+    }
+    pub fn append(&mut self, args: &[Value]) -> Result<Value, String> {
+        match args {
+            [Value::List(id), value] => {
+                self.list_mut(*id)?.push(value.clone());
+                Ok(Value::None)
+            }
+            [_, _] => Err("append expects a list as its first argument".into()),
+            _ => Err("append expects 2 arguments".into()),
+        }
+    }
+    pub fn len(&self, args: &[Value]) -> Result<Value, String> {
+        let n: i128 = match args {
+            [Value::Tuple(id) | Value::Set(id) | Value::Bytes(id) | Value::List(id)] => {
+                self.list(*id)?.len() as i128
+            }
+            [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
+            [Value::Str(s)] => s.chars().count() as i128,
+            [Value::Range(range)] => {
+                if !range.contains_first() {
+                    0
+                } else {
+                    let distance = (i128::from(range.stop) - i128::from(range.start)).abs();
+                    let step = i128::from(range.step).abs();
+                    (distance + step - 1) / step
+                }
+            }
+            [_] => return Err("len expects a list, dict, str or range".into()),
+            _ => return Err("len expects 1 argument".into()),
+        };
+        i64::try_from(n)
+            .map(Value::Int)
+            .map_err(|_| "length out of range (i64)".into())
+    }
+    pub fn keys(&mut self, args: &[Value]) -> Result<Value, String> {
+        match args {
+            [Value::Dict(id)] => {
+                let keys = self
+                    .dict(*id)?
+                    .entries
+                    .iter()
+                    .map(|(key, _)| key.value())
+                    .collect();
+                Ok(self.new_list(keys))
+            }
+            [_] => Err("keys expects a dictionary".into()),
+            _ => Err("keys expects 1 argument".into()),
+        }
+    }
+    pub fn iterator(&self, value: Value) -> Result<Value, String> {
+        let iterator = match value {
+            Value::Range(range) if range.step != 0 => {
+                IteratorValue::Range(RangeIterator::new(range))
+            }
+            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
+                self.list(id)?;
+                IteratorValue::List { id, index: 0 }
+            }
+            Value::Dict(id) => IteratorValue::Dict {
+                id,
+                index: 0,
+                initial_len: self.dict(id)?.entries.len(),
+            },
+            Value::Str(value) => IteratorValue::Str { value, byte: 0 },
+            v => return Err(format!("{} is not iterable", v.type_name())),
+        };
+        Ok(Value::Iterator(iterator))
+    }
+    pub fn next_item(&self, iterator: &mut IteratorValue) -> Result<Option<Value>, String> {
+        match iterator {
+            IteratorValue::Range(range) => Ok(range.next_item().map(Value::Int)),
+            IteratorValue::List { id, index } => {
+                let item = self.list(*id)?.get(*index).cloned();
+                if item.is_some() {
+                    *index += 1;
+                }
+                Ok(item)
+            }
+            IteratorValue::Dict {
+                id,
+                index,
+                initial_len,
+            } => {
+                let dict = self.dict(*id)?;
+                if dict.entries.len() != *initial_len {
+                    return Err("dictionary changed size during iteration".into());
+                }
+                let item = dict.entries.get(*index).map(|(key, _)| key.value());
+                if item.is_some() {
+                    *index += 1;
+                }
+                Ok(item)
+            }
+            IteratorValue::Str { value, byte } => {
+                let ch = value
+                    .get(*byte..)
+                    .ok_or_else(|| "invalid string iterator position".to_owned())?
+                    .chars()
+                    .next();
+                if let Some(ch) = ch {
+                    *byte += ch.len_utf8();
+                }
+                Ok(ch.map(|ch| Value::Str(ch.to_string())))
+            }
+        }
+    }
+    pub fn equals(&self, a: Value, b: Value) -> Result<bool, String> {
+        let mut pending = vec![(a, b)];
+        let mut seen = HashSet::new();
+        while let Some((a, b)) = pending.pop() {
+            match (a, b) {
+                (Value::Set(a), Value::Set(b)) => {
+                    let keys = |id| {
+                        self.list(id)?
+                            .iter()
+                            .cloned()
+                            .map(Key::new)
+                            .collect::<Result<HashSet<_>, String>>()
+                    };
+                    if keys(a)? != keys(b)? {
+                        return Ok(false);
+                    }
+                }
+                (Value::Tuple(a), Value::Tuple(b))
+                | (Value::Bytes(a), Value::Bytes(b))
+                | (Value::List(a), Value::List(b)) => {
+                    let left = self.list(a)?;
+                    let right = self.list(b)?;
+                    if a == b || !seen.insert((a, b)) {
+                        continue;
+                    }
+                    if left.len() != right.len() {
+                        return Ok(false);
+                    }
+                    pending.extend(left.iter().cloned().zip(right.iter().cloned()));
+                }
+                (Value::Dict(a), Value::Dict(b)) => {
+                    let left = self.dict(a)?;
+                    let right = self.dict(b)?;
+                    if a == b || !seen.insert((a, b)) {
+                        continue;
+                    }
+                    if left.entries.len() != right.entries.len() {
+                        return Ok(false);
+                    }
+                    for (key, value) in &left.entries {
+                        let other = match right.get(key) {
+                            Some(v) => v,
+                            None => return Ok(false),
+                        };
+                        pending.push((value.clone(), other.clone()));
+                    }
+                }
+                (a, b) if operations::equal(&a, &b) => {}
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+    pub fn format(&self, value: &Value) -> Result<String, String> {
+        self.format_value(value, false, 0, &mut HashSet::new(), &mut 8_388_608)
+    }
+    fn format_value(
+        &self,
+        value: &Value,
+        nested: bool,
+        depth: usize,
+        path: &mut HashSet<usize>,
+        remaining: &mut usize,
+    ) -> Result<String, String> {
+        // Account for each visit, including repeated edges of acyclic shared graphs.
+        let cost = match value {
+            Value::Str(s) => s.len().saturating_add(4),
+            _ => 32,
+        };
+        *remaining = remaining
+            .checked_sub(cost)
+            .ok_or("formatted value exceeds work limit")?;
+        if depth > 64 {
+            return Ok("...".into());
+        }
+        match value {
+            Value::Tuple(id) | Value::Bytes(id) | Value::Set(id) | Value::List(id) => {
+                if !path.insert(*id) {
+                    return Ok("[...]".into());
+                }
+                let mut items = Vec::new();
+                for item in self.list(*id)? {
+                    items.push(self.format_value(item, true, depth + 1, path, remaining)?);
+                }
+                path.remove(id);
+                let content = items.join(", ");
+                Ok(match value {
+                    Value::Tuple(_) => {
+                        format!("({content}{})", if items.len() == 1 { "," } else { "" })
+                    }
+                    Value::Set(_) if items.is_empty() => "set()".into(),
+                    Value::Set(_) => format!("{{{content}}}"),
+                    Value::Bytes(_) => format!("bytes([{content}])"),
+                    _ => format!("[{content}]"),
+                })
+            }
+            Value::Dict(id) => {
+                if !path.insert(*id) {
+                    return Ok("{...}".into());
+                }
+                let mut items = Vec::new();
+                for (key, value) in &self.dict(*id)?.entries {
+                    let key = self.format_value(&key.value(), true, depth + 1, path, remaining)?;
+                    let value = self.format_value(value, true, depth + 1, path, remaining)?;
+                    items.push(format!("{key}: {value}"));
+                }
+                path.remove(id);
+                Ok(format!("{{{}}}", items.join(", ")))
+            }
+            Value::Str(s) if nested => Ok(format!("{s:?}")),
+            v => Ok(v.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mark_sweep_reclaims_cycles_and_reuses_slots() {
+        let mut heap = Heap::default();
+        let a = heap.new_list(vec![]);
+        let b = heap.new_list(vec![a.clone()]);
+        heap.append(&[a.clone(), b]).unwrap();
+        heap.collect([&a]);
+        assert_eq!(heap.stats().live_objects, 2);
+        heap.collect(std::iter::empty());
+        assert_eq!(heap.stats().live_objects, 0);
+        assert_eq!(heap.stats().reclaimed, 2);
+        let _new = heap.new_list(vec![]);
+        assert_eq!(heap.stats().arena_slots, 2);
+    }
+    #[test]
+    fn iterative_mark_walk_preserves_deep_graph_and_iterator_root() {
+        let mut heap = Heap::default();
+        let mut root = heap.new_list(vec![]);
+        for _ in 0..300 {
+            root = heap.new_list(vec![root]);
+        }
+        let iterator = heap.iterator(root).unwrap();
+        heap.collect([&iterator]);
+        assert_eq!(heap.stats().live_objects, 301);
+        heap.collect(std::iter::empty());
+        assert_eq!(heap.stats().live_objects, 0);
+    }
+}

@@ -1,0 +1,7 @@
+data = [1, 2, 3, 4, 5]
+total = 0
+for i in range(100000):
+    idx = i % 5
+    data[idx] = data[idx] + 1
+    total = total + data[idx]
+print(total, data[0], data[4])

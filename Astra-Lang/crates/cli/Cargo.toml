@@ -9,3 +9,5 @@ astra-syntax = { path = "../syntax" }
 astra-compiler = { path = "../compiler" }
 astra-bytecode = { path = "../bytecode" }
 astra-vm = { path = "../vm" }
+serde_json = "=1.0.140"
+sha2 = "0.10"

@@ -1,0 +1,13 @@
+import math as m
+import statistics as stats
+import random
+import json
+
+random.seed(42)
+values = []
+for i in range(100):
+    append(values, random.randint(1, 100))
+
+report = {"mean": stats.mean(values), "median": stats.median(values), "stdev": stats.stdev(values)}
+print("Square root:", m.sqrt(144))
+print(json.dumps(report))

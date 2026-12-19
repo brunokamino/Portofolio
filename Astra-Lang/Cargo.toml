@@ -4,11 +4,12 @@ members = [
     "crates/bytecode",
     "crates/compiler",
     "crates/vm",
+    "crates/stdlib",
     "crates/cli",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.74"

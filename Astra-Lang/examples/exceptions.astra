@@ -1,0 +1,10 @@
+def checked(value):
+    if value < 0:
+        raise "negative input"
+    return value
+
+for n in [2, -1, 4]:
+    try:
+        print(checked(n))
+    except Exception as error:
+        print(error)

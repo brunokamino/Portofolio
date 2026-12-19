@@ -1,0 +1,9 @@
+class Counter:
+    def __init__(self, start):
+        self.value = start
+    def add(self, amount):
+        self.value = self.value + amount
+        return self.value
+
+counter = Counter(10)
+print(counter.add(5))

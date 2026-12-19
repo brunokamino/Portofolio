@@ -2,12 +2,76 @@ use crate::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Int(i64), Float(f64), Str(String), Name(String),
-    True, False, None, If, Else, While, Print, Pass, And, Or, Not,
-    Plus, Minus, Star, Slash, FloorDiv, Percent,
-    Equal, EqEq, Ne, Lt, Le, Gt, Ge,
-    LParen, RParen, Comma, Colon,
-    Newline, Indent, Dedent, Eof,
+    Int(i64),
+    IntBoundary,
+    Float(f64),
+    Str(String),
+    Name(String),
+    True,
+    False,
+    None,
+    If,
+    Else,
+    While,
+    Print,
+    Pass,
+    And,
+    Or,
+    Not,
+    Def,
+    Return,
+    For,
+    In,
+    Break,
+    Continue,
+    Class,
+    Import,
+    Lambda,
+    Yield,
+    At,
+    Arrow,
+    Pipe,
+    Coalesce,
+    VectorAdd,
+    VectorSub,
+    VectorMul,
+    VectorDiv,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    FString(String),
+    From,
+    With,
+    As,
+    Try,
+    Except,
+    Raise,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    FloorDiv,
+    Percent,
+    Equal,
+    EqEq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    LBrace,
+    RBrace,
+    Comma,
+    Colon,
+    Dot,
+    Newline,
+    Indent,
+    Dedent,
+    Eof,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Token {
@@ -16,6 +80,29 @@ pub struct Token {
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
+    let (tokens, incomplete) = scan(source)?;
+    if let Some(e) = incomplete {
+        return Err(e);
+    }
+    Ok(tokens)
+}
+
+// A blank line submits a suite, but never an open expression.
+pub fn needs_more_input(source: &str, blank: bool) -> bool {
+    let Ok((tokens, incomplete)) = scan(source) else {
+        return false;
+    };
+    incomplete.is_some()
+        || (!blank
+            && tokens
+                .windows(2)
+                .any(|pair| pair[0].kind == Kind::Colon && pair[1].kind == Kind::Newline))
+}
+fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
+    let mut delimiters: Vec<(char, Span)> = Vec::new();
+    let mut continuation = None;
+    let mut query = false;
+    let mut projection = false;
     let mut tokens = Vec::new();
     let mut levels = vec![0usize];
     for (li, line) in source.lines().enumerate() {
@@ -23,23 +110,64 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         let chars: Vec<char> = line.chars().collect();
         let len = chars.len();
         let mut i = 0;
-        while i < len && chars[i] == ' ' { i += 1; }
-        let make = |column| Span { line: line_num, column };
-        if i == len || chars[i] == '#' { continue; }
+        while i < len && chars[i] == ' ' {
+            i += 1;
+        }
+        let make = |column| Span {
+            line: line_num,
+            column,
+        };
+        if i == len || chars[i] == '#' {
+            continue;
+        }
         if chars[i] == '\t' {
-            return Err(Diagnostic::new(make(i+1), "tabs are not supported; use spaces"));
+            return Err(Diagnostic::new(
+                make(i + 1),
+                "tabs are not supported; use spaces",
+            ));
         }
         let level = *levels.last().unwrap();
-        if i > level {
+        // A fallback clause can start its own indented line after an attempt.
+        if delimiters.is_empty()
+            && i > level
+            && line.trim_start().starts_with("fallback ")
+            && tokens
+                .last()
+                .is_some_and(|t: &Token| t.kind == Kind::Newline)
+            && tokens
+                .iter()
+                .rev()
+                .skip(1)
+                .take_while(|t| t.kind != Kind::Newline)
+                .any(|t| matches!(&t.kind,Kind::Name(n) if n=="attempt"))
+        {
+            continuation = tokens.pop().map(|t| t.span);
+        }
+        if !delimiters.is_empty() {
+            // A physical line inside delimiters never changes the enclosing suite.
+        } else if continuation.take().is_some() {
+            if i <= level {
+                return Err(Diagnostic::new(
+                    make(i + 1),
+                    "indent the continuation after an operator",
+                ));
+            }
+        } else if i > level {
             levels.push(i);
-            tokens.push(Token { kind: Kind::Indent, span: make(1) });
+            tokens.push(Token {
+                kind: Kind::Indent,
+                span: make(1),
+            });
         } else if i < level {
             while i < *levels.last().unwrap() {
                 levels.pop();
-                tokens.push(Token { kind: Kind::Dedent, span: make(i+1) });
+                tokens.push(Token {
+                    kind: Kind::Dedent,
+                    span: make(i + 1),
+                });
             }
             if i != *levels.last().unwrap() {
-                return Err(Diagnostic::new(make(i+1), "inconsistent indentation"));
+                return Err(Diagnostic::new(make(i + 1), "inconsistent indentation"));
             }
         }
         while i < len {
@@ -52,31 +180,66 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 '#' => break,
                 '\t' => return Err(Diagnostic::new(span, "tabs are not supported")),
                 '0'..='9' => {
-                    while i < len && chars[i].is_ascii_digit() { i += 1; }
-                    let is_float = i+1 < len && chars[i] == '.' && chars[i+1].is_ascii_digit();
+                    while i < len && chars[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    let is_float = i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
                     if is_float {
                         i += 1;
-                        while i < len && chars[i].is_ascii_digit() { i += 1; }
+                        while i < len && chars[i].is_ascii_digit() {
+                            i += 1;
+                        }
                     }
                     let text: String = chars[start..i].iter().collect();
                     if is_float {
-                        let number: f64 = text.parse().map_err(|_| Diagnostic::new(span, "invalid float"))?;
+                        let number: f64 = text
+                            .parse()
+                            .map_err(|_| Diagnostic::new(span, "invalid float"))?;
                         if !number.is_finite() {
                             return Err(Diagnostic::new(span, "float out of range"));
                         }
                         Kind::Float(number)
                     } else {
-                        Kind::Int(text.parse().map_err(|_| Diagnostic::new(span, "integer out of range (i64)"))?)
+                        match text.parse::<u64>() {
+                            Ok(n) if n <= i64::MAX as u64 => Kind::Int(n as i64),
+                            Ok(n) if n == (i64::MAX as u64) + 1 => Kind::IntBoundary,
+                            _ => return Err(Diagnostic::new(span, "integer out of range (i64)")),
+                        }
                     }
                 }
                 'a'..='z' | 'A'..='Z' | '_' => {
-                    while i < len && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') { i += 1; }
+                    while i < len && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                        i += 1;
+                    }
                     let text: String = chars[start..i].iter().collect();
                     match text.as_str() {
-                        "True" => Kind::True, "False" => Kind::False, "None" => Kind::None,
-                        "if" => Kind::If, "else" => Kind::Else, "while" => Kind::While,
-                        "print" => Kind::Print, "pass" => Kind::Pass, "and" => Kind::And,
-                        "or" => Kind::Or, "not" => Kind::Not,
+                        "True" => Kind::True,
+                        "False" => Kind::False,
+                        "None" => Kind::None,
+                        "try" => Kind::Try,
+                        "except" => Kind::Except,
+                        "raise" => Kind::Raise,
+                        "if" => Kind::If,
+                        "else" => Kind::Else,
+                        "while" => Kind::While,
+                        "print" => Kind::Print,
+                        "pass" => Kind::Pass,
+                        "and" => Kind::And,
+                        "or" => Kind::Or,
+                        "not" => Kind::Not,
+                        "yield" => Kind::Yield,
+                        "lambda" => Kind::Lambda,
+                        "def" => Kind::Def,
+                        "return" => Kind::Return,
+                        "class" => Kind::Class,
+                        "from" => Kind::From,
+                        "with" => Kind::With,
+                        "import" => Kind::Import,
+                        "as" => Kind::As,
+                        "for" => Kind::For,
+                        "in" => Kind::In,
+                        "break" => Kind::Break,
+                        "continue" => Kind::Continue,
                         _ => Kind::Name(text),
                     }
                 }
@@ -86,46 +249,229 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     while i < len {
                         let c = chars[i];
                         i += 1;
-                        if c == ch { closed = true; break; }
+                        if c == ch {
+                            closed = true;
+                            break;
+                        }
                         if c == '\\' {
-                            if i == len { break; }
+                            if i == len {
+                                break;
+                            }
                             let escaped = chars[i];
                             i += 1;
                             value.push(match escaped {
-                                'n' => '\n', 't' => '\t', 'r' => '\r',
-                                '\\' => '\\', '\'' => '\'', '"' => '"',
-                                _ => return Err(Diagnostic::new(span, "unsupported string escape")),
+                                'n' => '\n',
+                                't' => '\t',
+                                'r' => '\r',
+                                '\\' => '\\',
+                                '\'' => '\'',
+                                '"' => '"',
+                                _ => {
+                                    return Err(Diagnostic::new(span, "unsupported string escape"))
+                                }
                             });
-                        } else { value.push(c); }
+                        } else {
+                            value.push(c);
+                        }
                     }
-                    if !closed { return Err(Diagnostic::new(span, "unterminated string")); }
-                    Kind::Str(value)
+                    if !closed {
+                        return Err(Diagnostic::new(span, "unterminated string"));
+                    }
+                    if start > 0
+                        && chars[start - 1] == 'f'
+                        && matches!(tokens.last().map(|t|&t.kind),Some(Kind::Name(prefix)) if prefix=="f")
+                    {
+                        tokens.pop();
+                        Kind::FString(value)
+                    } else {
+                        Kind::Str(value)
+                    }
                 }
-                '+' => Kind::Plus, '-' => Kind::Minus, '*' => Kind::Star,
-                '%' => Kind::Percent, '(' => Kind::LParen, ')' => Kind::RParen,
-                ',' => Kind::Comma, ':' => Kind::Colon,
-                '/' if chars.get(i) == Some(&'/') => { i += 1; Kind::FloorDiv }
+                '|' if chars.get(i) == Some(&'>') => {
+                    i += 1;
+                    Kind::Pipe
+                }
+                '?' if chars.get(i) == Some(&'?') => {
+                    i += 1;
+                    Kind::Coalesce
+                }
+                '@' => Kind::At,
+                '+' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::PlusEq
+                }
+                '-' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::MinusEq
+                }
+                '*' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::StarEq
+                }
+                '-' if chars.get(i) == Some(&'>') => {
+                    i += 1;
+                    Kind::Arrow
+                }
+                '+' => Kind::Plus,
+                '-' => Kind::Minus,
+                '*' => Kind::Star,
+                '%' => Kind::Percent,
+                '(' => Kind::LParen,
+                ')' => Kind::RParen,
+                ',' => Kind::Comma,
+                ':' => Kind::Colon,
+                '.' if matches!(chars.get(i), Some('+' | '-' | '*' | '/')) => {
+                    i += 1;
+                    match chars[i - 1] {
+                        '+' => Kind::VectorAdd,
+                        '-' => Kind::VectorSub,
+                        '*' => Kind::VectorMul,
+                        _ => Kind::VectorDiv,
+                    }
+                }
+                '.' => Kind::Dot,
+                '[' => Kind::LBracket,
+                ']' => Kind::RBracket,
+                '{' => Kind::LBrace,
+                '}' => Kind::RBrace,
+                '/' if chars.get(i) == Some(&'/') => {
+                    i += 1;
+                    Kind::FloorDiv
+                }
                 '/' => Kind::Slash,
-                '=' if chars.get(i) == Some(&'=') => { i += 1; Kind::EqEq }
+                '=' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::EqEq
+                }
                 '=' => Kind::Equal,
-                '!' if chars.get(i) == Some(&'=') => { i += 1; Kind::Ne }
-                '<' if chars.get(i) == Some(&'=') => { i += 1; Kind::Le }
+                '!' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::Ne
+                }
+                '<' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::Le
+                }
                 '<' => Kind::Lt,
-                '>' if chars.get(i) == Some(&'=') => { i += 1; Kind::Ge }
+                '>' if chars.get(i) == Some(&'=') => {
+                    i += 1;
+                    Kind::Ge
+                }
                 '>' => Kind::Gt,
-                _ => return Err(Diagnostic::new(span, format!("unexpected character {ch:?}"))),
+                _ => {
+                    return Err(Diagnostic::new(
+                        span,
+                        format!("unexpected character {ch:?}"),
+                    ))
+                }
             };
+            match kind {
+                Kind::LParen => delimiters.push((')', span)),
+                Kind::LBracket => delimiters.push((']', span)),
+                Kind::LBrace => delimiters.push(('}', span)),
+                Kind::RParen | Kind::RBracket | Kind::RBrace => match delimiters.pop() {
+                    Some((expected, _)) if expected == ch => {}
+                    Some((expected, open)) => {
+                        return Err(Diagnostic::new(
+                            span,
+                            format!(
+                                "expected '{expected}' for delimiter at {}:{}, found '{ch}'",
+                                open.line, open.column
+                            ),
+                        ))
+                    }
+                    None => {
+                        return Err(Diagnostic::new(
+                            span,
+                            format!("unexpected closing delimiter '{ch}'"),
+                        ))
+                    }
+                },
+                _ => {}
+            }
+            if kind == Kind::From
+                && matches!(
+                    tokens.last().map(|t| &t.kind),
+                    Some(Kind::Equal | Kind::Return)
+                )
+            {
+                query = true;
+            }
+            if query && matches!(&kind,Kind::Name(n) if n=="select") {
+                query = false;
+                projection = true;
+            }
             tokens.push(Token { kind, span });
         }
-        tokens.push(Token { kind: Kind::Newline, span: make(len+1) });
+        if !delimiters.is_empty() {
+            continue;
+        }
+        if let Some(t) = tokens.last() {
+            if query
+                || (projection
+                    && (t.kind == Kind::Comma || matches!(&t.kind,Kind::Name(n) if n=="select")))
+                || matches!(
+                    t.kind,
+                    Kind::Equal
+                        | Kind::VectorAdd
+                        | Kind::VectorSub
+                        | Kind::VectorMul
+                        | Kind::VectorDiv
+                        | Kind::PlusEq
+                        | Kind::MinusEq
+                        | Kind::StarEq
+                        | Kind::Pipe
+                        | Kind::Coalesce
+                        | Kind::Plus
+                        | Kind::Minus
+                        | Kind::Star
+                        | Kind::Slash
+                        | Kind::FloorDiv
+                        | Kind::Percent
+                        | Kind::And
+                        | Kind::Or
+                        | Kind::EqEq
+                        | Kind::Ne
+                        | Kind::Lt
+                        | Kind::Le
+                        | Kind::Gt
+                        | Kind::Ge
+                )
+            {
+                continuation = Some(t.span);
+                continue;
+            }
+        }
+        projection = false;
+        tokens.push(Token {
+            kind: Kind::Newline,
+            span: make(len + 1),
+        });
     }
-    let end = Span { line: source.lines().count() + 1, column: 1 };
+    let end = Span {
+        line: source.lines().count() + 1,
+        column: 1,
+    };
     while levels.len() > 1 {
         levels.pop();
-        tokens.push(Token { kind: Kind::Dedent, span: end });
+        tokens.push(Token {
+            kind: Kind::Dedent,
+            span: end,
+        });
     }
-    tokens.push(Token { kind: Kind::Eof, span: end });
-    Ok(tokens)
+    tokens.push(Token {
+        kind: Kind::Eof,
+        span: end,
+    });
+    let incomplete = if let Some((expected, open)) = delimiters.pop() {
+        Some(Diagnostic::new(
+            open,
+            format!("unclosed delimiter, expected '{expected}'"),
+        ))
+    } else {
+        continuation.map(|s| Diagnostic::new(s, "expected continuation after operator"))
+    };
+    Ok((tokens, incomplete))
 }
 
 #[cfg(test)]

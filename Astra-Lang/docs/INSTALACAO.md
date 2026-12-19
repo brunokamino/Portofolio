@@ -1,0 +1,70 @@
+# Astra 0.9.0-dev · Instalação e uso com Python
+
+Escolha uma edição. As duas incluem a mesma VM Rust, compilador, console interativo, bibliotecas e integração opcional com Python. Nenhuma requer Python para executar código Astra diretamente.
+
+- **Language** inclui o manual em português, exemplos extras e o código da extensão para VS Code. A instalação da extensão é opcional e manual.
+- **Runtime** inclui o motor, os lançadores, licenças e o exemplo comparativo. O compilador e o interpretador compartilham o executável.
+- **Astra-Python** é portátil. Extraia todos os arquivos juntos se quiser chamar a VM pelo Python sem instalar as outras edições. Inclui os binários nativos dos sistemas selecionados na montagem.
+
+## Windows x64
+
+Extraia o ZIP da edição desejada e abra o instalador .exe. Confirme o destino. A pasta abre no Explorador ao concluir. Abra Astra.cmd para usar o console ou execute no PowerShell dentro da pasta instalada.
+
+```powershell
+.\astra.exe --version
+.\astra.exe run examples\total.astra
+.\astra.exe repl
+```
+
+O destino padrão fica em %LOCALAPPDATA%\Programs\Astra-Language-0.9.0-dev ou %LOCALAPPDATA%\Programs\Astra-Runtime-0.9.0-dev. A build é experimental e não tem assinatura de distribuidor.
+
+## Linux x64 e macOS Apple Silicon
+
+Extraia o ZIP e, na pasta do instalador, execute o arquivo .run da sua edição. Exemplo para Linux com o kit completo.
+
+```sh
+chmod +x Astra-Language-0.9.0-dev-linux-x86_64.run
+./Astra-Language-0.9.0-dev-linux-x86_64.run
+cd ~/.local/opt/Astra-Language-0.9.0-dev
+./astra run examples/total.astra
+./astra repl
+```
+
+Para macOS o sufixo é darwin-arm64.run. Para o interpretador troque Language por Runtime também no nome da pasta. A build para macOS não foi notarizada. No console digite :quit para sair.
+
+## Destino e remoção
+
+O instalador não altera o PATH, associações de arquivos ou registro do sistema. Cria uma pasta nova por usuário. Para escolher outra pasta, execute o instalador com `--dest "caminho novo"`. Para conferir os arquivos, execute o mesmo instalador com `--verify` e repita o destino se tiver escolhido um. Arquivos modificados são sinalizados. A instalação recusa uma pasta existente. Guarde seus projetos em outra pasta. Para desinstalar, salve qualquer trabalho pessoal e remova apenas a pasta da edição instalada.
+
+## Python 3.9 ou mais recente
+
+No diretório extraído ou instalado, execute `python demo.py`. No Windows também pode usar `py demo.py` e no Linux ou macOS `python3 demo.py`. Não há pacotes pip obrigatórios. Caso o extrator não preserve a permissão de execução no Unix, use chmod +x no arquivo astra da subpasta bin do seu sistema.
+
+```python
+from astra_runtime import run_code, run_file
+
+print(run_code('print("Olá da Astra!")').stdout, end="")
+print(run_file("examples/total.astra").stdout, end="")
+```
+
+O módulo chama a VM em um novo processo. Use `python astra_runtime.py` para o console ou `python astra_runtime.py examples/total.astra` para um arquivo. Para usar outro binário, defina ASTRA_BIN com o caminho absoluto. run_file aceita .astra e .astc. run_code usa uma pasta temporária. Para importar módulos locais use run_file. Os parâmetros extras posicionais chegam ao programa após --. A API captura stdout e stderr. Falhas geram subprocess.CalledProcessError. Por padrão, timeout vale 30 segundos. É possível passar max_steps e allow_io=True. Execute somente programas de confiança. O limite de tempo não isola o programa do sistema.
+
+## Exemplo comparativo
+
+Em uma carteira, substitua apenas pagamentos nulos por 100. Mantenha os zeros legítimos.
+
+```astra
+import math
+
+pagamentos = [150, None, 0]
+total = [x ?? 100 for x in pagamentos] |> math.fsum
+print(total)
+```
+
+```python
+pagamentos = [150, None, 0]
+total = sum(100 if x is None else x for x in pagamentos)
+print(total)
+```
+
+Astra imprime 250.0 e Python imprime 250. O operador ?? preserva zero. A expressão |> passa a lista como primeiro argumento. math.fsum usa soma compensada em ponto flutuante, enquanto sum mantém inteiros nesse exemplo. Para somar centavos sem arredondamento, acumule inteiros dentro do limite de 64 bits da Astra. Python aceita inteiros maiores. O exemplo compara sintaxe e tipos, sem medir velocidade.
