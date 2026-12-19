@@ -81,6 +81,9 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     Choice => (Random, "choice"), Shuffle => (Random, "shuffle"),
     JsonLoads => (Json, "loads"), JsonDumps => (Json, "dumps"),
     Time => (Time, "time"), Monotonic => (Time, "monotonic"), PerfCounter => (Time, "perf_counter"),
+    Expm1 => (Math, "expm1"), Log1p => (Math, "log1p"), Copysign => (Math, "copysign"),
+    Fmod => (Math, "fmod"), Prod => (Math, "prod"),
+    MedianLow => (Statistics, "median_low"), MedianHigh => (Statistics, "median_high"),
 }
 
 impl NativeModule {

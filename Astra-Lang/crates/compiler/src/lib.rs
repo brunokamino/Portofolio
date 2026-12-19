@@ -333,6 +333,9 @@ impl Compiler {
                 ));
             }
         }
+        if self.typed && module_level && self.namespace.is_none() {
+            self.check_calls(stmt)?;
+        }
         // Branches rebuild facts independently. Other barriers discard them on exit.
         let barrier = self.typed
             && !matches!(
@@ -443,6 +446,7 @@ impl Compiler {
                 self.store_name(alias, span);
             }
             StmtKind::Class {
+                variants,
                 interface,
                 implements,
                 name,
@@ -648,6 +652,7 @@ impl Compiler {
                 }
                 let id = self.program.classes.len();
                 self.program.classes.push(Class {
+                    variants: variants.clone(),
                     interface: *interface,
                     contracts,
                     properties,
@@ -936,6 +941,9 @@ impl Compiler {
                     });
                 }
                 let id = self.function_body(name, params, defaults, body, span, hints)?;
+                if self.typed && decorators.is_empty() && self.namespace.is_none() {
+                    self.types.calls.insert(name.clone(), id);
+                }
                 self.emit_constant(Value::Function(id), span);
                 for _ in decorators {
                     self.emit(Op::Call(1), span);
@@ -991,12 +999,22 @@ impl Compiler {
             }
             locals.add(param);
         }
+        // Bind generic calls independently. A hidden local preserves the original
+        // type even after the parameter is assigned or the generator is suspended.
+        let binding = hints.params.iter().position(|t| t.as_deref() == Some("$T"));
+        if self.typed && binding.is_some() {
+            locals.add("$T");
+        }
         locals.collect(body);
         let module_code = std::mem::take(&mut self.program.code);
         self.locals = Some(locals);
         let outer = std::mem::take(&mut self.types);
         if self.typed {
             self.types.result = hints.result.clone();
+            if let Some(i) = binding {
+                self.emit(Op::LoadLocal(i), span);
+                self.emit(Op::StoreLocal(params.len()), span);
+            }
             for (i, (param, hint)) in params.iter().zip(&hints.params).enumerate() {
                 if let Some(t) = hint {
                     let default = i

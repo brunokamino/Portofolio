@@ -727,6 +727,51 @@ impl Heap {
     }
 }
 
+impl Heap {
+    pub(super) fn check_collection(
+        &self,
+        value: &Value,
+        expected: &str,
+        budget: &mut Option<u64>,
+    ) -> Result<(), String> {
+        let check = |t: &str, actual: &str, i: usize| {
+            if t == "Any" || t == actual {
+                Ok(())
+            } else {
+                Err(format!("{expected} entry {i}: expected {t}, got {actual}"))
+            }
+        };
+        match value {
+            Value::List(id) if expected.starts_with("list[") => {
+                let items = self.list(*id)?;
+                super::native::charge(budget, items.len())?;
+                for (i, item) in items.iter().enumerate() {
+                    check(&expected[5..expected.len() - 1], item.type_name(), i)?;
+                }
+            }
+            Value::Dict(id) if expected.starts_with("dict[") => {
+                let (kt, vt) = expected[5..expected.len() - 1]
+                    .split_once(',')
+                    .ok_or("invalid dict annotation")?;
+                let entries = &self.dict(*id)?.entries;
+                super::native::charge(budget, entries.len().saturating_mul(2))?;
+                for (i, (key, item)) in entries.iter().enumerate() {
+                    let t = match key {
+                        Key::None => "None",
+                        Key::Int(_) => "int",
+                        Key::Bool(_) => "bool",
+                        Key::Str(_) => "str",
+                    };
+                    check(kt, t, i)?;
+                    check(vt, item.type_name(), i)?;
+                }
+            }
+            _ => return Err(format!("expected {expected}, got {}", value.type_name())),
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -170,7 +170,12 @@ impl<'a> Vm<'a> {
         }
     }
     pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
-        self.host = automation::Host { io, gui, args };
+        self.host = automation::Host {
+            io,
+            gui,
+            args,
+            ..Default::default()
+        };
         self
     }
     pub fn with_specialization(mut self, enabled: bool) -> Self {
@@ -323,7 +328,47 @@ impl<'a> Vm<'a> {
                         .stack
                         .last()
                         .ok_or_else(|| fail("missing typed value"))?;
+                    if expected.ends_with(']')
+                        && (expected.starts_with("list[") || expected.starts_with("dict["))
+                    {
+                        self.heap
+                            .check_collection(v, expected, &mut self.remaining)
+                            .map_err(|e| fail(&e))?;
+                        continue;
+                    }
+                    if expected == "$T" {
+                        let frame = &self.frames[frame_index];
+                        let id = frame
+                            .function
+                            .ok_or_else(|| fail("missing generic function"))?;
+                        let original = frame
+                            .locals
+                            .get(self.program.functions[id].arity)
+                            .and_then(Option::as_ref)
+                            .ok_or_else(|| fail("missing type binding"))?;
+                        let same = match (original, v) {
+                            (Value::Instance(a), Value::Instance(b)) => {
+                                self.heap.instance_class(*a).map_err(|e| fail(&e))?
+                                    == self.heap.instance_class(*b).map_err(|e| fail(&e))?
+                            }
+                            _ => original.type_name() == v.type_name(),
+                        };
+                        if !same {
+                            return Err(fail("generic T mismatch"));
+                        }
+                        continue;
+                    }
                     let mut valid = v.type_name() == expected;
+                    if !valid {
+                        if let Value::Str(tag) = v {
+                            if let Some((class, member)) = tag.rsplit_once('.') {
+                                valid = class == expected
+                                    && self.program.classes.iter().any(|c| {
+                                        c.name == class && c.variants.iter().any(|m| m == member)
+                                    });
+                            }
+                        }
+                    }
                     let mut actual = v.type_name();
                     if let Value::Instance(i) = v {
                         let mut id = self.heap.instance_class(*i).map_err(|e| fail(&e))?;
@@ -708,6 +753,9 @@ impl<'a> Vm<'a> {
                                 .classes
                                 .get(class)
                                 .ok_or_else(|| fail("invalid class index"))?;
+                            if !meta.variants.is_empty() {
+                                return Err(fail("cannot instantiate enum"));
+                            }
                             if meta.interface {
                                 return Err(fail("cannot instantiate an interface"));
                             }
@@ -905,23 +953,31 @@ impl<'a> Vm<'a> {
                             }
                         }
                         Value::Class(class) => {
-                            if self.program.classes[class].interface {
-                                return Err(fail("cannot call an interface stub"));
-                            }
-                            let (_, id) = self.program.classes[class]
-                                .methods
-                                .iter()
-                                .find(|(n, _)| n == name)
-                                .ok_or_else(|| {
-                                    fail(&format!("unknown class attribute '{name}'"))
-                                })?;
-                            if self.program.classes[class].class_methods.contains(id) {
-                                Value::ClassMethod {
-                                    class,
-                                    function: *id,
+                            let meta = &self.program.classes[class];
+                            if !meta.variants.is_empty() {
+                                if !meta.variants.contains(name) {
+                                    return Err(fail("unknown enum member"));
                                 }
+                                Value::Str(format!("{}.{name}", meta.name))
                             } else {
-                                Value::Function(*id)
+                                if self.program.classes[class].interface {
+                                    return Err(fail("cannot call an interface stub"));
+                                }
+                                let (_, id) = self.program.classes[class]
+                                    .methods
+                                    .iter()
+                                    .find(|(n, _)| n == name)
+                                    .ok_or_else(|| {
+                                        fail(&format!("unknown class attribute '{name}'"))
+                                    })?;
+                                if self.program.classes[class].class_methods.contains(id) {
+                                    Value::ClassMethod {
+                                        class,
+                                        function: *id,
+                                    }
+                                } else {
+                                    Value::Function(*id)
+                                }
                             }
                         }
                         Value::NativeModule(module) => module.attribute(name).ok_or_else(|| {

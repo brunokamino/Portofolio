@@ -25,3 +25,4 @@ for case in ["hello", "fibonacci", "stdlib", "exceptions", "automation", "collec
     run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", f"examples/{case}.astra")
 run(sys.executable, "tools/benchmark.py", "--reference-only")
 run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/fluxo20.astra", "--types")
+run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", "examples/bibliotecas25.astra", "--types")

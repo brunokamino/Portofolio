@@ -18,6 +18,12 @@ const MAX_EXPRESSION_DEPTH: usize = 64;
 const MAX_EXPRESSION_NODES: usize = 256;
 const MAX_BLOCK_DEPTH: usize = 64;
 
+struct Parameters {
+    params: Vec<String>,
+    hints: crate::Signature,
+    defaults: Vec<Literal>,
+}
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -128,7 +134,38 @@ impl Parser {
         if self.accept(&Kind::None) {
             Ok("None".into())
         } else {
-            self.identifier("type name")
+            let name = self.identifier("type name")?;
+            if !self.accept(&Kind::LBracket) {
+                return Ok(name);
+            }
+            let span = self.current().span;
+            let mut item = || {
+                let t = self.identifier("primitive type")?;
+                if !matches!(t.as_str(), "int" | "float" | "str" | "bool" | "Any") {
+                    return Err(Diagnostic::new(
+                        span,
+                        "expected int, float, str, bool or Any",
+                    ));
+                }
+                Ok(t)
+            };
+            let first = item()?;
+            if name == "dict" {
+                self.expect(&Kind::Comma, "dictionary value type")?;
+                let second = self.identifier("primitive type")?;
+                if !matches!(second.as_str(), "int" | "float" | "str" | "bool" | "Any")
+                    || first == "float"
+                {
+                    return Err(Diagnostic::new(span, "invalid dictionary types"));
+                }
+                self.expect(&Kind::RBracket, "]")?;
+                Ok(format!("dict[{first},{second}]"))
+            } else if name == "list" {
+                self.expect(&Kind::RBracket, "]")?;
+                Ok(format!("list[{first}]"))
+            } else {
+                Err(Diagnostic::new(span, "expected list or dict"))
+            }
         }
     }
     // Expand a declaration group in place so locals and exports use normal assignment rules.
@@ -182,6 +219,109 @@ impl Parser {
         self.expect(&Kind::Dedent, "end of vars block")?;
         Ok(())
     }
+    fn enum_declaration(&mut self, span: Span) -> Result<Stmt, Diagnostic> {
+        self.advance();
+        let name = self.identifier("enum name")?;
+        self.expect(&Kind::Colon, ":")?;
+        self.expect(&Kind::Newline, "newline")?;
+        self.expect(&Kind::Indent, "enum members")?;
+        let mut variants = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while !self.at(&Kind::Dedent) {
+            let member = self.identifier("enum member")?;
+            if !seen.insert(member.clone()) {
+                return Err(Diagnostic::new(span, "duplicate enum member"));
+            }
+            variants.push(member);
+            self.expect(&Kind::Newline, "end of member")?;
+        }
+        self.advance();
+        Ok(Stmt {
+            span,
+            kind: StmtKind::Class {
+                name,
+                variants,
+                interface: false,
+                parent: None,
+                implements: vec![],
+                body: vec![],
+            },
+        })
+    }
+    fn signature(&mut self, span: Span) -> Result<Parameters, Diagnostic> {
+        let generic = if self.accept(&Kind::LBracket) {
+            let t = self.identifier("type parameter")?;
+            if t != "T" {
+                return Err(Diagnostic::new(span, "only [T] is supported"));
+            }
+            self.expect(&Kind::RBracket, "]")?;
+            true
+        } else {
+            false
+        };
+        self.expect(&Kind::LParen, "'('")?;
+        let mut params = Vec::new();
+        let mut defaults = Vec::new();
+        let mut hints = crate::Signature::default();
+        if !self.at(&Kind::RParen) {
+            loop {
+                params.push(self.identifier("parameter name")?);
+                hints.params.push(if self.accept(&Kind::Colon) {
+                    Some(self.annotation()?)
+                } else {
+                    None
+                });
+                if self.accept(&Kind::Equal) {
+                    let expr = self.expression(0)?;
+                    defaults.push(match expr.kind {
+                        ExprKind::Literal(v) => v,
+                        ExprKind::Unary(Unary::Neg, inner) => match inner.kind {
+                            ExprKind::Literal(Literal::Int(n)) if n != i64::MIN => Literal::Int(-n),
+                            ExprKind::Literal(Literal::Float(n)) => Literal::Float(-n),
+                            _ => {
+                                return Err(Diagnostic::new(expr.span, "expected numeric literal"))
+                            }
+                        },
+                        _ => {
+                            return Err(Diagnostic::new(
+                                expr.span,
+                                "default must be a scalar literal",
+                            ))
+                        }
+                    });
+                } else if !defaults.is_empty() {
+                    return Err(Diagnostic::new(span, "required parameter follows default"));
+                }
+                if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
+                    break;
+                }
+            }
+        }
+        self.expect(&Kind::RParen, "')'")?;
+        if self.accept(&Kind::Arrow) {
+            hints.result = Some(self.annotation()?);
+        }
+        if generic {
+            let mut bound = false;
+            for t in hints.params.iter_mut().flatten() {
+                if t == "T" {
+                    *t = "$T".into();
+                    bound = true;
+                }
+            }
+            if !bound {
+                return Err(Diagnostic::new(span, "T requires an annotated input"));
+            }
+            if hints.result.as_deref() == Some("T") {
+                hints.result = Some("$T".into());
+            }
+        }
+        Ok(Parameters {
+            params,
+            hints,
+            defaults,
+        })
+    }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         if let Some(stmt) = self.special_statement()? {
             return Ok(stmt);
@@ -229,6 +369,7 @@ impl Parser {
                 wildcard = matches!(&expr.kind,ExprKind::Name(s) if s=="_");
                 let literal = match &expr.kind {
                     ExprKind::Literal(_) => true,
+                    ExprKind::Attr(obj, _) => matches!(obj.kind, ExprKind::Name(_)),
                     ExprKind::Unary(Unary::Neg, inner) => matches!(
                         inner.kind,
                         ExprKind::Literal(Literal::Int(_) | Literal::Float(_))
@@ -245,6 +386,13 @@ impl Parser {
                 span,
                 kind: StmtKind::Match(subject, cases),
             });
+        } else if matches!(&self.current().kind,Kind::Name(s) if s=="enum")
+            && matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(Kind::Name(_))
+            )
+        {
+            return self.enum_declaration(span);
         } else if self.at(&Kind::Class)
             || (matches!(&self.current().kind,Kind::Name(n) if n=="interface")
                 && matches!(
@@ -275,6 +423,7 @@ impl Parser {
             return Ok(Stmt {
                 span,
                 kind: StmtKind::Class {
+                    variants: vec![],
                     interface,
                     implements,
                     name,
@@ -322,53 +471,11 @@ impl Parser {
             }
         } else if self.accept(&Kind::Def) {
             let name = self.identifier("function name")?;
-            self.expect(&Kind::LParen, "'('")?;
-            let mut params = Vec::new();
-            let mut defaults = Vec::new();
-            let mut hints = crate::Signature::default();
-            if !self.at(&Kind::RParen) {
-                loop {
-                    params.push(self.identifier("parameter name")?);
-                    hints.params.push(if self.accept(&Kind::Colon) {
-                        Some(self.annotation()?)
-                    } else {
-                        None
-                    });
-                    if self.accept(&Kind::Equal) {
-                        let expr = self.expression(0)?;
-                        defaults.push(match expr.kind {
-                            ExprKind::Literal(v) => v,
-                            ExprKind::Unary(Unary::Neg, inner) => match inner.kind {
-                                ExprKind::Literal(Literal::Int(n)) if n != i64::MIN => {
-                                    Literal::Int(-n)
-                                }
-                                ExprKind::Literal(Literal::Float(n)) => Literal::Float(-n),
-                                _ => {
-                                    return Err(Diagnostic::new(
-                                        expr.span,
-                                        "expected numeric literal",
-                                    ))
-                                }
-                            },
-                            _ => {
-                                return Err(Diagnostic::new(
-                                    expr.span,
-                                    "default must be a scalar literal",
-                                ))
-                            }
-                        });
-                    } else if !defaults.is_empty() {
-                        return Err(Diagnostic::new(span, "required parameter follows default"));
-                    }
-                    if !self.accept(&Kind::Comma) || self.at(&Kind::RParen) {
-                        break;
-                    }
-                }
-            }
-            self.expect(&Kind::RParen, "')'")?;
-            if self.accept(&Kind::Arrow) {
-                hints.result = Some(self.annotation()?);
-            }
+            let Parameters {
+                params,
+                hints,
+                defaults,
+            } = self.signature(span)?;
             let body = self.suite()?;
             return Ok(Stmt {
                 span,

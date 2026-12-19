@@ -47,6 +47,7 @@ impl State {
         self.below(length as u128).map(|i| i as usize)
     }
 }
+#[inline]
 pub fn number(value: &Value) -> Result<f64, String> {
     let v = match value {
         Value::Int(i) => *i as f64,
@@ -182,6 +183,14 @@ pub fn scalar(function: F, args: &[Value], state: &mut State) -> Result<Value, S
             let origin = state.clock.get_or_insert_with(Instant::now);
             finite(origin.elapsed().as_secs_f64())
         }
+        Copysign | Fmod => {
+            let (x, y) = two()?;
+            finite(if function == Copysign {
+                x.copysign(y)
+            } else {
+                x % y
+            })
+        }
         Factorial => {
             let [v] = args else {
                 return Err(arity());
@@ -297,8 +306,8 @@ pub fn scalar(function: F, args: &[Value], state: &mut State) -> Result<Value, S
             };
             finite(result)
         }
-        Fsum | Mean | Fmean | Median | Variance | Pvariance | Stdev | Pstdev | Choice | Shuffle
-        | JsonLoads | JsonDumps => {
+        Prod | MedianLow | MedianHigh | Fsum | Mean | Fmean | Median | Variance | Pvariance
+        | Stdev | Pstdev | Choice | Shuffle | JsonLoads | JsonDumps => {
             Err("native sequence operation requires VM collection access".into())
         }
         f => {
@@ -306,6 +315,8 @@ pub fn scalar(function: F, args: &[Value], state: &mut State) -> Result<Value, S
             finite(match f {
                 Sqrt => x.sqrt(),
                 Exp => x.exp(),
+                Expm1 => x.exp_m1(),
+                Log1p => x.ln_1p(),
                 Log2 => x.log2(),
                 Log10 => x.log10(),
                 Sin => x.sin(),
@@ -328,19 +339,32 @@ pub fn scalar(function: F, args: &[Value], state: &mut State) -> Result<Value, S
 
 // Neumaier compensated sum. Extreme intermediate overflow is a diagnosed
 // limitation of finite f64 rather than silently returning NaN/Infinity.
-fn compensated(values: impl Iterator<Item = f64>) -> f64 {
-    let mut sum: f64 = 0.0;
-    let mut correction = 0.0;
-    for v in values {
-        let next = sum + v;
-        correction += if sum.abs() >= v.abs() {
-            (sum - next) + v
+#[derive(Default)]
+pub struct Compensated {
+    sum: f64,
+    correction: f64,
+}
+impl Compensated {
+    #[inline]
+    pub fn push(&mut self, v: f64) {
+        let next = self.sum + v;
+        self.correction += if self.sum.abs() >= v.abs() {
+            (self.sum - next) + v
         } else {
-            (v - next) + sum
+            (v - next) + self.sum
         };
-        sum = next;
+        self.sum = next;
     }
-    sum + correction
+    pub fn finish(self) -> Result<Value, String> {
+        finite(self.sum + self.correction)
+    }
+}
+fn compensated(values: impl Iterator<Item = f64>) -> f64 {
+    let mut acc = Compensated::default();
+    for v in values {
+        acc.push(v);
+    }
+    acc.sum + acc.correction
 }
 pub fn sequence(function: F, data: &mut [f64]) -> Result<Value, String> {
     use F::*;
@@ -360,13 +384,22 @@ pub fn sequence(function: F, data: &mut [f64]) -> Result<Value, String> {
     let mean = || compensated(data.iter().map(|x| x / n));
     match function {
         Mean | Fmean => finite(mean()),
-        Median => {
-            data.sort_unstable_by(f64::total_cmp);
+        Median | MedianLow | MedianHigh => {
+            // Partition a private scratch slice, never the caller's collection.
             let middle = data.len() / 2;
-            finite(if data.len() % 2 == 0 {
-                data[middle - 1] / 2.0 + data[middle] / 2.0
+            let even = data.len() % 2 == 0;
+            let (left, upper, _) = data.select_nth_unstable_by(middle, f64::total_cmp);
+            if !even || function == MedianHigh {
+                return finite(*upper);
+            }
+            let lower = *left
+                .iter()
+                .max_by(|a, b| a.total_cmp(b))
+                .ok_or("missing lower median")?;
+            finite(if function == MedianLow {
+                lower
             } else {
-                data[middle]
+                lower / 2.0 + *upper / 2.0
             })
         }
         Variance | Pvariance | Stdev | Pstdev => {

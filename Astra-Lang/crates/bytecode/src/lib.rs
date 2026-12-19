@@ -388,6 +388,8 @@ pub struct Function {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Class {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<String>,
     #[serde(default)]
     pub interface: bool,
     #[serde(default)]
