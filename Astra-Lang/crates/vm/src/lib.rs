@@ -186,6 +186,10 @@ impl<'a> Vm<'a> {
         self.remaining = Some(limit);
         self
     }
+    pub fn with_array_limit(mut self, n: usize) -> Self {
+        self.heap.array_limit = n;
+        self
+    }
     pub fn with_object_limit(mut self, n: usize) -> Self {
         self.object_limit = Some(n);
         self
@@ -296,6 +300,18 @@ impl<'a> Vm<'a> {
         });
         Ok(())
     }
+    fn collect_roots(&mut self) {
+        let roots = self
+            .stack
+            .iter()
+            .chain(self.globals.iter().flatten())
+            .chain(
+                self.frames
+                    .iter()
+                    .flat_map(|frame| frame.locals.iter().flatten().chain(frame.exit.root())),
+            );
+        self.heap.collect(roots);
+    }
     fn execute(
         &mut self,
         output: &mut impl Write,
@@ -323,14 +339,7 @@ impl<'a> Vm<'a> {
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
             {
-                let roots =
-                    self.stack
-                        .iter()
-                        .chain(self.globals.iter().flatten())
-                        .chain(self.frames.iter().flat_map(|frame| {
-                            frame.locals.iter().flatten().chain(frame.exit.root())
-                        }));
-                self.heap.collect(roots);
+                self.collect_roots();
                 if self
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
@@ -718,34 +727,57 @@ impl<'a> Vm<'a> {
                             if !keys.is_empty() {
                                 return Err(fail("native functions require positional arguments"));
                             }
-                            let args = &self.stack[first + 1..];
-                            let result = match builtin {
-                                Builtin::Utility(op) => {
-                                    self.heap
-                                        .utility(op, args, &mut self.remaining, self.program)
+                            let original = self.remaining;
+                            let mut retried = false;
+                            let result = loop {
+                                let args = &self.stack[first + 1..];
+                                let result = match builtin {
+                                    Builtin::Utility(op) => self.heap.utility(
+                                        op,
+                                        args,
+                                        &mut self.remaining,
+                                        self.program,
+                                    ),
+                                    Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
+                                        self.heap.convert(builtin, args, &mut self.remaining)
+                                    }
+                                    Builtin::Exception(tag) => match args {
+                                        [] => Ok(Value::Exception(tag, String::new())),
+                                        [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
+                                        _ => {
+                                            Err("exception expects optional message string".into())
+                                        }
+                                    },
+                                    Builtin::Range => build_range(args),
+                                    Builtin::Len => self.heap.len(args),
+                                    Builtin::Append => self.heap.append(args),
+                                    Builtin::Keys => self.heap.keys(args),
+                                    Builtin::Native(function) if automation::handles(function) => {
+                                        self.host.call(
+                                            function,
+                                            args,
+                                            &mut self.heap,
+                                            &mut self.remaining,
+                                        )
+                                    }
+                                    Builtin::Native(function) => native::call(
+                                        function,
+                                        args,
+                                        &mut self.heap,
+                                        &mut self.native_state,
+                                        &mut self.remaining,
+                                    ),
+                                };
+                                // A byte-budget miss occurs before publishing a buffer. Keep arguments
+                                // on the stack and retry once after tracing every live view.
+                                if !retried && matches!(&result,Err(e) if e==heap::astranum::MEMORY)
+                                {
+                                    self.collect_roots();
+                                    self.remaining = original;
+                                    retried = true;
+                                    continue;
                                 }
-                                Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
-                                    self.heap.convert(builtin, args, &mut self.remaining)
-                                }
-                                Builtin::Exception(tag) => match args {
-                                    [] => Ok(Value::Exception(tag, String::new())),
-                                    [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
-                                    _ => Err("exception expects optional message string".into()),
-                                },
-                                Builtin::Range => build_range(args),
-                                Builtin::Len => self.heap.len(args),
-                                Builtin::Append => self.heap.append(args),
-                                Builtin::Keys => self.heap.keys(args),
-                                Builtin::Native(function) if automation::handles(function) => self
-                                    .host
-                                    .call(function, args, &mut self.heap, &mut self.remaining),
-                                Builtin::Native(function) => native::call(
-                                    function,
-                                    args,
-                                    &mut self.heap,
-                                    &mut self.native_state,
-                                    &mut self.remaining,
-                                ),
+                                break result;
                             };
                             let value = match result {
                                 Ok(v) => v,
