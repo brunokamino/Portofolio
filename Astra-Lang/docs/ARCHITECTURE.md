@@ -1,35 +1,113 @@
-# Architecture — Astra v0.8 Development
+# Como a Astra executa um programa
 
-## Design goals
+[Início](../README.md) · [Manual](GUIA_PT_BR.md) · [Objetos e dados](OBJETOS32.md) · [Ferramentas](TOOLS.md)
 
-- Python-inspired, independent language; no mandatory Python compatibility.
-- Standalone Rust toolchain and runtime.
-- Clear versioned language semantics and actionable diagnostics.
-- Safe Rust by default; optimize after benchmarks rather than assume speed.
-- Portable implementation without third-party dependencies in Foundation.
+A Astra 0.12.0-dev separa a implementação em seis pacotes Rust, chamados *crates*. Cargo compila esses componentes em um executável nativo. Quando você abre um arquivo `.astra`, esse executável compila **o seu programa** em bytecode e o executa na máquina virtual. O Python é opcional para chamar o executável e também é usado nas ferramentas de desenvolvimento.
 
-## Pipeline
+## Da versão 0.1 à 0.12
+
+A [primeira implementação em Rust](https://github.com/brunokamino/Portofolio/tree/37a9c04e43beb5030c5629d54d0fc03553c75349/Astra-Lang) já separava a leitura do código da execução. A ideia era poder mudar a sintaxe sem ensinar a VM a ler texto e otimizar a execução sem reescrever o parser. A primeira versão tinha cinco pacotes. A biblioteca padrão ganhou um pacote próprio na 0.6.
+
+### Um exemplo que as duas versões entendem
+
+```python
+total = 2 + 3 * 4
+print(total)
+```
+
+O lexer entrega uma sequência de tokens. O parser decide quais partes pertencem a cada operação. Na árvore abaixo, a multiplicação fica dentro da soma. A VM pode calcular o produto antes de somar o 2.
 
 ```mermaid
 flowchart TD
-    S[".astra source"] --> L["Lexer: tokens + source positions"]
-    L --> P["Pratt parser: expressions + statements"]
-    P --> A["Abstract syntax tree"]
-    A --> C["Bytecode compiler"]
-    C --> B["Program: instructions, constants, globals"]
-    B --> V["Stack VM"]
-    V --> O["Output / runtime diagnostics"]
+    A["Atribuição"] --> N["Nome · total"]
+    A --> S["Soma"]
+    S --> X["2"]
+    S --> M["Multiplicação"]
+    M --> Y["3"]
+    M --> Z["4"]
 ```
 
-## Current components
+Na VM inicial, o ponteiro `ip` avançava pela sequência de instruções. Uma operação binária retirava dois valores e devolvia o resultado à pilha. A tabela mostra a execução conceitual da expressão, com o topo à direita. O compilador atual pode antecipar cálculos constantes e emitir menos instruções.
 
-- Lexer emits indentation and dedentation, explicit end-of-line and EOF, and literal/keyword/operator tokens. AST carries source spans.
-- Parser uses precedence climbing (Pratt-style) and recursive statement suites.
-- Compiler turns identifiers into numeric global slots and patches forward branch targets. Each instruction carries its source position.
-- Bytecode uses Rust enums in memory and versioned ASTC images on disk.
-- VM executes a program via a program counter in each call frame, shared operand stack, vector of optional global values and per-frame local slots. Branches peek rather than consume; the compiler emits matching Pop operations. Undefined variables, overflow, division by zero and malformed indices are runtime errors.
-- Strings currently use owned Rust String; value cloning is simple but may allocate. Lists and dictionaries use shared VM heap handles.
-- Tests cover syntax checks, complete source-to-VM pipelines and basic malformed bytecode.
+| Passo | Pilha depois da operação | Variável global |
+| --- | --- | --- |
+| Carregar os três números | `[2, 3, 4]` | Ainda sem valor |
+| Multiplicar 3 por 4 | `[2, 12]` | Ainda sem valor |
+| Somar 2 e 12 | `[14]` | Ainda sem valor |
+| Guardar o resultado | `[]` | `total = 14` |
+| Ler a variável e imprimir | `[]` | `total = 14` |
+
+### O que mudou no código Rust
+
+| Etapa | 0.1 Foundation | 0.12 em desenvolvimento |
+| --- | --- | --- |
+| Lexer | [`lex`](https://github.com/brunokamino/Portofolio/blob/37a9c04e43beb5030c5629d54d0fc03553c75349/Astra-Lang/crates/syntax/src/lexer.rs) percorria linhas, criava um vetor de caracteres por linha e mantinha uma pilha de níveis. Entrar num bloco emitia `Indent`, sair emitia `Dedent`. | [`scan`](../crates/syntax/src/lexer.rs) reutiliza o vetor, acompanha delimitadores abertos e continua expressões em várias linhas. O console consulta `needs_more_input` para decidir quando executar. |
+| Parser | [`suite` e `expression`](https://github.com/brunokamino/Portofolio/blob/37a9c04e43beb5030c5629d54d0fc03553c75349/Astra-Lang/crates/syntax/src/parser.rs) separavam blocos e expressões. O parser manual no estilo Pratt usava a precedência mínima para agrupar operadores. | O [parser](../crates/syntax/src/parser.rs) mantém essa estratégia e reconhece assinaturas, tipos, classes e exceções. Controla profundidade dos blocos e das expressões e conta nós para recusar entradas excessivas. |
+| VM | [`run`](https://github.com/brunokamino/Portofolio/blob/37a9c04e43beb5030c5629d54d0fc03553c75349/Astra-Lang/crates/vm/src/lib.rs) lia instruções com `match`, atualizava a pilha, acessava variáveis globais e conferia saltos. Já permitia limitar os passos. | A [VM](../crates/vm/src/lib.rs) mantém quadros de chamada, reaproveita armazenamento de variáveis locais, coleta objetos e especializa operações frequentes. O cache de métodos reduz buscas repetidas. |
+
+### Como a execução cresceu
+
+```mermaid
+flowchart TD
+    A["0.1 · pilha e globais"] --> B["0.2 e 0.3 · chamadas e iteração"]
+    B --> C["0.4 · coleções e coleta de lixo"]
+    C --> D["0.5 · módulos e classes"]
+    D --> E["0.6 · biblioteca em Rust"]
+    D --> F["Verificação e imagens ASTC"]
+    E --> G["0.9 a 0.12 · execução especializada"]
+    F --> G
+    G --> H["Objetos e consultas SQLite"]
+    G --> I["AstraNum e operações vetoriais"]
+```
+
+Para acompanhar os marcos em detalhe, veja o [registro de versões](../CHANGELOG.md). Os dois caminhos do diagrama representam áreas de desenvolvimento que coexistem na VM.
+
+## Acompanhe uma execução
+
+Na raiz de `Astra-Lang`, use o mesmo arquivo para verificar, inspecionar e executar o código.
+
+```sh
+cargo run --locked -p astra -- check examples/total.astra
+cargo run --locked -p astra -- disassemble examples/total.astra
+cargo run --locked -p astra -- run examples/total.astra --stats
+```
+
+O primeiro comando verifica o programa sem executá-lo. O segundo mostra as instruções reais desta versão. O terceiro imprime `250.0` e envia as estatísticas para a saída de diagnóstico.
+
+```python
+import math
+
+pagamentos = [150, None, 0]
+total = [x ?? 100 for x in pagamentos] |> math.fsum
+print(total)
+```
+
+1. **Leitura e análise léxica.** A CLI abre o arquivo. O lexer identifica nomes como `pagamentos`, literais como `150` e operadores como `??`. Ele preserva posições para indicar onde ocorreu um erro e representa mudanças de indentação com tokens próprios.
+2. **Análise sintática.** O parser usa precedência de operadores para montar uma árvore de sintaxe abstrata (AST). No exemplo, a substituição por `100` acontece dentro da compreensão de lista. O operador `|>` recebe a lista inteira.
+3. **Compilação.** O compilador resolve os nomes, reserva posições para variáveis e emite instruções, constantes e saltos. A posição no fonte acompanha as instruções para facilitar o diagnóstico.
+4. **Verificação.** Antes da execução, o verificador confere operandos, destinos dos saltos e altura da pilha nos pontos em que caminhos se encontram. A mesma etapa protege o carregamento de imagens ASTC contra estruturas inválidas.
+5. **Execução.** A VM mantém uma pilha de valores e um quadro por chamada, com variáveis locais e a posição da próxima instrução. Ao percorrer a lista, preserva `150`, troca `None` por `100` e preserva `0`. A função nativa `math.fsum` soma os três valores e `print` mostra o resultado.
+
+## Onde alterar cada parte
+
+| Pacote Rust | Responsabilidade | Exemplo de alteração |
+| --- | --- | --- |
+| [syntax](../crates/syntax/) | Lexer, parser e AST | Reconhecer um novo operador e definir sua precedência |
+| [compiler](../crates/compiler/) | Resolução de nomes e geração de instruções | Traduzir uma expressão da AST para bytecode |
+| [bytecode](../crates/bytecode/) | Programa, instruções, formato e verificação | Definir operandos e validar referências |
+| [vm](../crates/vm/) | Execução, chamadas e memória | Implementar o efeito de uma instrução na pilha |
+| [stdlib](../crates/stdlib/) | Bibliotecas nativas | Adicionar uma função numérica em Rust |
+| [cli](../crates/cli/) | Comandos, arquivos e integração | Expor um comando e testar a execução completa |
+
+## Memória e compatibilidade
+
+Listas, dicionários e instâncias podem compartilhar referências no heap da VM. Se duas variáveis apontam para a mesma lista, uma alteração feita por uma delas aparece na outra. O coletor rastreia os objetos alcançáveis a partir das raízes da execução. Consulte as métricas de `--stats` ao investigar alocações.
+
+O formato ASTC permite salvar o programa compilado. A revisão integrada em #14 emite **ASTC 9** e aceita versões de 1 a 9. Uma VM antiga pode desconhecer instruções ou funções recentes. Para distribuir um programa, use o compilador e a VM da mesma revisão e teste os caminhos que dependem de arquivos, banco ou rede com as [permissões necessárias](NATIVAS.md).
+
+## Decisões de implementação por etapa
+
+As notas técnicas abaixo registram o estado do projeto em cada fase desde a 0.8. Os números de formato e recursos planejados nessas notas pertencem às respectivas revisões. Para a versão atual, consulte o [histórico](../CHANGELOG.md).
 
 ## Runtime conventions
 

@@ -1,18 +1,23 @@
-# Astra 0.12.0 em desenvolvimento
+# Astra 0.12.0-dev · Distribuição
 
-**19/12/2026 · F26–F27.** O compilador emite ASTC 7. A VM aceita imagens de 1 a 7 sujeitas à verificação. [Notas e limites](F26_F27.md).
+O compilador gera ASTC 9 e a VM aceita imagens de 1 a 9. Consulte [objetos e compatibilidade](OBJETOS32.md) antes de migrar um programa. Para usar uma versão pronta, veja [instalação](INSTALACAO.md).
 
-**Histórico de 19/12/2026 · F21–F25.** O compilador emite ASTC 6 e a VM lê arquivos de 1 a 6. Use compilador e VM da mesma revisão para os novos recursos. A [revisão da candidata](../validation/f21-f25/REVISAO.md) documenta testes locais e pendências.
+## Gerar os ZIPs no sistema de destino
 
-Os pacotes desta versão são experimentais. Extraia o ZIP antes de executar. A pasta inclui o programa, exemplos, documentação, a extensão em código-fonte e as licenças das dependências. BUILD.txt informa a plataforma e o compilador. SHA256SUMS registra o conteúdo do pacote.
+Na raiz de `Astra-Lang`, use Python 3.11 ou superior, Rust estável com Cargo e a documentação do Rust. No Windows x64 use o toolchain MSVC e instale o Windows SDK com o compilador de recursos. No Linux use x86_64 GNU. No macOS use Apple Silicon com as ferramentas de linha de comando do Xcode.
 
-| Plataforma | Como iniciar no terminal | O que foi verificado |
-| --- | --- | --- |
-| Linux x86_64 com glibc | `./astra run examples/hello.astra` | Compilação e execução nativas |
-| Windows x64 | `.\\astra.exe run examples/hello.astra` | cargo check para Windows GNU |
-| macOS Apple Silicon | `./astra run examples/hello.astra` | cargo check para Apple Darwin |
+```sh
+rustup component add rust-docs
+python installer/distribute.py
+```
 
-Os binários de Windows e macOS não foram executados nesses sistemas, assinados para distribuição ou notarizados. Os testes visuais de Tk e a integração com o editor real continuam pendentes. O programa pode ler módulos locais. Use apenas código de confiança. A opção `--allow-io` habilita leitura e gravação de arquivos com as permissões da conta. A opção `--gui` permite iniciar o processo tclsh com Tk 8.6 ou superior disponível.
+O script baixa as dependências fixadas em `Cargo.lock`, compila o motor em modo release e gera o pacote com licenças. O construtor verifica os hashes dos arquivos de entrada e incorpora cada edição ao instalador. A suíte de instalação executa os programas em pastas temporárias, testa a recusa de sobrescrita, a detecção de alterações e a integração Python. Dois testes de migração exigem `ASTRA_PREVIOUS_DIST` com os instaladores anteriores.
+
+Os três ZIPs de cada sistema ficam em `target/packages/`. Language e Runtime contêm o instalador e um guia. Python contém a VM do sistema e os scripts portáteis. A distribuição é experimental, sem assinatura ou notarização.
+
+## Publicação e integridade
+
+O [fluxo Astra ZIP](https://github.com/brunokamino/Portofolio/actions/workflows/astra-zip.yml) separa os artefatos por sistema. Para publicar uma nova prévia, execute o fluxo manualmente em `main`. A publicação exige os nove arquivos das três plataformas e gera `SHA256SUMS`. Compare a linha do ZIP baixado com a saída de `Get-FileHash arquivo.zip -Algorithm SHA256` no PowerShell ou `shasum -a 256 arquivo.zip` no macOS e Linux.
 
 ## Construção e verificação por plataforma
 
@@ -35,7 +40,7 @@ A validação cruzada usou Rust 1.100.1 e Zig 0.13.0 no Linux. O alvo Apple usou
 - Conferir as medições em [PERFORMANCE.md](PERFORMANCE.md) e investigar a inicialização e o acesso a coleções.
 - Obter CI sem falhas, revisão independente e reprodução dos binários.
 
-## Instaladores por usuário da Astra 0.10
+## Montagem manual por alvo
 
 O [guia de instalação](INSTALACAO.md) descreve as duas edições e a distribuição Python portátil. Para montar os instaladores, gere primeiro os arquivos de release com tools/package_release.py para os alvos desejados. O exemplo abaixo compila e testa no Linux x64.
 
@@ -45,6 +50,6 @@ python installer/build.py --input target/dist --out target/setup --targets x86_6
 ASTRA_DIST=target/setup python installer/test_install.py -v
 ```
 
-Sem --targets a montagem requer os três arquivos de release. Instale as bibliotecas Rust dos alvos. Para compilação cruzada forneça as variáveis CARGO_TARGET_*_LINKER correspondentes. Para Windows, use --zig com o caminho do Zig para gerar o recurso de manifesto. O instalador inclui os arquivos na compilação. Os testes usam diretórios temporários e verificam a execução, a recusa de sobrescrita e a detecção de arquivos modificados. Execute os testes em cada plataforma antes de promover uma versão estável.
+Sem --targets a montagem requer os três arquivos de release. Instale as bibliotecas Rust dos alvos. Para compilação cruzada forneça as variáveis CARGO_TARGET_*_LINKER correspondentes. Para Windows GNU, use --zig com o caminho do Zig para gerar o recurso de manifesto. O instalador inclui os arquivos na compilação. Os testes usam diretórios temporários e verificam a execução, a recusa de sobrescrita e a detecção de arquivos modificados. Execute os testes em cada plataforma antes de promover uma versão estável.
 
 Para incluir os testes de atualização, defina também `ASTRA_PREVIOUS_DIST` com o diretório dos instaladores Language e Runtime da versão 0.11 para o mesmo sistema. Sem esse diretório, dois testes ficam marcados como ignorados. Confira o [relatório atual](F17_F19.md).

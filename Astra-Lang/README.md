@@ -1,240 +1,117 @@
 # Astra Language
 
-[Roadmap até 1.0](docs/ROADMAP.md) · [Bibliotecas nativas e permissões](docs/NATIVAS.md) · [Revisão e testes](validation/f29-f35/REVISAO.md)
+**0.12.0-dev · Experimental** · [Downloads](https://github.com/brunokamino/Portofolio/releases) · [Instalação](docs/INSTALACAO.md) · [Guia em português](docs/GUIA_PT_BR.md) · [Arquitetura](docs/ARCHITECTURE.md) · [Histórico](CHANGELOG.md)
 
-**Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
+Astra é uma linguagem para escrever scripts de automação e trabalhar com dados. A sintaxe usa indentação e se inspira em Python. O compilador e a máquina virtual são escritos em Rust. O mesmo executável verifica, compila e roda arquivos `.astra` sem precisar do CPython.
 
-**0.12.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
+[Como funciona](#do-texto-ao-resultado) · [Evolução](#o-que-mudou-nas-últimas-versões) · [Desempenho](docs/BENCHMARKS.md)
 
-A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Para usar um pacote já compilado, extraia o ZIP, abra o terminal nessa pasta e execute `./astra run examples/automation.astra -- --name Bruno`. No Windows use `.\astra.exe` no lugar de `./astra`.
+## Experimente com três pagamentos
 
-[**Guia em português**](docs/GUIA_PT_BR.md) · [Exemplos de código](docs/GUIA_PT_BR.md#variaveis) · [Relatório por carteira](docs/GUIA_PT_BR.md#relatorio) · [Astra e Python](docs/GUIA_PT_BR.md#comparacao)
-
-[Instaladores e integração com Python](docs/INSTALACAO.md) · [Como compilar e testar os instaladores](docs/RELEASE.md)
-
-## Novidades da 0.12
-
-[F28 · AstraNum em Rust](docs/ASTRANUM.md) · [Exemplo executável](examples/astranum28.astra) · [Desempenho e memória](validation/f28/REVISAO.md)
-
-[F21–F25 — VM, tipos, objetos, paralelismo e bibliotecas](docs/F21_F25.md) · [Diário de revisão](validation/f21-f25/REVISAO.md) · [Exemplo integrado](examples/bibliotecas25.astra)
-
-[F26 e F27 · Confiabilidade, semântica e desempenho](docs/F26_F27.md) · [Matrizes e memória](validation/f26-f27/REVISAO.md)
-
-Use a VM atual para imagens ASTC 7. Execute `astra run examples/bibliotecas25.astra --types` para verificar contratos de coleções, enumerações e métodos genéricos.
-
-[F20 — Tipos em decisões e parâmetros](docs/F20.md) · [Exemplo de fluxo](examples/fluxo20.astra)
-
-[Guia F17–F19](docs/F17_F19.md) · [Exemplo de tipagem](examples/tipos18.astra) · [Interfaces e propriedades](examples/contas19.astra)
-
-Experimente `astra run examples/contas19.astra --types`. Para manter as anotações informativas, execute sem essa opção.
-
-## Novidades da 0.11
-
-[Atualização e reversão](docs/INSTALACAO.md), [consultas em memória e métodos de classe em laços paralelos](docs/F16.md).
-
-## Novidades da 0.10
-
-[F15 — desempenho, memória e métodos de classe](docs/F15.md). Execute `astra run examples/fabrica15.astra` para ver uma fábrica herdada criar uma instância da subclasse.
-
-## Novidades da 0.9
-
-[Guia da 0.9](docs/ASTRA_09.md) · [Resultados e limitações](docs/REVISAO_09.md)
-
-A 0.9 acrescenta consultas em memória, operações vetoriais, coleções, herança com `super()`, métodos estáticos e execução paralela isolada. Experimente `astra run examples/relatorio09.astra --stats`.
-
-## Novidades da 0.8
-
-Agrupe declarações com `vars:`, escolha um valor padrão para `None` com `??`
-e passe o resultado como primeiro argumento de uma função com `|>`.
-A atribuição pode continuar na linha seguinte com recuo.
-
-```astra
-def ajustar(valor, acrescimo):
-    return valor + acrescimo
-
-vars:
-    carteira = "ADM"
-    bonus: int
-    risco =
-        {
-            "ADM": 1500,
-            "BPG": 900,
-        }
-    total =
-        risco.get(carteira) ?? 0 |>
-        ajustar(bonus ?? 250)
-
-print(f"{carteira} = {total}")
-```
-
-Execute `./astra run examples/declarations.astra` para obter `ADM = 1750`.
-Consulte as [regras de continuação e precedência](docs/LANGUAGE.md#f131-multiline-expressions-and-declarations).
-
-## Novidades da 0.7
-
-Execute `./astra run examples/roadmap07.astra` para testar geradores, filtros,
-decoradores e herança simples. Veja os [recursos e limites](docs/LANGUAGE.md#f12-language-subset-in-07)
-e os [testes do ciclo](docs/VALIDATION.md#f11-and-f12).
-
-## Quick start
-
-Requisitos: Rust com Cargo (1.74 ou mais recente), terminal e Git. O Cargo.lock fixa as dependências externas. Use --locked para manter as versões.
-
-```bash
-cd Astra-Lang
-cargo build --workspace
-cargo test --workspace
-cargo run -p astra -- run examples/hello.astra
-cargo run -p astra -- run examples/fibonacci.astra
-cargo run -p astra -- run examples/functions.astra
-cargo run -p astra -- check examples/control_flow.astra
-cargo run -p astra -- disassemble examples/fibonacci.astra
-```
-
-Para executar o binário diretamente:
-
-```bash
-cargo build --release -p astra
-./target/release/astra run examples/fibonacci.astra
-```
-
-No Windows, use `target\release\astra.exe`. Opcionalmente, `cargo install --path crates/cli` instala o comando `astra` no diretório de binários do Cargo.
-
-## Sintaxe
-
-```python
-a = 0
-b = 1
-
-while a < 100:
-    print(a)
-    next_value = a + b
-    a = b
-    b = next_value
-```
-
-A versão atual contém código-fonte com extensão `.astra`, indentação por espaços, comentários, variáveis globais e locais, funções com parâmetros e retorno, chamadas recursivas, listas e dicionários mutáveis, literais, aritmética, operações booleanas de curto-circuito, comparações, `if/else`, `while`, `for/in`, `range()`, `break`, `continue`, `pass` e `print()`.
-
-### CLI
-
-| Comando | O que faz |
-| --- | --- |
-| `astra run arquivo.astra` | Compila em memória e executa na VM |
-| `astra run arquivo.astra --stats` | Reporta instruções e métricas do heap no stderr |
-| `astra run arquivo.astra --max-steps 100000` | Limita a quantidade de instruções executadas |
-| `astra check arquivo.astra` | Analisa a sintaxe, valida semântica das funções e verifica bytecode sem executar |
-| `astra disassemble arquivo.astra` | Exibe instruções, constantes referenciadas e posições |
-| `astra --version` | Mostra a versão |
-
-O limite de instruções é opt-in; programas podem entrar em loops infinitos. Não é um sandbox nem um runtime seguro para código hostil.
-
-### Módulos e objetos (0.5)
-
-```python
-import geometry as geo
-print(geo.area(6, 7))
-
-class Counter:
-    def __init__(self, start):
-        self.value = start
-    def add(self, amount):
-        self.value = self.value + amount
-        return self.value
-
-counter = Counter(10)
-print(counter.add(5))
-```
-
-- `import nome [as alias]`: resolve arquivos irmãos `nome.astra` do programa de entrada, com namespaces separados. A inicialização ocorre uma vez por execução; ciclos são rejeitados. Todos os módulos referenciados são carregados e analisados antes da execução.
-- Classes no nível do módulo, construtores `__init__`, atributos dinâmicos de instância e métodos associados ao receptor. Instâncias e métodos vinculados participam do GC.
-- Não há ainda herança, decoradores, atributos de classe definidos por código, exportações graváveis ou compatibilidade integral com Python.
-
-```bash
-cargo run -p astra -- run examples/oop.astra
-cargo run -p astra -- run examples/modules_main.astra
-```
-
-## Organização
-
-| Crate | Responsabilidade |
-| --- | --- |
-| `astra-syntax` | Lexer, parser Pratt, AST e diagnóstico sintático |
-| `astra-bytecode` | Valores, instruções, programa e desmontagem |
-| `astra-compiler` | Geração de bytecode, tabela de símbolos e saltos |
-| `astra-stdlib` | Implementação nativa das bibliotecas padrão, independente da VM |
-| `astra-vm` | VM de pilha, operações e erros de runtime |
-| `astra` | Interface de linha de comando e testes de integração |
-
-Fluxo: código → lexer → parser → AST → compilador → bytecode em memória → máquina virtual com pilha de operandos.
-
-- [Arquitetura e roadmap](docs/ARCHITECTURE.md)
-- [Especificação inicial](docs/LANGUAGE.md)
-- [Roadmap e critérios de aceite](docs/ROADMAP.md)
-- [Resultados de validação](docs/VALIDATION.md)
-
-## Limitações
-
-Inteiros são de 64 bits com overflow verificado, não inteiros arbitrários do Python. Floats são `f64`. Funções admitem argumentos nomeados e padrões escalares. Ainda faltam closures, funções aninhadas, herança e JIT. Apenas exceções explícitas são capturáveis. A sintaxe e o bytecode ainda podem mudar, e nenhum ganho de desempenho sobre Python é garantido.
-
-## Exemplo de função (v0.2)
-
-```python
-def factorial(n):
-    if n <= 1:
-        return 1
-    return n * factorial(n - 1)
-
-print(factorial(5))
-```
-
-## Exemplo de iteração (v0.3)
-
-```python
-for i in range(10):
-    if i % 2 == 0:
-        continue
-    print(i)
-```
-
-## Collections (v0.4)
-
-```python
-scores = [10, 20]
-append(scores, 30)
-record = {"scores": scores}
-record["scores"][0] = 15
-print(record, len(scores))
-```
-
-Listas e dicionários usam um heap pertencente à VM. Atribuições e argumentos compartilham referências; ciclos são permitidos e podem ser impressos/comparados sem recursão infinita. O heap usa coleta mark/sweep em pontos seguros, preservando referências vivas e reutilizando slots de objetos inalcançáveis. Chaves de dicionário: str, int, bool e None. A API inicial usa funções `append`, `keys` e `len`.
-
-## Benchmarks and validation
-
-```bash
-python tools/check_workspace.py
-python tools/generate_differential.py
-python tools/benchmark.py --reference-only
-python tools/benchmark.py --runs 7 --json benchmark-results.json
-```
-
-O último comando compila Astra em release e compara programas equivalentes com o Python do mesmo computador; verifica a saída antes de medir e alterna a ordem das repetições. O tempo medido inclui o startup de cada processo. Consulte as medições por programa e a regressão de inicialização no relatório de desempenho. Os testes diferenciais usam apenas a parte da sintaxe compatível com Python.
-
-O checkpoint de desempenho antecipado, resultados A/B e critérios de regressão estão em [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-
-## Biblioteca padrão da Astra 0.8
+Em [total.astra](examples/total.astra), o segundo pagamento está ausente. A regra atribui 100 a esse registro e preserva o zero do terceiro pagamento.
 
 ```python
 import math
-import statistics as stats
-import json
-import random
 
-random.seed(7)
-print(math.sqrt(144))
-print(stats.mean([12, 15, 18]))
-print(json.dumps({"resultado": math.factorial(5)}))
+pagamentos = [150, None, 0]
+total = [x ?? 100 for x in pagamentos] |> math.fsum
+print(total)
 ```
 
-A Astra 0.8 oferece 67 funções e três constantes em 14 módulos, incluindo o botão opcional de `tkinter`. O [guia em português](docs/GUIA_PT_BR.md) reúne as assinaturas, os limites e exemplos com as respectivas saídas. Consulte também o [roadmap da biblioteca](docs/STDLIB.md) e o [inventário de módulos](docs/STDLIB_INVENTORY.md).
+O operador `??` substitui apenas `None`. A lista resultante é `[150, 100, 0]`. O operador `|>` envia essa lista para `math.fsum`, que devolve **250.0**.
 
-Para executar o exemplo, use `cargo run -p astra -- run examples/stdlib.astra`.
+## Escolha o ZIP
+
+Na [lista de versões](https://github.com/brunokamino/Portofolio/releases), procure os arquivos da prévia da Astra em **Assets**. O sufixo identifica o sistema operacional. Os arquivos automáticos *Source code* contêm os fontes e exigem compilação.
+
+| Edição | Quando usar | Conteúdo |
+| --- | --- | --- |
+| **Language** | Para começar ou desenvolver | Motor, console, manual, exemplos e fontes da extensão para VS Code |
+| **Runtime** | Para executar scripts | Mesmo motor e console, com um exemplo e os lançadores |
+| **Python** | Para chamar a Astra pelo Python | Pacote portátil com o motor nativo e o módulo `astra_runtime.py` |
+
+Extraia o ZIP inteiro. Para Language ou Runtime, abra o instalador `.exe` no Windows ou execute o `.run` no Linux e macOS. Veja os [comandos por sistema e a atualização com backup](docs/INSTALACAO.md). Os binários experimentais não têm assinatura de distribuidor.
+
+Na pasta instalada, execute o exemplo acima.
+
+| Sistema | Comando |
+| --- | --- |
+| Windows x64 · PowerShell | `.\astra.exe run examples/total.astra` |
+| Linux x64 ou macOS Apple Silicon | `./astra run examples/total.astra` |
+| Pacote Python extraído | `python astra_runtime.py examples/total.astra` |
+
+## Do texto ao resultado
+
+```mermaid
+flowchart TD
+    A["Fonte · total = 2 + 3 * 4"] --> B["Lexer · identifica nomes, números e operadores"]
+    B --> C["Parser · organiza a expressão"]
+    C --> D["Compilador · gera bytecode"]
+    D --> E["Verificador · confere as instruções"]
+    F["Arquivo ASTC compilado"] --> E
+    E --> G["VM · executa e guarda 14 em total"]
+    G --> H["Bibliotecas nativas quando chamadas"]
+```
+
+| Componente | Fundação 0.1 | Atual 0.12-dev |
+| --- | --- | --- |
+| **Lexer** | Lia uma linha por vez e marcava a entrada e saída de blocos | Reconhece expressões em várias linhas, interpolação, `??` e `|>` |
+| **Parser** | Usava precedência para decidir, por exemplo, que a multiplicação vem antes da soma | Aplica o mesmo princípio a expressões mais ricas e reconhece classes, tipos, consultas e exceções |
+| **Máquina virtual** | Executava instruções com pilha, variáveis globais e saltos | Gerencia chamadas, objetos e coleta de lixo, especializa operações frequentes e chama bibliotecas Rust |
+
+[**Veja a árvore da expressão, acompanhe a pilha e compare o Rust das duas versões**](docs/ARCHITECTURE.md)
+
+## O que mudou nas últimas versões
+
+| Versão | O que você pode fazer |
+| --- | --- |
+| **0.12-dev** | [Multiplicar matrizes com AstraNum](docs/ASTRANUM.md), [consultar SQLite usando objetos](docs/OBJETOS32.md), verificar tipos e [processar dados em lotes](docs/NATIVAS.md) |
+| **0.11** | [Verificar, atualizar e reverter uma instalação](docs/INSTALACAO.md) e usar métodos de classe em laços paralelos |
+| **0.10** | Criar [fábricas herdadas com `@classmethod`](docs/F15.md) e usar objetos com armazenamento compacto de campos |
+| **0.9** | [Filtrar e projetar dados](docs/ASTRA_09.md), usar operações vetoriais e distribuir iterações independentes |
+
+## Quanto tempo a Astra levou em relação ao Python?
+
+Em Linux x64, o CPython 3.12.16 levou **2,77 a 3,89 vezes o tempo da Astra** nos cinco programas de trabalho. A maior diferença entre eles apareceu em dicionários, com 3,94 ms na Astra e 15,32 ms no CPython. O teste isolado de inicialização teve uma razão de 7,03×.
+
+![Tempos da Astra e do CPython para seis programas curtos, em milissegundos](docs/benchmark-linux.svg)
+
+Cada medição inclui a abertura do processo. Em um serviço que permanece em execução, esse custo se dilui. Em multiplicação de matrizes 1024 × 1024 com quatro threads solicitadas, o **NumPy** fez o cálculo em **18,49 ms** e a **AstraNum** em **56,79 ms**. A escolha da biblioteca e o tamanho da tarefa mudam o resultado.
+
+[**Ver tempos por sistema, dados brutos e reprodução**](docs/BENCHMARKS.md) · [Matrizes e uso de memória](validation/f28/REVISAO.md)
+
+## Explore a documentação
+
+| Quero explorar | Onde começar |
+| --- | --- |
+| Sintaxe, funções e coleções | [Manual](docs/GUIA_PT_BR.md) e [programas completos](examples/) |
+| Objetos, herança e SQLite | [Guia de objetos](docs/OBJETOS32.md) e [contas32.astra](examples/contas32.astra) |
+| Arquivos, rede e permissões | [Bibliotecas nativas](docs/NATIVAS.md) |
+| Matrizes e desempenho | [AstraNum](docs/ASTRANUM.md) e [medições](validation/f28/REVISAO.md) |
+| Ferramentas e próximos passos | [CLI](docs/TOOLS.md), [roteiro até 1.0](docs/ROADMAP.md) e [registro de versões](CHANGELOG.md) |
+
+## Compilar a partir do código-fonte
+
+Com Rust estável e Cargo, execute na raiz do repositório.
+
+```sh
+cd Astra-Lang
+cargo build --locked --release
+cargo run --locked --release -p astra -- run examples/total.astra
+cargo test --locked --workspace
+```
+
+O executável fica em `target/release/`. Para construir os ZIPs, consulte [compilação e distribuição](docs/RELEASE.md).
+
+## Mapa do projeto
+
+| Diretório | Conteúdo |
+| --- | --- |
+| [crates](crates/) | Sintaxe, compilador, bytecode, VM, biblioteca padrão e CLI |
+| [installer](installer/) | Instalador em Rust, integração Python e testes de instalação |
+| [tools](tools/) | Validação, medições e empacotamento |
+| [docs](docs/) e [examples](examples/) | Referência e exemplos executáveis |
+| [benchmarks](benchmarks/) e [validation](validation/) | Programas de medição e resultados por etapa |
+| [editors/vscode](editors/vscode/) | Fontes da extensão para o editor |
+
+**Compatibilidade.** O compilador desta revisão gera ASTC 9. A VM lê imagens de 1 a 9. Recompile os fontes ao atualizar para obter as regras atuais de `super` e genéricos. Use `--types` para verificar anotações em execução. Execute apenas programas confiáveis. O limite `--max-steps` restringe instruções e não isola o processo.

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 490" role="img" aria-labelledby="title desc">
+<title id="title">Astra e CPython no Linux</title>
+<desc id="desc">Mediana em milissegundos de 21 execuções por programa. Barras menores indicam menos tempo. A tabela detalhada acompanha o gráfico.</desc>
+<rect width="860" height="490" rx="18" fill="#101c31"/>
+<g font-family="system-ui, sans-serif" fill="#f1f5ff">
+<text x="28" y="42" font-size="24" font-weight="700">Tempo por programa</text>
+<text x="28" y="70" font-size="16" fill="#bfd0e7">Linux x64 · mediana de 21 execuções · ms</text>
+<circle cx="550" cy="41" r="7" fill="#4de3c1"/><text x="566" y="47" font-size="17">Astra</text>
+<circle cx="655" cy="41" r="7" fill="#ffbb68"/><text x="671" y="47" font-size="17">CPython</text>
+<g transform="translate(0 97)"><text x="28" y="25" font-size="17">Aritmética</text><rect x="170" y="0" width="109.51" height="15" rx="3" fill="#4de3c1"/><text x="289.51" y="13" font-size="15">4,38</text><rect x="170" y="21" width="408.64" height="15" rx="3" fill="#ffbb68"/><text x="588.64" y="34" font-size="15">16,35</text></g>
+<g transform="translate(0 159)"><text x="28" y="25" font-size="17">Funções</text><rect x="170" y="0" width="155.63" height="15" rx="3" fill="#4de3c1"/><text x="335.63" y="13" font-size="15">6,23</text><rect x="170" y="21" width="474.51" height="15" rx="3" fill="#ffbb68"/><text x="654.51" y="34" font-size="15">18,98</text></g>
+<g transform="translate(0 221)"><text x="28" y="25" font-size="17">Coleções</text><rect x="170" y="0" width="203.00" height="15" rx="3" fill="#4de3c1"/><text x="383" y="13" font-size="15">8,12</text><rect x="170" y="21" width="563.03" height="15" rx="3" fill="#ffbb68"/><text x="743.03" y="34" font-size="15">22,52</text></g>
+<g transform="translate(0 283)"><text x="28" y="25" font-size="17">Dicionários</text><rect x="170" y="0" width="98.39" height="15" rx="3" fill="#4de3c1"/><text x="278.39" y="13" font-size="15">3,94</text><rect x="170" y="21" width="383.04" height="15" rx="3" fill="#ffbb68"/><text x="563.04" y="34" font-size="15">15,32</text></g>
+<g transform="translate(0 345)"><text x="28" y="25" font-size="17">Objetos</text><rect x="170" y="0" width="120.62" height="15" rx="3" fill="#4de3c1"/><text x="300.62" y="13" font-size="15">4,82</text><rect x="170" y="21" width="357.02" height="15" rx="3" fill="#ffbb68"/><text x="537.02" y="34" font-size="15">14,28</text></g>
+<g transform="translate(0 407)"><text x="28" y="25" font-size="17">Inicialização</text><rect x="170" y="0" width="32.51" height="15" rx="3" fill="#4de3c1"/><text x="212.51" y="13" font-size="15">1,30</text><rect x="170" y="21" width="228.60" height="15" rx="3" fill="#ffbb68"/><text x="408.6" y="34" font-size="15">9,14</text></g>
+<text x="28" y="470" font-size="15" fill="#bfd0e7">O tempo inclui abrir o processo e executar o código. Quanto menor, melhor.</text></g></svg>

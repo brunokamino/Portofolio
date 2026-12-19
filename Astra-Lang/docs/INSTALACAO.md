@@ -1,6 +1,16 @@
 # Astra 0.12.0-dev · Instalação e uso com Python
 
-Escolha uma edição. As duas incluem a mesma VM Rust, compilador, console interativo, bibliotecas e integração opcional com Python. Nenhuma requer Python para executar código Astra diretamente.
+Procure a prévia da Astra em [GitHub Releases](https://github.com/brunokamino/Portofolio/releases). Em **Assets**, escolha o ZIP pelo nome da edição e pelo sufixo do sistema.
+
+| Sistema | Sufixo do ZIP |
+| --- | --- |
+| Windows x64 | `win32-x86_64.zip` |
+| Linux x64 | `linux-x86_64.zip` |
+| macOS Apple Silicon | `darwin-arm64.zip` |
+
+Confira o SHA-256 do arquivo em `SHA256SUMS` e extraia o ZIP em uma pasta nova. Os pacotes são experimentais.
+
+Escolha uma das duas edições instaláveis. As duas incluem a mesma VM Rust, compilador, console interativo, bibliotecas e integração opcional com Python. Nenhuma requer Python para executar código Astra diretamente.
 
 - **Language** inclui o manual em português, exemplos extras e o código da extensão para VS Code. A instalação da extensão é opcional e manual.
 - **Runtime** inclui o motor, os lançadores, licenças e o exemplo comparativo. O compilador e o interpretador compartilham o executável.
