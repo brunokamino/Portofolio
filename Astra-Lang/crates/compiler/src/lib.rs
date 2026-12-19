@@ -1,3 +1,4 @@
+mod optimize;
 use astra_bytecode::{
     Class, Function, Instruction, Location, Module, NativeModule, Op, Program, Value,
 };
@@ -571,7 +572,8 @@ impl Compiler {
         // Falling off the end of any function returns None.
         self.emit_constant(Value::None, span);
         self.emit(Op::Return, span);
-        let code = std::mem::replace(&mut self.program.code, module_code);
+        let mut code = std::mem::replace(&mut self.program.code, module_code);
+        optimize::reachable(&mut code);
         let local_names = self
             .locals
             .take()
@@ -598,6 +600,12 @@ impl Compiler {
     }
     fn expression(&mut self, expr: &Expr) {
         let span = expr.span;
+        if matches!(expr.kind, ExprKind::Binary(..) | ExprKind::Unary(..)) {
+            if let Some(n) = optimize::integer(expr) {
+                self.emit_constant(Value::Int(n), span);
+                return;
+            }
+        }
         match &expr.kind {
             ExprKind::Literal(lit) => {
                 let value = match lit {
@@ -631,6 +639,14 @@ impl Compiler {
                 self.emit(Op::BuildDict(entries.len()), span);
             }
             ExprKind::Index(collection, index) => {
+                if let (ExprKind::Name(a), ExprKind::Name(b)) = (&collection.kind, &index.kind) {
+                    if self.local_slot(a).is_none() && self.local_slot(b).is_none() {
+                        let first = self.global_slot(a);
+                        let second = self.global_slot(b);
+                        self.emit(Op::IndexGlobals(first, second), span);
+                        return;
+                    }
+                }
                 self.expression(collection);
                 self.expression(index);
                 self.emit(Op::GetIndex, span);

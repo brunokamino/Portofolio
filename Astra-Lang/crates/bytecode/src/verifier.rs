@@ -139,6 +139,9 @@ fn verify_chunk(
             {
                 Some("invalid local loop operand")
             }
+            Op::IndexGlobals(a, b) if a >= program.globals.len() || b >= program.globals.len() => {
+                Some("invalid indexed global slot")
+            }
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
             Op::GetAttr(i) | Op::StoreAttr(i)
                 if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
@@ -191,9 +194,11 @@ fn verify_chunk(
         };
         // (number required, number removed, number added)
         let (required, pop, push) = match instruction.op {
-            Op::Constant(_) | Op::LoadGlobal(_) | Op::LoadLocal(_) | Op::ImportModule(_) => {
-                (0, 0, 1)
-            }
+            Op::IndexGlobals(..)
+            | Op::Constant(_)
+            | Op::LoadGlobal(_)
+            | Op::LoadLocal(_)
+            | Op::ImportModule(_) => (0, 0, 1),
             Op::GetAttr(_) => (1, 1, 1),
             Op::StoreAttr(_) => (2, 2, 0),
             Op::StoreGlobal(_) | Op::StoreLocal(_) | Op::Pop => (1, 1, 0),

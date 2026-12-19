@@ -163,6 +163,8 @@ impl<'a> Vm<'a> {
         let mut location = Location { line: 1, column: 1 };
         let mut instructions = 0u64;
         let mut handlers = Vec::new();
+        // Cache metadata only. Instance fields always take priority over a method.
+        let mut method_cache = vec![None; self.program.constants.len().min(1024)];
         loop {
             if self.heap.should_collect()
                 || self
@@ -450,7 +452,9 @@ impl<'a> Vm<'a> {
                     // slots. Never allocate an intermediate argument Vec.
                     let mut locals = self.local_pool.pop().unwrap_or_default();
                     locals.resize_with(function.locals.len(), || None);
-                    if keys.is_empty() {
+                    if keys.is_empty() && argc == 1 && offset == 0 {
+                        locals[0] = self.stack.pop();
+                    } else if keys.is_empty() {
                         for (slot, value) in locals
                             .iter_mut()
                             .zip(receiver.into_iter().chain(self.stack.drain(first + 1..)))
@@ -545,17 +549,26 @@ impl<'a> Vm<'a> {
                                 .map_err(|e| fail(&e))?;
                             if let Some(value) = field {
                                 value
-                            } else if let Some((_, function)) = self.program.classes[class]
-                                .methods
-                                .iter()
-                                .find(|(n, _)| n == name)
-                            {
-                                Value::BoundMethod {
-                                    receiver,
-                                    function: *function,
-                                }
                             } else {
-                                return Err(fail(&format!("unknown attribute '{name}'")));
+                                let cached = method_cache.get(index).copied().flatten();
+                                let function = match cached {
+                                    Some((owner, id)) if owner == class => id,
+                                    _ => {
+                                        let id = self.program.classes[class]
+                                            .methods
+                                            .iter()
+                                            .find(|(n, _)| n == name)
+                                            .map(|(_, id)| *id)
+                                            .ok_or_else(|| {
+                                                fail(&format!("unknown attribute '{name}'"))
+                                            })?;
+                                        if let Some(entry) = method_cache.get_mut(index) {
+                                            *entry = Some((class, id));
+                                        }
+                                        id
+                                    }
+                                };
+                                Value::BoundMethod { receiver, function }
                             }
                         }
                         Value::Class(class) => {
@@ -674,6 +687,19 @@ impl<'a> Vm<'a> {
                     };
                     self.stack.push(collection);
                 }
+                Op::IndexGlobals(a, b) => {
+                    let read = |slot: usize| {
+                        self.globals[slot].as_ref().ok_or_else(|| {
+                            fail(&format!("undefined name '{}'", self.program.globals[slot]))
+                        })
+                    };
+                    let (object, key) = (read(a)?, read(b)?);
+                    let value = self
+                        .heap
+                        .get_index(object.clone(), key.clone())
+                        .map_err(|e| fail(&e))?;
+                    self.stack.push(value);
+                }
                 Op::GetIndex => {
                     let index = pop(&mut self.stack, base, location)?;
                     let collection = pop(&mut self.stack, base, location)?;
@@ -751,6 +777,7 @@ impl<'a> Vm<'a> {
                             (&self.stack[len - 2], &self.stack[len - 1])
                         {
                             let result = match instruction.op {
+                                Op::Mod if *a >= 0 && *b > 0 => Some(Some(a % b)),
                                 Op::Add => Some(a.checked_add(*b)),
                                 Op::Sub => Some(a.checked_sub(*b)),
                                 Op::Mul => Some(a.checked_mul(*b)),

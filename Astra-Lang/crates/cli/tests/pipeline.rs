@@ -926,3 +926,23 @@ fn unreachable_cycles_and_live_bound_receivers() {
     assert_eq!(out, b"[4]\n");
     assert!(stats.heap.reclaimed > 490 && stats.heap.arena_slots <= 9);
 }
+
+#[test]
+fn folded_values_preserve_failure_paths_and_unreachable_returns() {
+    let src = "def f():\n    return 3 + 4 * 2\n    print(1)\nprint(f())";
+    let p = compile(&parse(src).unwrap()).unwrap();
+    assert_eq!(p.functions[0].code.len(), 2);
+    assert_eq!(run(src).unwrap(), "11\n");
+    assert!(run("print(9223372036854775807 + 1)")
+        .unwrap_err()
+        .contains("overflow"));
+    assert_eq!(
+        run("print(False and 1 // 0, -5 % 2, 5 % -2)").unwrap(),
+        "False 1 -1\n"
+    );
+}
+#[test]
+fn polymorphic_method_cache_observes_shadowing() {
+    let src="class A:\n    def f(self):\n        return 1\nclass B:\n    def f(self):\n        return 2\ndef call(x):\n    return x.f()\na = A()\nb = B()\nprint(call(a),call(b),call(a))\na.f = b.f\nprint(call(a))";
+    assert_eq!(run_modules(src, &[]).unwrap(), "1 2 1\n2\n");
+}

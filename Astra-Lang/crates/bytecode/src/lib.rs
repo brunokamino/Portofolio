@@ -235,6 +235,7 @@ pub enum Op {
     DropBelowTop(usize),
     BuildList(usize),
     BuildDict(usize),
+    IndexGlobals(usize, usize),
     GetIndex,
     StoreIndex,
     GetAttr(usize),

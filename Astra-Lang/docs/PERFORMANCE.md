@@ -124,3 +124,18 @@ and one code generation unit exceeded the gate in five workloads, so the
 release configuration was left unchanged. A preliminary run with a different
 toolchain writing to the same target directory was excluded. The binary was
 rebuilt and checked byte for byte before and after the reported timing runs.
+
+## F11 compiler and dispatch experiment
+
+Compared with the F9 binary from 5d89b56 on Linux x86_64 using the same Rust
+1.100.1 release compiler and 15 process samples per program. All outputs
+matched CPython. Median changes at F11 were arithmetic -12.3%, calls -3.9%,
+collections -23.6%, dictionaries +0.3%, objects -0.5% and startup -3.6%.
+
+The compiler folds checked integer arithmetic and prunes unreachable function
+instructions after scope analysis. Dynamic field lookups precede the bounded
+method cache. One-argument calls move the operand straight into its local slot.
+IndexGlobals tests a register-style instruction using two verified slot indices.
+The measured collection improvement includes positive-integer modulo and index
+fast paths. It does not isolate the effect of dispatch. Keep the stack VM until
+a full register design demonstrates broader gains against these workloads.
