@@ -129,6 +129,16 @@ fn verify_chunk(
             {
                 Some("invalid keyword arguments")
             }
+            Op::ForGlobal(slot, target)
+                if slot >= program.globals.len() || target >= code.len() =>
+            {
+                Some("invalid global loop operand")
+            }
+            Op::ForLocal(slot, target)
+                if !local_count.is_some_and(|size| slot < size) || target >= code.len() =>
+            {
+                Some("invalid local loop operand")
+            }
             Op::Constant(i) if i >= program.constants.len() => Some("invalid constant index"),
             Op::GetAttr(i) | Op::StoreAttr(i)
                 if !matches!(program.constants.get(i), Some(Value::Str(_))) =>
@@ -201,7 +211,9 @@ fn verify_chunk(
             | Op::Ge => (2, 2, 1),
             Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
-            Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => (1, 0, 0),
+            Op::ForGlobal(..) | Op::ForLocal(..) | Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => {
+                (1, 0, 0)
+            }
             Op::CallKw(n, _) | Op::Call(n) | Op::DropBelowTop(n) => (n + 1, n + 1, 1),
             Op::GetIter => (1, 1, 1),
             Op::IterNext => (1, 0, 2),
@@ -276,7 +288,10 @@ fn verify_chunk(
                 visit(ip + 1, height, parent)?;
             }
             Op::Jump(target) => visit(target, next_height, active)?,
-            Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
+            Op::ForGlobal(_, target)
+            | Op::ForLocal(_, target)
+            | Op::JumpIfFalse(target)
+            | Op::JumpIfTrue(target) => {
                 visit(target, next_height, active)?;
                 visit(ip + 1, next_height, active)?;
             }
@@ -312,6 +327,9 @@ mod tests {
     #[test]
     fn checks_exception_edges_and_protected_operands() {
         for ops in [
+            vec![Op::Constant(0), Op::ForGlobal(1, 2), Op::Pop, Op::Halt],
+            vec![Op::Constant(0), Op::ForGlobal(0, 4), Op::Pop, Op::Halt],
+            vec![Op::Constant(0), Op::ForLocal(0, 2), Op::Pop, Op::Halt],
             vec![Op::Try(9), Op::Halt],
             vec![Op::Raise],
             vec![Op::EndTry, Op::Halt],

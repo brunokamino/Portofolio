@@ -137,6 +137,8 @@ impl Compiler {
         let target = self.program.code.len();
         let instruction = &mut self.program.code[index];
         instruction.op = match instruction.op {
+            Op::ForGlobal(slot, _) => Op::ForGlobal(slot, target),
+            Op::ForLocal(slot, _) => Op::ForLocal(slot, target),
             Op::Try(_) => Op::Try(target),
             Op::Jump(_) => Op::Jump(target),
             Op::JumpIfFalse(_) => Op::JumpIfFalse(target),
@@ -448,10 +450,13 @@ impl Compiler {
                 self.expression(iterable);
                 self.emit(Op::GetIter, span);
                 let begin = self.program.code.len();
-                self.emit(Op::IterNext, span); // iterator, value-or-None, has_item
-                let exit = self.emit(Op::JumpIfFalse(0), span);
-                self.emit(Op::Pop, span); // has_item
-                self.store_name(name, span); // value
+                // Keep the iterator on both edges so break and exhaustion share cleanup.
+                let step = if let Some(slot) = self.local_slot(name) {
+                    Op::ForLocal(slot, 0)
+                } else {
+                    Op::ForGlobal(self.global_slot(name), 0)
+                };
+                let exit = self.emit(step, span);
                 self.loops.push(LoopScope {
                     try_depth: self.try_depth,
                     continue_target: begin,
@@ -463,9 +468,7 @@ impl Compiler {
                 }
                 self.emit(Op::Jump(begin), span);
                 self.patch(exit);
-                self.emit(Op::Pop, span); // false flag
-                self.emit(Op::Pop, span); // None sentinel
-                self.patch_breaks(); // break owns iterator but no flag/sentinel
+                self.patch_breaks();
                 self.emit(Op::Pop, span); // iterator
             }
             StmtKind::Break => {

@@ -589,7 +589,7 @@ impl<'a> Vm<'a> {
                 }
                 Op::StoreAttr(index) => {
                     let name = match &self.program.constants[index] {
-                        Value::Str(name) => name.clone(),
+                        Value::Str(name) => name,
                         _ => return Err(fail("invalid attribute name")),
                     };
                     let object = pop(&mut self.stack, base, location)?;
@@ -606,6 +606,21 @@ impl<'a> Vm<'a> {
                     let value = pop(&mut self.stack, base, location)?;
                     self.stack
                         .push(self.heap.iterator(value).map_err(|e| fail(&e))?);
+                }
+                Op::ForGlobal(slot, exit) | Op::ForLocal(slot, exit) => {
+                    let Some(Value::Iterator(it)) = self.stack.last_mut() else {
+                        return Err(fail("expected loop iterator"));
+                    };
+                    match self.heap.next_item(it).map_err(|e| fail(&e))? {
+                        Some(value) => {
+                            if matches!(instruction.op, Op::ForLocal(..)) {
+                                self.frames[frame_index].locals[slot] = Some(value);
+                            } else {
+                                self.globals[slot] = Some(value);
+                            }
+                        }
+                        None => self.frames[frame_index].ip = exit,
+                    }
                 }
                 Op::IterNext => {
                     if self.stack.len() <= base {

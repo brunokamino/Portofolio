@@ -216,15 +216,14 @@ impl Heap {
             _ => Err("invalid instance handle".into()),
         }
     }
-    pub fn set_instance_attr(
-        &mut self,
-        id: usize,
-        name: String,
-        value: Value,
-    ) -> Result<(), String> {
+    pub fn set_instance_attr(&mut self, id: usize, name: &str, value: Value) -> Result<(), String> {
         match self.objects.get_mut(id) {
             Some(Some(Object::Instance { fields, .. })) => {
-                fields.insert(name, value);
+                if let Some(slot) = fields.get_mut(name) {
+                    *slot = value;
+                } else {
+                    fields.insert(name.to_owned(), value);
+                }
                 Ok(())
             }
             _ => Err("invalid instance handle".into()),

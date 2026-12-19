@@ -67,3 +67,34 @@ recorded 0.5 experiment, run it from the tested 0.5 candidate checkpoint
 Astra 0.6 adds native module and builtin enum variants; mixing a legacy VM source
 with the new registry would not be a valid same-API comparison. Use two
 separately built native executable versions for cross-version comparison.
+
+## F8 — Linux x86_64, Rust 1.100.1, CPython 3.12.16
+
+The line profiler at ee15f70 recorded 500,009 instructions on the 100,000-iteration
+arithmetic loop header. ForGlobal and ForLocal bind the next item or jump to shared
+cleanup without temporary boolean and sentinel values. This removed 300,003 dispatches
+from that workload. The verifier validates the target, destination slot and both
+control-flow edges. Step budgets count the new instructions. Repeated field writes
+also reuse the existing string key.
+
+Two 15-sample comparisons of the loop change alone against ee15f70 reduced median
+arithmetic time by 15.87% and 16.15%. Startup changed by +0.16% and +10.10%.
+The final candidate with both changes used 21 samples per case per comparison,
+including startup. The first two timing columns are from the same run as the F7
+comparison. The last percentage is from a separate run against 184d197, before
+automation and tooling. Positive changes are slower. Every stdout matched.
+
+| Case | Astra ms | Python ms | vs F7 | vs 184d197 | Observed peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Arithmetic | 13.827 | 17.480 | -14.72% | -9.88% | 2680 |
+| Calls | 19.631 | 20.855 | -19.44% | -8.89% | 2868 |
+| Collections | 33.033 | 24.012 | -7.88% | +2.25% | 2848 |
+| Dictionaries | 25.051 | 15.867 | -4.92% | +2.68% | 2840 |
+| Objects | 22.338 | 15.722 | -9.61% | -2.21% | 2856 |
+| Startup | 1.264 | 9.590 | +0.93% | +13.59% | 2708 |
+
+The F7 comparison passed the 5% gate. **Startup failed the same gate against
+184d197**. Keep the release in draft. Use tools/benchmark.py with --runs 21 and
+--baseline-exe, then run python tools/memory.py target/release/astra separately.
+Memory is the median of seven sampled Linux VmHWM readings. Sampling can miss
+a short process's true peak. These small programs cannot establish general speed.

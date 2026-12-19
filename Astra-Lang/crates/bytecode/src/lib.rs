@@ -230,6 +230,8 @@ pub enum Op {
     CallKw(usize, usize),
     GetIter,
     IterNext,
+    ForGlobal(usize, usize),
+    ForLocal(usize, usize),
     DropBelowTop(usize),
     BuildList(usize),
     BuildDict(usize),

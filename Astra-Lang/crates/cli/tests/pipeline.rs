@@ -890,3 +890,11 @@ logging.info("ok")"#;
         assert!(run(src).is_err());
     }
 }
+
+#[test]
+fn optimized_iteration_keeps_targets_and_closes_handlers() {
+    let code="def f():\n    n = 4\n    for n in []:\n        pass\n    for x in range(3):\n        try:\n            if x == 1:\n                break\n            n = n + 1\n        except:\n            return 0\n    return n\nfor k in [7]:\n    print(k,f())";
+    let p = compile(&parse(code).unwrap()).unwrap();
+    assert!(p.disassemble().contains("ForLocal") && p.disassemble().contains("ForGlobal"));
+    assert_eq!(run(code).unwrap(), "7 5\n");
+}
