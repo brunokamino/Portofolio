@@ -14,9 +14,9 @@ pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
     .program()
 }
 
-const MAX_EXPRESSION_DEPTH: usize = 64;
+pub(super) const MAX_EXPRESSION_DEPTH: usize = 64;
 const MAX_EXPRESSION_NODES: usize = 256;
-const MAX_BLOCK_DEPTH: usize = 64;
+pub(super) const MAX_BLOCK_DEPTH: usize = 64;
 
 struct Parameters {
     params: Vec<String>,

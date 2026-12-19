@@ -40,3 +40,7 @@ Validar Windows e macOS nativos, HTTPS com serviços e certificados reais, audit
 ### Revisão da CI às 15h39 de 19/12/2026 (Brasília)
 
 O primeiro workflow do PR 9 falhou nos testes de benchmark de macOS e Windows. Reproduzidas as duas falhas no Linux usando TMPDIR com link simbólico. O simulador comparava o caminho temporário original ao caminho resolvido pelo benchmark. A raiz do teste agora usa Path.resolve(). Repetição no mesmo diretório com alias resultou em 3 de 3 testes aprovados, mantendo a detecção de saída incorreta e regressão de tempo.
+
+### Revisão da CI às 15h42 de 19/12/2026 (Brasília)
+
+A segunda execução passou pelos benchmarks. No macOS o teste de aninhamento excessivo estourou a pilha do parser em debug. O lexer agora recusa antecipadamente profundidades acima de 64 em blocos e delimitadores, mantendo a guarda recursiva. No Windows o instalador comparava um caminho canônico com uma raiz sem normalização. Ambos passam por canonicalize. O formatador preserva CRLF uniforme. Os oito testes de comandos passaram em Linux. Com 1 MiB de pilha aplicado à compilação o próprio rustc falhou, portanto o teste de profundidade foi executado no binário de teste já compilado com RUST_MIN_STACK=1048576 e passou. A suíte debug completa passou.

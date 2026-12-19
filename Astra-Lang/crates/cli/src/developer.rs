@@ -112,6 +112,10 @@ pub fn formatted(s: &str) -> Result<String, String> {
         }
         out.push('\n');
     }
+    // Preserve the project's newline convention on Windows checkouts.
+    if s.contains("\r\n") && s.matches('\n').count() == s.matches("\r\n").count() {
+        out = out.replace('\n', "\r\n");
+    }
     let after = lex(&out).map_err(err)?;
     if tokens
         .iter()
