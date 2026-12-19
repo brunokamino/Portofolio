@@ -1,5 +1,26 @@
 # Astra engineering roadmap and quality gates
 
+## Current checkpoint — 0.6.0 development
+
+[Native audit and reproducible checks](AUDITORIA.md) cover commit
+`a3146a1` on `astra/roadmap-f1-f2`, 15 commits ahead of `main`.
+F1–F4.1, F5.1, F5.2 and the first F5.3a subsets have running code.
+F6 has a verifier, heap and GC. Serialized bytecode remains open.
+F0 and F5.P still have open checks. This snapshot supersedes earlier
+pending Linux results in VALIDATION.md for the checks actually rerun.
+
+1. Reconcile the missing continuity document, reference archive and Studio
+   sources before feature work. Preserve later changes on both sides.
+2. Resolve formatting and strict Clippy in isolated changes. Check generated
+   tests for reproducibility. Repeat the objects benchmark on a controlled
+   host, profile dictionary and Unicode indexing, then rerun compatibility tests.
+3. Specify procedural syntax and compatibility before implementing overloads.
+   Keep ordinary assignment. Test existing uses of `let` as an identifier
+   and existing class programs before changing parser behavior. Freeze F5.2
+   as legacy functionality pending a migration decision.
+4. Reassess F5.3b–d after reconciliation. Track Studio separately from GUI
+   library proposals. Require cross-platform evidence before release.
+
 ## Principles
 
 1. Establish a reproducible baseline before changes.
