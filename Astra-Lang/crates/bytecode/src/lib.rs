@@ -478,6 +478,9 @@ impl ClassRules {
             }
             let mut line = vec![i];
             line.extend_from_slice(&c.rules.order);
+            if bases.len() == 1 {
+                return Ok(line);
+            }
             lists.push(line);
         }
         let mut result = vec![];

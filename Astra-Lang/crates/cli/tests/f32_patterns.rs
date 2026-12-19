@@ -338,3 +338,19 @@ except ValueError:
     print("limit")"#;
     assert_eq!(run(src, false).unwrap(), "2\n4 None\nlimit\n");
 }
+
+#[test]
+fn abstract_signature_and_invalid_order() {
+    let src = r#"class A:
+    @abstractmethod
+    def cost(self, n: int):
+        pass
+class B(A):
+    def cost(self):
+        return 0"#;
+    assert!(run(src, false).unwrap_err().contains("compatible"));
+    let ast = parse("class A:\n    pass\nclass B(A):\n    pass").unwrap();
+    let mut p = compile_mode(&ast, &BTreeMap::new(), true).unwrap();
+    p.classes[1].rules.order = vec![1];
+    assert!(encode(&p).is_err());
+}

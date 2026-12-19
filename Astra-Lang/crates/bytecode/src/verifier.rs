@@ -473,13 +473,18 @@ impl crate::Class {
             }
         }
         let mut required = std::collections::HashSet::new();
-        for &id in &self.contracts {
+        for &id in self.contracts.iter().chain(&self.rules.order) {
             let contract = program
                 .classes
                 .get(id)
-                .filter(|c| id < index && c.interface && required.insert(id))
+                .filter(|c| {
+                    id < index && c.interface == self.contracts.contains(&id) && required.insert(id)
+                })
                 .ok_or("invalid interface reference")?;
             for (name, want) in &contract.methods {
+                if !contract.interface && !contract.rules.required.contains(name) {
+                    continue;
+                }
                 let message = || {
                     format!(
                         "{} must implement {}.{} with compatible parameters",
