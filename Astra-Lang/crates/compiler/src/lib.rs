@@ -16,6 +16,7 @@ pub fn compile_with_modules(
 ) -> Result<Program, Diagnostic> {
     let mut compiler = Compiler {
         program: Program::default(),
+        strings: HashMap::new(),
         slots: HashMap::new(),
         locals: None,
         base_class: None,
@@ -129,6 +130,7 @@ struct LoopScope {
 
 struct Compiler {
     program: Program,
+    strings: HashMap<String, usize>,
     slots: HashMap<String, usize>,
     locals: Option<LocalScope>,
     base_class: Option<usize>,
@@ -164,6 +166,11 @@ impl Compiler {
         };
     }
     fn global_slot(&mut self, name: &str) -> usize {
+        if self.namespace.is_none() {
+            if let Some(slot) = self.slots.get(name) {
+                return *slot;
+            }
+        }
         let qualified = match &self.namespace {
             Some(namespace) => format!("{namespace}::{name}"),
             None => name.to_owned(),
@@ -181,7 +188,21 @@ impl Compiler {
             .as_ref()
             .and_then(|scope| scope.slots.get(name).copied())
     }
+    fn string_constant(&mut self, name: &str) -> usize {
+        if let Some(i) = self.strings.get(name) {
+            return *i;
+        }
+        let index = self.program.constants.len();
+        self.program.constants.push(Value::Str(name.to_owned()));
+        self.strings.insert(name.to_owned(), index);
+        index
+    }
     fn constant(&mut self, value: Value) -> usize {
+        if let Value::Str(s) = &value {
+            if s.len() <= 128 {
+                return self.string_constant(s);
+            }
+        }
         let index = self.program.constants.len();
         self.program.constants.push(value);
         index
@@ -244,7 +265,7 @@ impl Compiler {
             kind: ExprKind::Name(key.to_owned()),
             span,
         });
-        let attr = self.constant(Value::Str(method.to_owned()));
+        let attr = self.string_constant(method);
         self.emit(Op::GetAttr(attr), span);
         self.emit(Op::Call(0), span);
         if method == "__exit__" {
@@ -311,7 +332,7 @@ impl Compiler {
             } => {
                 self.expression(value);
                 self.expression(object);
-                let attr = self.constant(Value::Str(name.clone()));
+                let attr = self.string_constant(name);
                 self.emit(Op::StoreAttr(attr), span);
             }
             StmtKind::Import {
@@ -328,7 +349,7 @@ impl Compiler {
                     self.emit(Op::ImportModule(id), span);
                 }
                 if let Some(name) = member {
-                    let id = self.constant(Value::Str(name.clone()));
+                    let id = self.string_constant(name);
                     self.emit(Op::GetAttr(id), span);
                 }
                 self.store_name(alias, span);
@@ -880,7 +901,7 @@ impl Compiler {
             }
             ExprKind::Attr(object, name) => {
                 self.expression(object);
-                let attr = self.constant(Value::Str(name.clone()));
+                let attr = self.string_constant(name);
                 self.emit(Op::GetAttr(attr), span);
             }
             ExprKind::Call(callee, args, keywords) => {
@@ -907,7 +928,7 @@ impl Compiler {
                             return;
                         }
                         self.emit_constant(Value::Class(base), span);
-                        let index = self.constant(Value::Str(n.clone()));
+                        let index = self.string_constant(n);
                         self.emit(Op::GetAttr(index), span);
                         let parent = &self.program.classes[base];
                         let bound = !parent

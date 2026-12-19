@@ -33,7 +33,31 @@ impl Parser {
         discriminant(&self.current().kind) == discriminant(kind)
     }
     fn advance(&mut self) -> Token {
-        let token = self.current().clone();
+        // Transfer owned text once. Keep punctuation available for lookbehind.
+        let token = match &mut self.tokens[self.pos] {
+            Token {
+                kind: Kind::Name(s),
+                span,
+            } => Token {
+                kind: Kind::Name(std::mem::take(s)),
+                span: *span,
+            },
+            Token {
+                kind: Kind::Str(s),
+                span,
+            } => Token {
+                kind: Kind::Str(std::mem::take(s)),
+                span: *span,
+            },
+            Token {
+                kind: Kind::FString(s),
+                span,
+            } => Token {
+                kind: Kind::FString(std::mem::take(s)),
+                span: *span,
+            },
+            t => t.clone(),
+        };
         if !self.at(&Kind::Eof) {
             self.pos += 1;
         }

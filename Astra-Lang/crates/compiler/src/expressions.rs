@@ -144,7 +144,7 @@ impl Compiler {
             ExprKind::Attr(obj, n) => {
                 self.expression(obj);
                 self.emit(Op::Dup, span);
-                let index = self.constant(Value::Str(n.clone()));
+                let index = self.string_constant(n);
                 self.emit(Op::GetAttr(index), span);
                 Some(index)
             }
