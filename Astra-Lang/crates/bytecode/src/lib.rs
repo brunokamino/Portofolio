@@ -170,9 +170,15 @@ pub enum Value {
     Float(f64),
     Str(String),
     Function(usize),
-    Closure { function: usize, env: usize },
+    Closure {
+        function: usize,
+        env: usize,
+    },
     Generator(usize),
-    Method { env: usize, name: usize },
+    Method {
+        env: usize,
+        name: usize,
+    },
     Exception(u8, String),
     Builtin(Builtin),
     Range(RangeValue),
@@ -184,10 +190,18 @@ pub enum Value {
     Iterator(IteratorValue),
     Class(usize),
     Instance(usize),
-    ClassMethod { class: usize, function: usize },
-    BoundMethod { receiver: usize, function: usize },
+    ClassMethod {
+        class: usize,
+        function: usize,
+    },
+    BoundMethod {
+        receiver: usize,
+        function: usize,
+    },
     Module(usize),
     NativeModule(NativeModule),
+    /// Heap id and transpose flag. Views share their immutable buffer.
+    Array(usize, bool),
 }
 impl Value {
     pub fn truthy(&self) -> bool {
@@ -207,6 +221,7 @@ impl Value {
             | Self::Tuple(_)
             | Self::Bytes(_)
             | Self::Set(_)
+            | Self::Array(..)
             | Self::List(_)
             | Self::Dict(_)
             | Self::Class(_)
@@ -234,6 +249,7 @@ impl Value {
             Self::Tuple(_) => "tuple",
             Self::Bytes(_) => "bytes",
             Self::Set(_) => "set",
+            Self::Array(..) => "array",
             Self::List(_) => "list",
             Self::Dict(_) => "dict",
             Self::Iterator(_) => "iterator",
@@ -285,6 +301,7 @@ impl fmt::Display for Value {
             Self::Tuple(id) | Self::Bytes(id) | Self::Set(id) => {
                 write!(f, "<{} #{id}>", self.type_name())
             }
+            Self::Array(id, _) => write!(f, "<array #{id}>"),
             Self::List(id) => write!(f, "<list #{id}>"),
             Self::Dict(id) => write!(f, "<dict #{id}>"),
             Self::Iterator(_) => write!(f, "<iterator>"),
@@ -323,6 +340,8 @@ pub enum Op {
     Add,
     Sub,
     Mul,
+    Pow,
+    Fixed(u8),
     Div,
     FloorDiv,
     Mod,

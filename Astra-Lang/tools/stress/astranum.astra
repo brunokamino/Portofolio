@@ -1,0 +1,16 @@
+import time
+import astranum as an
+
+a = []
+b = []
+for i in range(n):
+    a.append([((i*3+j*7)%17-8)*1.0 for j in range(n)])
+    b.append([((i*5+j*2)%19-9)*1.0 for j in range(n)])
+
+a = an.array(a)
+b = an.array(b)
+start = time.perf_counter()
+c = an.matmul(a, b, workers)
+print((time.perf_counter()-start)*1000000)
+for row in an.tolist(c):
+    print(sum(row))

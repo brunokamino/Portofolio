@@ -322,7 +322,106 @@ impl Parser {
             defaults,
         })
     }
+    fn parse_try(&mut self, span: Span) -> Result<Stmt, Diagnostic> {
+        let body = self.suite()?;
+        let mut handlers = Vec::new();
+        let mut any = false;
+        while self.accept(&Kind::Except) {
+            if any {
+                return Err(Diagnostic::new(span, "catch-all handler must come last"));
+            }
+            let name = if self.at(&Kind::Colon) {
+                None
+            } else {
+                let tag = self.identifier("exception type")?;
+                match tag.as_str() {
+                    "Exception" => None,
+                    "ValueError" | "TypeError" | "IndexError" | "KeyError" | "RuntimeError"
+                    | "ZeroDivisionError" => Some(tag),
+                    _ => return Err(Diagnostic::new(span, "unknown exception type")),
+                }
+            };
+            any = name.is_none();
+            let alias = if self.accept(&Kind::As) {
+                Some(self.identifier("exception alias")?)
+            } else {
+                None
+            };
+            handlers.push(crate::Catch {
+                name,
+                alias,
+                body: self.suite()?,
+            });
+        }
+        if self.accept(&Kind::Finally) {
+            let cleanup = self.suite()?;
+            let body = if handlers.is_empty() {
+                body
+            } else {
+                vec![Stmt {
+                    span,
+                    kind: StmtKind::Try { body, handlers },
+                }]
+            };
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Finally { body, cleanup },
+            });
+        }
+        if handlers.is_empty() {
+            return Err(Diagnostic::new(span, "try requires except or finally"));
+        }
+        Ok(Stmt {
+            span,
+            kind: StmtKind::Try { body, handlers },
+        })
+    }
+    fn parse_if(&mut self, span: Span) -> Result<Stmt, Diagnostic> {
+        let condition = self.expression(0)?;
+        let then_body = self.suite()?;
+        let mut branches = Vec::new();
+        while self.at(&Kind::Elif) {
+            let at = self.advance().span;
+            if self.block_depth >= MAX_BLOCK_DEPTH {
+                return Err(Diagnostic::new(at, "too many elif branches"));
+            }
+            self.block_depth += 1;
+            branches.push((at, self.expression(0)?, self.suite()?));
+        }
+        let mut else_body = if self.accept(&Kind::Else) {
+            self.suite()?
+        } else {
+            Vec::new()
+        };
+        self.block_depth -= branches.len();
+        for (span, condition, then_body) in branches.into_iter().rev() {
+            else_body = vec![Stmt {
+                span,
+                kind: StmtKind::If {
+                    condition,
+                    then_body,
+                    else_body,
+                },
+            }];
+        }
+        Ok(Stmt {
+            span,
+            kind: StmtKind::If {
+                condition,
+                then_body,
+                else_body,
+            },
+        })
+    }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        if self.at(&Kind::If) {
+            let span = self.advance().span;
+            return self.parse_if(span);
+        }
+        if self.at(&Kind::Try) {
+            let span = self.advance().span;
+            return self.parse_try(span);
+        }
         if let Some(stmt) = self.special_statement()? {
             return Ok(stmt);
         }
@@ -488,44 +587,6 @@ impl Parser {
                     body,
                 },
             });
-        } else if self.accept(&Kind::Try) {
-            let body = self.suite()?;
-            let mut handlers = Vec::new();
-            let mut any = false;
-            while self.accept(&Kind::Except) {
-                if any {
-                    return Err(Diagnostic::new(span, "catch-all handler must come last"));
-                }
-                let name = if self.at(&Kind::Colon) {
-                    None
-                } else {
-                    let tag = self.identifier("exception type")?;
-                    match tag.as_str() {
-                        "Exception" => None,
-                        "ValueError" | "TypeError" | "IndexError" | "KeyError" | "RuntimeError"
-                        | "ZeroDivisionError" => Some(tag),
-                        _ => return Err(Diagnostic::new(span, "unknown exception type")),
-                    }
-                };
-                any = name.is_none();
-                let alias = if self.accept(&Kind::As) {
-                    Some(self.identifier("exception alias")?)
-                } else {
-                    None
-                };
-                handlers.push(crate::Catch {
-                    name,
-                    alias,
-                    body: self.suite()?,
-                });
-            }
-            if handlers.is_empty() {
-                return Err(Diagnostic::new(span, "try requires except"));
-            }
-            return Ok(Stmt {
-                span,
-                kind: StmtKind::Try { body, handlers },
-            });
         } else if self.accept(&Kind::Yield) {
             StmtKind::Yield(if self.at(&Kind::Newline) {
                 Expr {
@@ -544,22 +605,6 @@ impl Parser {
                 Some(self.expression(0)?)
             };
             StmtKind::Return(value)
-        } else if self.accept(&Kind::If) {
-            let condition = self.expression(0)?;
-            let then_body = self.suite()?;
-            let else_body = if self.accept(&Kind::Else) {
-                self.suite()?
-            } else {
-                Vec::new()
-            };
-            return Ok(Stmt {
-                span,
-                kind: StmtKind::If {
-                    condition,
-                    then_body,
-                    else_body,
-                },
-            });
         } else if self.accept(&Kind::For) {
             let mut names = self.bindings()?;
             self.expect(&Kind::In, "'in'")?;
@@ -703,7 +748,7 @@ impl Parser {
     fn expression_inner(&mut self, min_prec: u8) -> Result<Expr, Diagnostic> {
         let t = self.advance();
         let span = t.span;
-        let mut lhs = 'primary: {
+        let lhs = 'primary: {
             match t.kind {
                 Kind::From => self.query(span)?,
                 Kind::Name(ref n) if n == "attempt" && self.has_fallback() => {
@@ -871,6 +916,9 @@ impl Parser {
                 _ => return Err(Diagnostic::new(span, "expected an expression")),
             }
         };
+        self.infix(lhs, min_prec)
+    }
+    fn infix(&mut self, mut lhs: Expr, min_prec: u8) -> Result<Expr, Diagnostic> {
         let mut compared = false;
         loop {
             if min_prec <= 9 && self.at(&Kind::Dot) {
@@ -986,6 +1034,7 @@ impl Parser {
                 Kind::Plus => (Binary::Add, 6),
                 Kind::Minus => (Binary::Sub, 6),
                 Kind::Star => (Binary::Mul, 7),
+                Kind::Power => (Binary::Pow, 8),
                 Kind::Slash => (Binary::Div, 7),
                 Kind::FloorDiv => (Binary::FloorDiv, 7),
                 Kind::Percent => (Binary::Mod, 7),
@@ -994,12 +1043,7 @@ impl Parser {
             if prec < min_prec {
                 break;
             }
-            if prec == 5 && compared {
-                return Err(Diagnostic::new(
-                    self.current().span,
-                    "chained comparisons are not supported yet",
-                ));
-            }
+            let chain = prec == 5 && compared;
             if prec == 5 {
                 compared = true;
             }
@@ -1008,7 +1052,19 @@ impl Parser {
             if op == Binary::NotIn {
                 self.advance();
             }
-            let rhs = self.expression(prec + 1)?;
+            let rhs = self.expression(if op == Binary::Pow { prec } else { prec + 1 })?;
+            if chain {
+                match &mut lhs.kind {
+                    ExprKind::Chain(_, rest) => rest.push((op, rhs)),
+                    _ => {
+                        let ExprKind::Binary(first, a, b) = lhs.kind else {
+                            unreachable!()
+                        };
+                        lhs.kind = ExprKind::Chain(a, vec![(first, *b), (op, rhs)]);
+                    }
+                }
+                continue;
+            }
             if op == Binary::Pipe
                 && !matches!(
                     rhs.kind,
@@ -1082,7 +1138,21 @@ impl Parser {
                 expr_nodes: self.expr_nodes,
                 block_depth: self.block_depth,
             };
-            parts.push(parser.expression(0)?);
+            let mut field = parser.expression(0)?;
+            if parser.accept(&Kind::Colon) {
+                parser.expect(&Kind::Dot, "fixed precision .Nf")?;
+                let Kind::Int(n) = parser.advance().kind else {
+                    return Err(Diagnostic::new(span, "expected precision"));
+                };
+                if n > 18 || parser.identifier("format f")? != "f" {
+                    return Err(Diagnostic::new(span, "expected .0f through .18f"));
+                }
+                field = Expr {
+                    span,
+                    kind: ExprKind::Fixed(Box::new(field), n as u8),
+                };
+            }
+            parts.push(field);
             parser.expect(&Kind::Newline, "end of f-string field")?;
             self.expr_nodes = parser.expr_nodes;
         }
@@ -1105,7 +1175,7 @@ mod tests {
     fn rejects_invalid_syntax() {
         assert!(parse("if True:\nprint(1)").is_err());
         assert!(parse("print(1 +)").is_err());
-        assert!(parse("print(1 < 2 < 3)").is_err());
+        assert!(parse("print(1 < 2 < 3)").is_ok());
     }
 }
 

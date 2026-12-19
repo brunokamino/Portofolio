@@ -87,7 +87,8 @@ impl Scope {
         use ExprKind as E;
         Some(match &e.kind {
             E::Literal(v) => literal_type(v),
-            E::Format(_) => "str",
+            E::Chain(..) => "bool",
+            E::Fixed(..) | E::Format(_) => "str",
             E::List(_) | E::Comprehension { .. } => "list",
             E::Dict(_) => "dict",
             E::Lambda(..) => "function",

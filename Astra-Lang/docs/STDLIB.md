@@ -7,13 +7,17 @@ lists 212 non-underscore top-level names in the local CPython 3.12 snapshot
 (including platform-specific/deprecated modules). API coverage is not a percentage
 of all of Python.
 
+## F28 · 19/12/2026
+
+[AstraNum](ASTRANUM.md) adds 15 native calls for vectors and matrices, including dot and matmul. The runtime requires no Python packages.
+
 ## F25 · 19/12/2026
 
 Seven additions bring the registry to 74 native functions across 14 modules, plus three constants. See [API examples and limits](F21_F25.md) and [timing and memory](../validation/f21-f25/REVISAO.md).
 
 ## Available in 0.12.0 development
 
-[Guia prático em português](GUIA_PT_BR.md) · 14 modules, 74 functions and three constants, including the optional Tk adapter. The first five modules appear below. See [automation](#f53c-initial-automation-apis) and [desktop](#f53d-experimental-desktop) for the remaining nine.
+[Guia prático em português](GUIA_PT_BR.md) · 15 modules, 89 functions and three constants, including the optional Tk adapter. The first five modules appear below. See [automation](#f53c-initial-automation-apis) and [desktop](#f53d-experimental-desktop) for nine more modules.
 
 | Module | Native functions | Still missing |
 | --- | --- | --- |

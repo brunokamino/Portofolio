@@ -145,6 +145,9 @@ impl Heap {
         b: &Value,
         budget: &mut Option<u64>,
     ) -> Result<Value, String> {
+        if matches!(a, Value::Array(..)) || matches!(b, Value::Array(..)) {
+            return self.array_binary(op, a, b, budget);
+        }
         let values = |v: &Value| match v {
             Value::List(id) => self.list(*id).map(Some),
             _ => Ok(None),

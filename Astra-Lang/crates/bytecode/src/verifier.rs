@@ -45,6 +45,7 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             | Value::Tuple(_)
             | Value::Bytes(_)
             | Value::Set(_)
+            | Value::Array(..)
             | Value::List(_)
             | Value::Dict(_) => Some("heap reference or iterator is not a valid constant"),
             _ => None,
@@ -168,6 +169,7 @@ fn verify_chunk(
     for instruction in code {
         let op = instruction.op;
         let message = match op {
+            Op::Fixed(n) if n > 18 => Some("invalid fixed precision"),
             Op::Unpack(n) if !(2..=256).contains(&n) => Some("invalid binding count"),
             Op::Parallel(id)
                 if local_count.is_some()
@@ -281,6 +283,7 @@ fn verify_chunk(
             Op::Add
             | Op::Sub
             | Op::Mul
+            | Op::Pow
             | Op::Div
             | Op::FloorDiv
             | Op::Mod
@@ -290,7 +293,7 @@ fn verify_chunk(
             | Op::Le
             | Op::Gt
             | Op::Ge => (2, 2, 1),
-            Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
+            Op::Fixed(_) | Op::Neg | Op::Pos | Op::Not => (1, 1, 1),
             Op::Print(n) => (n, n, 0),
             Op::ForGlobal(..) | Op::ForLocal(..) | Op::JumpIfFalse(_) | Op::JumpIfTrue(_) => {
                 (1, 0, 0)
