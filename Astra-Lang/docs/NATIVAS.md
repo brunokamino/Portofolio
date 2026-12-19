@@ -97,6 +97,8 @@ print(pathlib.listdir(destino))
 
 ## SQLite
 
+Veja também o [guia de MVC, DAO e consultas híbridas](MVC_DAO.md).
+
 Execute com `--allow-db --types`. Para persistir, troque `:memory:` por um caminho e acrescente `--allow-io`. Use parâmetros para os valores.
 
 ```astra

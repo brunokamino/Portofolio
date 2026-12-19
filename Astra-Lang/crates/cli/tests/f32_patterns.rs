@@ -114,3 +114,14 @@ fn rebound_alias_is_not_a_base() {
     let src = "from zbase import Base\nBase=1\nclass D(Base):\n    pass";
     assert!(run(src, false).unwrap_err().contains("base class"));
 }
+
+#[test]
+fn same_report_in_sql_and_in_memory() {
+    let src = include_str!("../../../examples/pagamentos32.astra");
+    let sql = r#"sql = "SELECT carteira, SUM(valor), COUNT(*) FROM pagos WHERE valor >= ? AND valor > 0 GROUP BY carteira ORDER BY SUM(valor) DESC"
+resumo = dao.records(sql, [100], ["carteira", "total", "quantidade"])
+print(Relatorio().render(resumo))"#;
+    let reference = src.replace("print(controle.handle(100))", sql);
+    assert_ne!(reference, src);
+    assert_eq!(run(&reference, true).unwrap(), run(src, true).unwrap());
+}
