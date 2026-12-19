@@ -129,7 +129,12 @@ pub(super) fn bind(body: &mut [Stmt], span: Span, keys: &[String]) -> Result<(),
         } = &mut stmt.kind
         {
             let n = hints.params.len();
-            for (i, hint) in hints.params.iter_mut().chain([&mut hints.result]).enumerate() {
+            for (i, hint) in hints
+                .params
+                .iter_mut()
+                .chain([&mut hints.result])
+                .enumerate()
+            {
                 let Some(t) = hint else { continue };
                 let Some(k) = keys.iter().position(|key| key == t) else {
                     continue;

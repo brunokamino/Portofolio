@@ -327,7 +327,11 @@ impl<'a> Vm<'a> {
         let start = if owner == class {
             0
         } else {
-            order.iter().position(|i| *i == owner).ok_or("unrelated base")? + 1
+            order
+                .iter()
+                .position(|i| *i == owner)
+                .ok_or("unrelated base")?
+                + 1
         };
         for &i in &order[start..] {
             let base = &self.program.classes[i];
@@ -335,12 +339,18 @@ impl<'a> Vm<'a> {
                 continue;
             };
             if base.rules.bases.iter().any(|&b| {
-                self.program.classes[b].methods.iter().any(|(_, id)| id == f)
+                self.program.classes[b]
+                    .methods
+                    .iter()
+                    .any(|(_, id)| id == f)
             }) {
                 continue;
             }
             if base.class_methods.contains(f) {
-                return Ok(Value::ClassMethod { class, function: *f });
+                return Ok(Value::ClassMethod {
+                    class,
+                    function: *f,
+                });
             }
             if base.statics.contains(f) {
                 return Ok(Value::Function(*f));
@@ -486,7 +496,10 @@ impl<'a> Vm<'a> {
                     if let Some(suffix) = expected.strip_prefix("$ClassT") {
                         let slot = match suffix {
                             "" => 0,
-                            s => s.parse::<usize>().ok().filter(|&i| i < 8)
+                            s => s
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|&i| i < 8)
                                 .ok_or_else(|| fail("invalid type slot"))?,
                         };
                         let key = usize::MAX - slot;

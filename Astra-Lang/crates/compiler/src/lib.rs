@@ -1407,7 +1407,8 @@ impl Compiler {
             }
             ExprKind::Call(callee, args, keywords) => {
                 if let (Some(owner), ExprKind::Attr(receiver, n)) = (self.owner, &callee.kind) {
-                    if self.base_class.is_some() && matches!(&receiver.kind,ExprKind::Call(f,a,_) if a.is_empty() && matches!(&f.kind,ExprKind::Name(s) if s=="super"))
+                    if self.base_class.is_some()
+                        && matches!(&receiver.kind,ExprKind::Call(f,a,_) if a.is_empty() && matches!(&f.kind,ExprKind::Name(s) if s=="super"))
                     {
                         let member = self.member_name(n);
                         let index = self.string_constant(&format!("$super:{owner}:{member}"));
