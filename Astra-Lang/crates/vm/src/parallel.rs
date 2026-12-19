@@ -72,6 +72,7 @@ impl Vm<'_> {
                             v,
                             Value::Function(_)
                                 | Value::Class(_)
+                                | Value::ClassMethod { .. }
                                 | Value::NativeModule(_)
                                 | Value::Builtin(_)
                         )

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 em desenvolvimento
+
+- **F16** — instaladores Language e Runtime com `--upgrade`, `--rollback` e verificação em blocos. A versão do pacote é lida do Cargo.toml.
+- **F14** — projeções usam índices de linha compactos. Consultas sem ordenação deixam de reservar espaço para as chaves de ordenação.
+- **F15** — métodos de classe guardados em variáveis globais passam a funcionar em `parallel for`. Métodos vinculados a instâncias continuam locais. ASTC permanece na versão 4.
+- [Medições e limites](docs/F16.md).
+
 ## 0.10.0 em desenvolvimento
 
 - **F15** — `@classmethod`, `classof` e fábricas herdadas com `super()`.
