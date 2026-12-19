@@ -169,13 +169,16 @@ impl<'a> Vm<'a> {
             module_states: vec![0; program.modules.len()],
         }
     }
+    pub fn with_services(mut self, net: bool, db: bool, max_file: Option<usize>) -> Self {
+        self.host.net = net;
+        self.host.db = db;
+        self.host.max_file = max_file;
+        self
+    }
     pub fn with_host(mut self, io: bool, gui: bool, args: Vec<String>) -> Self {
-        self.host = automation::Host {
-            io,
-            gui,
-            args,
-            ..Default::default()
-        };
+        self.host.io = io;
+        self.host.gui = gui;
+        self.host.args = args;
         self
     }
     pub fn with_specialization(mut self, enabled: bool) -> Self {
@@ -206,11 +209,17 @@ impl<'a> Vm<'a> {
     #[cold]
     fn recover(&mut self, handlers: &mut Vec<Handler>, message: &str) -> bool {
         let name = match message {
+            "integer overflow (i64)" | "decimal overflow" | "non-finite floating-point result" => {
+                "OverflowError"
+            }
             "division by zero" => "ZeroDivisionError",
             "dictionary key not found" => "KeyError",
             "sequence index out of bounds" => "IndexError",
             _ => return false,
         };
+        self.catch_error(handlers, name, message)
+    }
+    fn catch_error(&mut self, handlers: &mut Vec<Handler>, name: &str, message: &str) -> bool {
         while let Some(h) = handlers.pop() {
             let code = self.frames[h.frame]
                 .function
@@ -391,9 +400,7 @@ impl<'a> Vm<'a> {
                         .stack
                         .last()
                         .ok_or_else(|| fail("missing typed value"))?;
-                    if expected.ends_with(']')
-                        && (expected.starts_with("list[") || expected.starts_with("dict["))
-                    {
+                    if expected.ends_with(']') {
                         self.heap
                             .check_collection(v, expected, &mut self.remaining)
                             .map_err(|e| fail(&e))?;
@@ -803,6 +810,24 @@ impl<'a> Vm<'a> {
                                                 self.frames[frame_index].ip = h.target;
                                                 continue;
                                             }
+                                        }
+                                    }
+                                    if let Builtin::Native(fun) = builtin {
+                                        use astra_bytecode::NativeModule as M;
+                                        let kind = match fun.module() {
+                                            M::Sqlite3 if self.host.db => "DatabaseError",
+                                            M::Http if self.host.net => "NetworkError",
+                                            M::Io | M::Csv | M::Pathlib if self.host.io => {
+                                                "OSError"
+                                            }
+                                            M::Decimal | M::Base64 | M::Ipaddress => "ValueError",
+                                            _ => return Err(fail(&e)),
+                                        };
+                                        if !e.contains("VM step limit")
+                                            && !e.contains("requires --allow-")
+                                            && self.catch_error(&mut handlers, kind, &e)
+                                        {
+                                            continue;
                                         }
                                     }
                                     return Err(fail(&e));
@@ -1336,8 +1361,11 @@ impl<'a> Vm<'a> {
                 }
                 Op::Neg | Op::Pos => {
                     let value = pop(&mut self.stack, base, location)?;
-                    self.stack
-                        .push(operations::unary(instruction.op, value).map_err(|e| fail(&e))?);
+                    match operations::unary(instruction.op, value) {
+                        Ok(value) => self.stack.push(value),
+                        Err(e) if self.recover(&mut handlers, &e) => {}
+                        Err(e) => return Err(fail(&e)),
+                    }
                 }
                 _ => {
                     // For hot integer arithmetic, resolve checked operations on
@@ -1354,8 +1382,7 @@ impl<'a> Vm<'a> {
                                 Op::Mul => Some(a.checked_mul(*b)),
                                 _ => None,
                             };
-                            if let Some(result) = result {
-                                let value = result.ok_or_else(|| fail("integer overflow (i64)"))?;
+                            if let Some(Some(value)) = result {
                                 self.stack.pop();
                                 self.stack[len - 2] = Value::Int(value);
                                 continue;

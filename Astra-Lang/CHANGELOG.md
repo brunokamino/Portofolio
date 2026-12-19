@@ -2,6 +2,13 @@
 
 ## 0.12.0 em desenvolvimento
 
+### F29–F32, F35, F40 e F45 · 19/12/2026 · 15h36 de Brasília
+
+- Incluídos 10 módulos e 43 funções. A VM oferece SQLite, HTTP, decimais, calendário, IP, UUID, Base64, hashes, HMAC e tokens. Veja [APIs e limites](docs/NATIVAS.md).
+- Corrigida a leitura de CSV com 90 mil linhas. Novos leitores em lotes e limite configurável para texto e CSV em memória.
+- Tipos aninhados, Optional, Union e tratamento de erros. Agora o build requer compilador C para SQLite e ring. Novos nomes de módulos podem conflitar com módulos locais.
+- [Registro de testes e pendências](validation/f29-f35/REVISAO.md).
+
 ### F21–F25 · 19/12/2026 · Brasília
 
 - F21 reduz alocações em min e max. A revisão inclui escrita de inteiros em dicionários e leitura de atributos locais.

@@ -33,7 +33,10 @@ pub fn verify(program: &Program) -> Result<Verified, VerificationError> {
             }
             Value::Range(range) if range.step == 0 => Some("invalid zero-step range constant"),
             Value::Class(id) if *id >= program.classes.len() => Some("invalid class constant"),
-            Value::Generator(_)
+            Value::Connection(_)
+            | Value::Reader(_)
+            | Value::Decimal(_)
+            | Value::Generator(_)
             | Value::Method { .. }
             | Value::Exception(..)
             | Value::Closure { .. }

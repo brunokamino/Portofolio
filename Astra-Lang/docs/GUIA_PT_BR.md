@@ -1,12 +1,14 @@
 # Astra 0.12 · Guia da linguagem e biblioteca padrão
 
+[Novos módulos nativos, arquivos grandes, SQL e HTTP](NATIVAS.md)
+
 [Astra 0.12 · F17–F19 — compilador, tipos e orientação a objetos](F17_F19.md)
 
 [Astra 0.10 · F15 — fábricas herdadas, memória, testes e desempenho](F15.md)
 
 [Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
 
-15 módulos, 89 funções (incluindo a [AstraNum](ASTRANUM.md)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
+25 módulos, 132 funções (incluindo a [AstraNum](ASTRANUM.md)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
 
 ## Índice
 
@@ -600,7 +602,7 @@ contrato,grupo
 ["150", "80"]
 ```
 
-O leitor aceita até 100.000 campos. Use textos de até 1 MiB e padrões de até 4.096 bytes. findall aceita até 10.000 ocorrências. O motor regex do Rust não aceita referências retroativas nem verificações de contexto como lookahead.
+O leitor em memória aceita até 1.000.000 de campos e 32 MiB por padrão. Para arquivos maiores, use [csv.read_batch](NATIVAS.md). Em regex, use textos de até 1 MiB e padrões de até 4.096 bytes. findall aceita até 10.000 ocorrências. O motor regex do Rust não aceita referências retroativas nem verificações de contexto como lookahead.
 
 [Voltar ao índice](#índice)
 
@@ -618,7 +620,7 @@ Execute em uma pasta de testes. O exemplo confere se o nome já existe antes de 
 | `pathlib.name(caminho)` | Obtém o componente final do caminho, ou texto vazio se não houver nome. | `name("dados/a.csv")` |
 | `pathlib.exists(caminho)` | Testa a existência do caminho. Exige --allow-io. | `exists(".")` |
 | `io.write_text(caminho, texto)` | Cria ou sobrescreve o arquivo em UTF-8. Retorna o número de bytes gravados. Exige --allow-io. | `write_text("teste.txt", "Olá")` |
-| `io.read_text(caminho)` | Lê um arquivo UTF-8 de até 1 MiB. Exige --allow-io. | `read_text("teste.txt")` |
+| `io.read_text(caminho)` | Lê um arquivo UTF-8 de até 32 MiB por padrão. Exige --allow-io. | `read_text("teste.txt")` |
 
 ```astra
 import os
@@ -799,7 +801,7 @@ Sem dados
 20.0
 ```
 
-O conteúdo foi conferido na Astra 0.12.0. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 89 funções dos módulos. Os exemplos usam dados fictícios.
+O conteúdo foi conferido na Astra 0.12.0. As funções globais, os métodos e os comandos da CLI são apresentados à parte das 132 funções dos módulos. Os exemplos usam dados fictícios.
 
 [Voltar ao índice](#índice)
 

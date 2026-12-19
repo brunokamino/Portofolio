@@ -1,0 +1,390 @@
+//! Resources belong to one VM. IDs never return to the free pool.
+use super::*;
+use astra_bytecode::NativeModule as M;
+use rusqlite::{
+    hooks::{AuthAction, AuthContext, Authorization},
+    types::{Value as Param, ValueRef},
+    Connection as Db,
+};
+use std::{
+    cell::Cell,
+    collections::BTreeMap,
+    io::{self, BufRead, BufReader},
+    time::{Duration, Instant},
+};
+use Value::{Bool, Connection, Decimal, Float, Int, List, Reader, Str};
+#[derive(Default)]
+pub(super) struct Resources {
+    next: u64,
+    items: BTreeMap<u64, Resource>,
+}
+enum Resource {
+    Lines(BufReader<File>),
+    Csv(Box<csv::Reader<Bounded>>),
+    Sql(Db),
+}
+// Limit bytes fetched during one read_record, including quoted continuations.
+struct Bounded {
+    file: File,
+    available: Cell<usize>,
+}
+impl Read for Bounded {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.available.get().min(buf.len());
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "CSV record too large",
+            ));
+        }
+        let n = self.file.read(&mut buf[..n])?;
+        self.available.set(self.available.get() - n);
+        Ok(n)
+    }
+}
+fn record(
+    r: &mut csv::Reader<Bounded>,
+    row: &mut csv::StringRecord,
+    left: &mut Option<u64>,
+) -> Result<bool, String> {
+    r.get_ref().available.set(CAP + 8192);
+    let start = r.position().byte();
+    let ok = r.read_record(row).map_err(err)?;
+    let bytes = (r.position().byte() - start) as usize;
+    charge(left, bytes)?;
+    if bytes > CAP || row.len() > 65536 {
+        return Err("CSV record exceeds 1 MiB or 65536 fields".into());
+    }
+    Ok(ok)
+}
+impl Resources {
+    fn add(&mut self, r: Resource) -> Result<Value, String> {
+        if self.items.len() >= 32 {
+            return Err("close an open resource first (limit 32)".into());
+        }
+        self.next = self.next.checked_add(1).ok_or("resource ID exhausted")?;
+        let id = self.next;
+        let v = if matches!(r, Resource::Sql(_)) {
+            Connection(id)
+        } else {
+            Reader(id)
+        };
+        self.items.insert(id, r);
+        Ok(v)
+    }
+}
+impl Host {
+    pub(super) fn storage(
+        &mut self,
+        f: F,
+        args: &[Value],
+        heap: &mut Heap,
+        left: &mut Option<u64>,
+    ) -> Result<Value, String> {
+        if f == Sqlite3Version && args.is_empty() {
+            return Ok(Str(rusqlite::version().into()));
+        }
+        if f.module() == M::Sqlite3 {
+            if !self.db {
+                return Err("requires --allow-db".into());
+            }
+        } else if !self.io {
+            return Err("requires --allow-io".into());
+        }
+        let res = &mut self.resources;
+        let invalid = "invalid or closed resource";
+        match (f, args) {
+            (PathlibIsFile, [Str(path)]) => Ok(Bool(Path::new(path).is_file())),
+            (PathlibIsDir, [Str(path)]) => Ok(Bool(Path::new(path).is_dir())),
+            (PathlibSize, [Str(path)]) => {
+                Ok(Int(std::fs::metadata(path).map_err(err)?.len() as i64))
+            }
+            (IoAppendText, [Str(path), Str(s)]) => {
+                File::options()
+                    .append(true)
+                    .create(true)
+                    .open(path)
+                    .and_then(|mut w| w.write_all(s.as_bytes()))
+                    .map_err(err)?;
+                Ok(Int(s.len() as i64))
+            }
+            (IoOpenLines, [Str(path)]) => res.add(Resource::Lines(BufReader::new(
+                File::open(path).map_err(err)?,
+            ))),
+            (CsvOpen | CsvCount, [Str(path), rest @ ..]) => {
+                let delimiter = match rest {
+                    [] => b',',
+                    [Str(s)]
+                        if s.len() == 1 && !matches!(s.as_bytes()[0], b'\r' | b'\n' | b'"') =>
+                    {
+                        s.as_bytes()[0]
+                    }
+                    _ => return Err("expected single-byte CSV separator".into()),
+                };
+                let mut reader = csv::ReaderBuilder::new()
+                    .delimiter(delimiter)
+                    .has_headers(false)
+                    .from_reader(Bounded {
+                        file: File::open(path).map_err(err)?,
+                        available: Cell::new(0),
+                    });
+                if f == CsvOpen {
+                    return res.add(Resource::Csv(Box::new(reader)));
+                }
+                let mut row = csv::StringRecord::new();
+                let mut n = 0;
+                while record(&mut reader, &mut row, left)? {
+                    n += 1
+                }
+                Ok(Int(n))
+            }
+            (IoReadLines | CsvReadBatch, [Reader(id), Int(n @ 1..=10000)]) => {
+                let r = res.items.get_mut(id).ok_or(invalid)?;
+                if !matches!(
+                    (f, &*r),
+                    (CsvReadBatch, Resource::Csv(_)) | (IoReadLines, Resource::Lines(_))
+                ) {
+                    return Err(invalid.into());
+                }
+                let result = read_batch(r, *n, heap, left);
+                if result.is_err() {
+                    res.items.remove(id);
+                }
+                result
+            }
+            (Sqlite3Connect, [Str(path)]) => {
+                if path != ":memory:" && !self.io {
+                    return Err("disk database requires --allow-io".into());
+                }
+                if path.is_empty() || path.starts_with("file:") {
+                    return Err("expected a SQLite path or :memory:".into());
+                }
+                if res.items.len() >= 32 {
+                    return Err("open resource limit".into());
+                }
+                res.add(Resource::Sql(connect(path)?))
+            }
+            (IoClose | CsvClose, [Reader(id)]) | (Sqlite3Close, [Connection(id)]) => {
+                if !matches!(
+                    (f, res.items.get(id)),
+                    (IoClose, Some(Resource::Lines(_)))
+                        | (CsvClose, Some(Resource::Csv(_)))
+                        | (Sqlite3Close, Some(Resource::Sql(_)))
+                ) {
+                    return Err(invalid.into());
+                }
+                res.items.remove(id);
+                Ok(Value::None)
+            }
+            (_, [Connection(id), rest @ ..]) if f.module() == M::Sqlite3 => {
+                let Some(Resource::Sql(db)) = res.items.get(id) else {
+                    return Err(invalid.into());
+                };
+                use std::sync::{
+                    atomic::{AtomicUsize, Ordering},
+                    Arc,
+                };
+                let steps = Arc::new(AtomicUsize::new(0));
+                let meter = Arc::clone(&steps);
+                let limit = left.unwrap_or(u64::MAX);
+                let start = Instant::now();
+                db.progress_handler(
+                    1000,
+                    Some(move || {
+                        meter.fetch_add(1000, Ordering::Relaxed) as u64 + 1000 > limit
+                            || start.elapsed() > Duration::from_secs(10)
+                    }),
+                );
+                let result = sql(db, f, rest, heap, left);
+                charge(left, steps.load(Ordering::Relaxed))?;
+                result
+            }
+            _ => Err(format!("invalid arguments for {}", f.name())),
+        }
+    }
+}
+fn connect(path: &str) -> Result<Db, String> {
+    use rusqlite::{limits::Limit::*, OpenFlags as Flags};
+    let db = Db::open_with_flags(
+        path,
+        Flags::SQLITE_OPEN_READ_WRITE | Flags::SQLITE_OPEN_CREATE,
+    )
+    .map_err(err)?;
+    db.busy_timeout(Duration::from_secs(2)).map_err(err)?;
+    db.execute_batch(
+        "PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;",
+    )
+    .map_err(err)?;
+    db.set_limit(SQLITE_LIMIT_LENGTH, 8 * CAP as i32);
+    db.set_limit(SQLITE_LIMIT_ATTACHED, 0);
+    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+        AuthAction::Attach { .. } | AuthAction::Detach { .. } | AuthAction::Pragma { .. } => {
+            Authorization::Deny
+        }
+        _ => Authorization::Allow,
+    }));
+    Ok(db)
+}
+fn sql(
+    db: &Db,
+    f: F,
+    args: &[Value],
+    heap: &mut Heap,
+    left: &mut Option<u64>,
+) -> Result<Value, String> {
+    match (f, args) {
+        (Sqlite3Begin | Sqlite3Commit | Sqlite3Rollback, []) => {
+            db.execute(
+                match f {
+                    Sqlite3Begin => "BEGIN",
+                    Sqlite3Commit => "COMMIT",
+                    _ => "ROLLBACK",
+                },
+                [],
+            )
+            .map_err(err)?;
+            Ok(Value::None)
+        }
+        (Sqlite3Changes, []) => Ok(Int(db.changes() as i64)),
+        (Sqlite3LastInsertId, []) => Ok(Int(db.last_insert_rowid())),
+        (Sqlite3Query | Sqlite3Execute, [Str(text), tail @ ..]) => {
+            let values = match tail {
+                [] => &[][..],
+                [List(id)] => heap.list(*id)?,
+                _ => return Err("expected SQL parameter list".into()),
+            };
+            let mut batch = rusqlite::Batch::new(db, text);
+            let mut stmt = batch.next().map_err(err)?.ok_or("empty SQL")?;
+            if batch.next().map_err(err)?.is_some() {
+                return Err("one SQL statement per call".into());
+            }
+            if stmt.parameter_count() != values.len() {
+                return Err("SQL parameter count mismatch".into());
+            }
+            let mut params = Vec::new();
+            let mut bytes = 0;
+            for v in values {
+                params.push(match v {
+                    Value::None => Param::Null,
+                    Int(n) => Param::Integer(*n),
+                    Bool(b) => Param::Integer(*b as i64),
+                    Float(x) => Param::Real(*x),
+                    Value::Bytes(id) => {
+                        let items = heap.list(*id)?;
+                        bytes += items.len();
+                        check(bytes, 8 * CAP)?;
+                        charge(left, items.len())?;
+                        let blob = items
+                            .iter()
+                            .map(|item| match item {
+                                Int(n @ 0..=255) => Ok(*n as u8),
+                                _ => Err("invalid byte"),
+                            })
+                            .collect::<Result<Vec<u8>, _>>()?;
+                        Param::Blob(blob)
+                    }
+                    Decimal(x) => Param::Text(x.to_string()),
+                    Str(s) => {
+                        bytes += s.len();
+                        check(bytes, 8 * CAP)?;
+                        charge(left, s.len())?;
+                        Param::Text(s.clone())
+                    }
+                    _ => return Err("unsupported SQL parameter".into()),
+                })
+            }
+            let params = rusqlite::params_from_iter(params);
+            let width = stmt.column_count();
+            if f == Sqlite3Execute && width == 0 {
+                return Ok(Int(stmt.execute(params).map_err(err)? as i64));
+            }
+            if f != Sqlite3Query || !stmt.readonly() || width == 0 {
+                return Err("use query for SELECT and execute for writes".into());
+            }
+            let mut blob_bytes = 0;
+            let mut rows = stmt.query(params).map_err(err)?;
+            let mut out = vec![];
+            while let Some(row) = rows.next().map_err(err)? {
+                if out.len() >= 10000 || (out.len() + 1) * width > 100000 {
+                    return Err("SQL result too large, use LIMIT".into());
+                }
+                charge(left, width)?;
+                let mut fields = vec![];
+                for i in 0..width {
+                    fields.push(match row.get_ref(i).map_err(err)? {
+                        ValueRef::Null => Value::None,
+                        ValueRef::Integer(x) => Int(x),
+                        ValueRef::Real(x) if x.is_finite() => Float(x),
+                        ValueRef::Blob(s) => {
+                            blob_bytes += s.len();
+                            check(blob_bytes, 100000)?;
+                            charge(left, s.len())?;
+                            heap.new_bytes(s)
+                        }
+                        ValueRef::Text(s) => {
+                            bytes += s.len();
+                            check(bytes, 8 * CAP)?;
+                            charge(left, s.len())?;
+                            Str(std::str::from_utf8(s).map_err(err)?.into())
+                        }
+                        _ => return Err("unsupported SQL value (nonfinite number)".into()),
+                    })
+                }
+                out.push(heap.new_list(fields))
+            }
+            Ok(heap.new_list(out))
+        }
+        _ => Err(format!("invalid arguments for {}", f.name())),
+    }
+}
+
+// A failed read invalidates the handle so a partial record cannot become the next row.
+fn read_batch(
+    r: &mut Resource,
+    n: i64,
+    heap: &mut Heap,
+    left: &mut Option<u64>,
+) -> Result<Value, String> {
+    let mut out = vec![];
+    let mut size = 0;
+    let mut cells = 0;
+    let mut row = csv::StringRecord::new();
+
+    for _ in 0..n {
+        match r {
+            Resource::Lines(reader) => {
+                let mut line = String::new();
+                let len = reader
+                    .take(CAP as u64 + 1)
+                    .read_line(&mut line)
+                    .map_err(err)?;
+                if len == 0 {
+                    break;
+                }
+                check(len, CAP)?;
+                charge(left, len)?;
+                size += len;
+                if line.ends_with('\n') {
+                    line.pop();
+                    if line.ends_with('\r') {
+                        line.pop();
+                    }
+                }
+                out.push(Str(line))
+            }
+            Resource::Csv(reader) => {
+                if !record(reader, &mut row, left)? {
+                    break;
+                }
+                size += row.as_slice().len();
+                cells += row.len();
+                out.push(heap.new_list(row.iter().map(|x| Str(x.into())).collect()))
+            }
+            Resource::Sql(_) => return Err("expected reader".into()),
+        }
+        if size >= CAP || cells >= 65536 {
+            break;
+        }
+    }
+    Ok(heap.new_list(out))
+}

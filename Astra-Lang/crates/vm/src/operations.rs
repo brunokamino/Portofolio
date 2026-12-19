@@ -4,7 +4,8 @@ use std::cmp::Ordering;
 pub fn unary(op: Op, value: Value) -> Result<Value, String> {
     match (op, value) {
         (Op::Not, v) => Ok(Value::Bool(!v.truthy())),
-        (Op::Pos, v @ (Value::Int(_) | Value::Float(_))) => Ok(v),
+        (Op::Pos, v @ (Value::Int(_) | Value::Float(_) | Value::Decimal(_))) => Ok(v),
+        (Op::Neg, Value::Decimal(v)) => Ok(Value::Decimal(-v)),
         (Op::Neg, Value::Int(v)) => v.checked_neg().map(Value::Int).ok_or_else(overflow),
         (Op::Neg, Value::Float(v)) => finite(-v),
         (_, v) => Err(format!("invalid unary operation for {}", v.type_name())),
@@ -45,8 +46,16 @@ fn compare_int_float(i: i64, f: f64) -> Option<Ordering> {
         ord => Some(ord),
     }
 }
+fn decimal(v: &Value) -> Option<rust_decimal::Decimal> {
+    match v {
+        Value::Int(n) => Some((*n).into()),
+        Value::Decimal(d) => Some(*d),
+        _ => None,
+    }
+}
 pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
+        (Value::Decimal(_), _) | (_, Value::Decimal(_)) => Some(decimal(a)?.cmp(&decimal(b)?)),
         (Value::Int(a), Value::Int(b)) => Some(a.cmp(b)),
         (Value::Float(a), Value::Float(b)) => a.partial_cmp(b),
         (Value::Int(a), Value::Float(b)) => compare_int_float(*a, *b),
@@ -82,6 +91,19 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
             }));
         }
         _ => {}
+    }
+    if matches!(a, Value::Decimal(_)) || matches!(b, Value::Decimal(_)) {
+        let (x, y) = (decimal(&a).ok_or_else(bad)?, decimal(&b).ok_or_else(bad)?);
+        return match op {
+            Op::Add => x.checked_add(y),
+            Op::Sub => x.checked_sub(y),
+            Op::Mul => x.checked_mul(y),
+            Op::Div if y.is_zero() => return Err("division by zero".into()),
+            Op::Div => x.checked_div(y),
+            _ => return Err(bad()),
+        }
+        .map(Value::Decimal)
+        .ok_or_else(|| "decimal overflow".into());
     }
     if let (Value::Str(a), Value::Str(b)) = (&a, &b) {
         if op == Op::Add {

@@ -168,6 +168,12 @@ pub enum Value {
     Bool(bool),
     Int(i64),
     Float(f64),
+    #[serde(skip)]
+    Decimal(rust_decimal::Decimal),
+    #[serde(skip)]
+    Connection(u64),
+    #[serde(skip)]
+    Reader(u64),
     Str(String),
     Function(usize),
     Closure {
@@ -209,6 +215,8 @@ impl Value {
             Self::None => false,
             Self::Bool(v) => *v,
             Self::Int(v) => *v != 0,
+            Self::Decimal(v) => !v.is_zero(),
+            Self::Reader(_) | Self::Connection(_) => true,
             Self::Float(v) => *v != 0.0,
             Self::Str(v) => !v.is_empty(),
             Self::Closure { .. }
@@ -238,6 +246,9 @@ impl Value {
             Self::None => "None",
             Self::Bool(_) => "bool",
             Self::Int(_) => "int",
+            Self::Decimal(_) => "Decimal",
+            Self::Connection(_) => "connection",
+            Self::Reader(_) => "reader",
             Self::Float(_) => "float",
             Self::Str(_) => "str",
             Self::Closure { .. } | Self::Function(_) => "function",
@@ -266,6 +277,9 @@ impl fmt::Display for Value {
             Self::None => write!(f, "None"),
             Self::Bool(v) => write!(f, "{}", if *v { "True" } else { "False" }),
             Self::Int(v) => write!(f, "{v}"),
+            Self::Decimal(v) => write!(f, "{v}"),
+            Self::Connection(_) => write!(f, "<connection>"),
+            Self::Reader(_) => write!(f, "<reader>"),
             Self::Float(v) => {
                 let s = v.to_string();
                 if !s.contains('.') && !s.contains('e') && !s.contains('E') {
@@ -505,6 +519,10 @@ pub fn exception_tag(name: &str) -> Option<u8> {
         "KeyError",
         "RuntimeError",
         "ZeroDivisionError",
+        "OverflowError",
+        "DatabaseError",
+        "NetworkError",
+        "OSError",
     ]
     .iter()
     .position(|&n| n == name)

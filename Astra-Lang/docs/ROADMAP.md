@@ -164,3 +164,45 @@ A [referência](ASTRANUM.md) descreve a primeira versão. O [diário](../validat
 | F28.7 | Ensaios | NumPy, CPython, Astra vetorial e Rust isolado, amostras brutas e testes de regressão |
 
 Próxima avaliação sugerida — reduzir conversões de listas, medir reaproveitamento seguro da saída e testar blocos por colunas para diminuir a diferença em relação ao NumPy. O escopo atual mantém arrays imutáveis de uma ou duas dimensões.
+
+## F29–F49 · caminho para 1.0
+
+Revisão de 19/12/2026 às 15h34 de Brasília (UTC−03). A versão 0.12.0 continua em desenvolvimento. Consulte o [guia nativo](NATIVAS.md) e a [validação local](../validation/f29-f35/REVISAO.md). “Parcial” identifica o que entrou nesta rodada. O restante é proposta, sem data prometida.
+
+A primeira aplicação de referência será uma automação de dados que lê contratos, cruza pagamentos e exporta indicadores. Priorizar APIs nativas em Rust com limites explícitos, exemplos executáveis e testes de integração. Manter conectores pesados opcionais. A primeira entrega inclui o motor SQLite em C incorporado via Rust.
+
+| Fase | Escopo e situação | Critério para concluir |
+|---|---|---|
+| F29 | Parcial. Exceções recuperáveis de estouro, arquivos, rede e banco. Completar rastros de chamadas, mensagens com posição, orçamento e inspeção de memória. | Testar entradas inválidas no lexer, parser, ASTC e VM, inclusive fuzzing e falhas de alocação. Confirmar resultados iguais com otimizações ligadas e desligadas. |
+| F30 | Parcial. Texto e CSV em lotes, anexação, metadados, SHA-256 em fluxo. Faltam leitura binária em blocos, codificações, JSON Lines, compressão, diretórios, temporários e escrita atômica. | Arquivos acima de 1 GiB, 10 milhões de linhas, campos citados, truncamento, gravação interrompida, medição de memória por lote. |
+| F31 | Parcial. Decimal, calendário e tipos de recursos. Completar datas, duração, fusos, inteiros grandes, complexos e buffers compactos. | Validar precisão, arredondamento, conversões, limites, anos bissextos e serialização. |
+| F32 | Parcial. Optional, Union e coleções aninhadas. Avançar aliases, genéricos, interfaces, propriedades, métodos de classe, sobrecarga de operadores, reflexão e cache de atributos. | Comparar milhões de instâncias com CPython, incluindo herança, mutação, memória, coleta e invalidação de cache. |
+| F33 | Evoluir funções locais, capturas por referência, *args, **kwargs, decoradores, padrões estruturais, geradores e gerência de recursos com with e finally. | Fechar recursos também após exceção, break e retorno antecipado. |
+| F34 | Projetos com astra.toml, arquivo de versões fixadas, ambientes isolados e catálogo de pacotes. Consolidar new, add, update, remove, install, run, fmt e test. | Construir offline a partir de cache verificado. Detectar conflitos e reproduzir a instalação em máquina limpa. |
+| F35 | Parcial. SQLite, transações, parâmetros e conexão. Priorizar SQL Server por ODBC ou TDS, depois PostgreSQL e MySQL. Definir interface comum, cursores, executemany, pool, cancelamento, TLS e segredos externos. | Testar SQL Server real com Unicode, NULL, decimal, datas, timeout, rollback e reconexão. Confrontar totais e planos em leitura paginada. |
+| F36 | AstraData com colunas tipadas, filtros, agrupamento, join, ordenação, janelas, valores ausentes, Arrow e Parquet. | Comparar totais, duplicatas e nulos contra consulta SQL de referência, registrar RSS e CPU em 10 milhões de linhas. |
+| F37 | Excel e CSV de negócio. Importar XLSX, escolher abas, preservar identificadores com zeros e exportar moeda, percentual e data. | Reabrir planilha, verificar fórmulas, impedir interpretação indevida de texto como fórmula e conferir totais. |
+| F38 | AstraNum 2.0 com tensores, fatias, operações por eixo, reutilização de saída, SIMD e BLAS opcional. | Conferir erros numéricos e medir matrizes até 4096², memória, conversões e escalabilidade por núcleo contra NumPy. |
+| F39 | async/await, tarefas, filas, temporizadores, threads e processos isolados. | Testar cancelamento, impasses, determinismo, limites e ausência de permissões herdadas implicitamente. |
+| F40 | Parcial. Cliente GET e POST JSON, IP e HTTPS. Completar sessões, cabeçalhos, URLs, sockets, DNS e servidor AstraWeb com rotas e middleware. | Validar certificados em ambiente controlado, tempo limite, redirecionamentos, respostas grandes e carga concorrente. |
+| F41 | unittest, descoberta, fixtures, simulações, cobertura, comparação diferencial e benchmarks automatizados. | CLI com saída legível e estruturada, código de saída e reprodução de falhas por semente. |
+| F42 | Empacotar programa, runtime, módulos e recursos em executável independente. | Executar em máquinas limpas sem Rust ou Python, medir tamanho e inicialização. |
+| F43 | Astra Studio e VS Code. Expandir LSP, navegação, sugestões, renomeação, formatação, depuração e profiler. | Abrir e depurar projeto com vários módulos e localizar erro de tipo entre arquivos. |
+| F44 | Interfaces estáveis para C e Rust, ponte Python opcional e contrato de propriedade dos buffers. | Testar ABI, versões, erros e descarte em ambos os sentidos. |
+| F45 | Parcial. Hashes, HMAC, aleatoriedade, tokens, Base64, UUID e permissões. Revisar dependências, licenças, avisos de segurança, SBOM, credenciais, autenticação e política de suporte. | Auditoria, atualização do SQLite empacotado, casos negativos e canal de comunicação de falhas antes de uso externo. |
+| F46 | Instaladores separados de runtime e desenvolvimento, builds assinadas e atualização reversível. | Instalar, atualizar, voltar e remover em Windows, Linux e macOS nativos. Verificar assinaturas e somas. |
+| F47 | Manual PT/EN, catálogo gerado das APIs, exemplos, migração de Python e projeto Pro Tools em Astra. | Executar fluxo CSV/SQL Server → indicadores por dia útil → XLSX, com dados sintéticos e revisão de usuários. |
+| F48 | Candidata a lançamento. Congelar sintaxe e API pública, anunciar compatibilidade de bytecode, deprecações e suporte. | Cumprir as metas abaixo e resolver bloqueios críticos antes de gerar a candidata. |
+| F49 | 1.0 estável. Publicar especificação, pacotes, ciclo de correções e suporte comercial. | Aprovar migração, rollback, documentação e piloto diário de automação com usuários reais. |
+
+### Metas de qualidade propostas para a versão candidata
+
+- Pelo menos 2.000 casos automatizados distintos. Rodar um caso em vários perfis não aumenta a contagem. Testes contínuos de 24 a 72 horas com arquivos, conexões, objetos cíclicos e falhas repetidas. Investigar crescimento sustentado de memória e descritores.
+- Medir tempo, CPU, RSS, alocações e inicialização em máquinas equivalentes, com aquecimento e amostras repetidas. Investigar regressões de mediana acima de 5% e exigir justificativa antes da promoção. Isolar I/O e separar custo de conversão do cálculo.
+- Executar a matriz de plataformas, instalações e compatibilidade. Arquivar por PR as alterações de API, correções, resultados brutos, versão da ferramenta, data e hora de Brasília, pendências e revisão.
+
+### Referências para avaliação de novas bibliotecas
+
+Para SQL Server, comparar [odbc-api](https://docs.rs/odbc-api/latest/odbc_api/) e [Tiberius](https://docs.rs/tiberius/latest/tiberius/) em Windows e Linux. Para tabelas e planilhas, estudar [Polars](https://docs.rs/polars/latest/polars/), [Calamine](https://docs.rs/calamine/latest/calamine/) e [rust_xlsxwriter](https://docs.rs/rust_xlsxwriter/latest/rust_xlsxwriter/). Avaliar [Tokio](https://docs.rs/tokio/latest/tokio/), [Axum](https://docs.rs/axum/latest/axum/) e [PyO3](https://docs.rs/pyo3/latest/pyo3/) em protótipos separados. Verificar licença, versão mínima do Rust, tamanho do binário e custo de manutenção antes de integrar.
+
+Outras bibliotecas candidatas por prioridade incluem shutil, tempfile, glob, zipfile, gzip e codecs em F30, collections, itertools e functools em F33, configparser e toml em F34, logging estruturado e métricas em F41.

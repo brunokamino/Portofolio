@@ -131,42 +131,59 @@ impl Parser {
         }
     }
     fn annotation(&mut self) -> Result<String, Diagnostic> {
-        if self.accept(&Kind::None) {
-            Ok("None".into())
-        } else {
-            let name = self.identifier("type name")?;
-            if !self.accept(&Kind::LBracket) {
-                return Ok(name);
-            }
-            let span = self.current().span;
-            let mut item = || {
-                let t = self.identifier("primitive type")?;
-                if !matches!(t.as_str(), "int" | "float" | "str" | "bool" | "Any") {
-                    return Err(Diagnostic::new(
-                        span,
-                        "expected int, float, str, bool or Any",
-                    ));
-                }
-                Ok(t)
-            };
-            let first = item()?;
-            if name == "dict" {
-                self.expect(&Kind::Comma, "dictionary value type")?;
-                let second = self.identifier("primitive type")?;
-                if !matches!(second.as_str(), "int" | "float" | "str" | "bool" | "Any")
-                    || first == "float"
-                {
-                    return Err(Diagnostic::new(span, "invalid dictionary types"));
-                }
-                self.expect(&Kind::RBracket, "]")?;
-                Ok(format!("dict[{first},{second}]"))
-            } else if name == "list" {
-                self.expect(&Kind::RBracket, "]")?;
-                Ok(format!("list[{first}]"))
-            } else {
-                Err(Diagnostic::new(span, "expected list or dict"))
-            }
+        self.nested_type(0)
+    }
+    fn nested_type(&mut self, depth: usize) -> Result<String, Diagnostic> {
+        let span = self.current().span;
+        if depth > 8 {
+            return Err(Diagnostic::new(span, "type nesting exceeds 8"));
         }
+        if self.accept(&Kind::None) {
+            return Ok("None".into());
+        }
+        let name = self.identifier("type name")?;
+        if !self.accept(&Kind::LBracket) {
+            if depth > 0
+                && !matches!(
+                    name.as_str(),
+                    "int"
+                        | "float"
+                        | "str"
+                        | "bool"
+                        | "Any"
+                        | "Decimal"
+                        | "bytes"
+                        | "range"
+                        | "array"
+                        | "connection"
+                        | "reader"
+                        | "tuple"
+                        | "list"
+                        | "dict"
+                        | "set"
+                        | "function"
+                )
+            {
+                return Err(Diagnostic::new(span, "unknown nested type"));
+            }
+            return Ok(name);
+        }
+        let a = self.nested_type(depth + 1)?;
+        let result = match name.as_str() {
+            "dict" | "Union" => {
+                if name == "dict" && !matches!(a.as_str(), "int" | "bool" | "str" | "None" | "Any")
+                {
+                    return Err(Diagnostic::new(span, "invalid dictionary key type"));
+                }
+                self.expect(&Kind::Comma, "second type")?;
+                let b = self.nested_type(depth + 1)?;
+                format!("{name}[{a},{b}]")
+            }
+            "list" | "tuple" | "set" | "Optional" => format!("{name}[{a}]"),
+            _ => return Err(Diagnostic::new(span, "unsupported parameterized type")),
+        };
+        self.expect(&Kind::RBracket, "]")?;
+        Ok(result)
     }
     // Expand a declaration group in place so locals and exports use normal assignment rules.
     fn append_statement(&mut self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
@@ -337,7 +354,8 @@ impl Parser {
                 match tag.as_str() {
                     "Exception" => None,
                     "ValueError" | "TypeError" | "IndexError" | "KeyError" | "RuntimeError"
-                    | "ZeroDivisionError" => Some(tag),
+                    | "ZeroDivisionError" | "OverflowError" | "DatabaseError" | "NetworkError"
+                    | "OSError" => Some(tag),
                     _ => return Err(Diagnostic::new(span, "unknown exception type")),
                 }
             };

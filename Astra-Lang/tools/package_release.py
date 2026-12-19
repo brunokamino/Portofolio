@@ -25,7 +25,8 @@ def notices(metadata, zig):
             continue
         directory = Path(package["manifest_path"]).parent
         name = package["name"] + "-" + package["version"]
-        choices = sorted(directory.glob("LICENSE*"))
+        choices = sorted(path for path in directory.iterdir()
+                         if path.is_file() and path.name.lower().startswith("license"))
         if not choices:
             raise ValueError(f"Missing notices for {name}")
         for notice in choices:

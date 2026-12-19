@@ -450,6 +450,11 @@ impl Heap {
             _ => unreachable!(),
         })
     }
+    pub fn new_bytes(&mut self, bytes: &[u8]) -> Value {
+        Value::Bytes(self.allocate(Object::List(
+            bytes.iter().map(|b| Value::Int(*b as i64)).collect(),
+        )))
+    }
     pub fn new_list(&mut self, items: Vec<Value>) -> Value {
         Value::List(self.allocate(Object::List(items)))
     }
@@ -749,41 +754,80 @@ impl Heap {
         expected: &str,
         budget: &mut Option<u64>,
     ) -> Result<(), String> {
-        let check = |t: &str, actual: &str, i: usize| {
-            if t == "Any" || t == actual {
-                Ok(())
-            } else {
-                Err(format!("{expected} entry {i}: expected {t}, got {actual}"))
-            }
-        };
-        match value {
-            Value::List(id) if expected.starts_with("list[") => {
-                let items = self.list(*id)?;
-                super::native::charge(budget, items.len())?;
-                for (i, item) in items.iter().enumerate() {
-                    check(&expected[5..expected.len() - 1], item.type_name(), i)?;
-                }
-            }
-            Value::Dict(id) if expected.starts_with("dict[") => {
-                let (kt, vt) = expected[5..expected.len() - 1]
-                    .split_once(',')
-                    .ok_or("invalid dict annotation")?;
-                let entries = &self.dict(*id)?.entries;
-                super::native::charge(budget, entries.len().saturating_mul(2))?;
-                for (i, (key, item)) in entries.iter().enumerate() {
-                    let t = match key {
-                        Key::None => "None",
-                        Key::Int(_) => "int",
-                        Key::Bool(_) => "bool",
-                        Key::Str(_) => "str",
-                    };
-                    check(kt, t, i)?;
-                    check(vt, item.type_name(), i)?;
-                }
-            }
-            _ => return Err(format!("expected {expected}, got {}", value.type_name())),
+        if let Some(msg) = self.mismatch(value, expected, budget, 0)? {
+            return Err(msg);
         }
         Ok(())
+    }
+    fn mismatch(
+        &self,
+        v: &Value,
+        t: &str,
+        budget: &mut Option<u64>,
+        depth: u8,
+    ) -> Result<Option<String>, String> {
+        if depth > 8 {
+            return Err("type nesting exceeds 8".into());
+        }
+        super::native::charge(budget, 1)?;
+        if t == "Any" || t == v.type_name() {
+            return Ok(None);
+        }
+        let mismatch = || Some(format!("expected {t}, got {}", v.type_name()));
+        let Some((name, inner)) = t.strip_suffix(']').and_then(|x| x.split_once('[')) else {
+            return Ok(mismatch());
+        };
+        let split = || {
+            let mut level = 0i32;
+            for (i, c) in inner.char_indices() {
+                match c {
+                    '[' => level += 1,
+                    ']' => level -= 1,
+                    ',' if level == 0 => return Ok((&inner[..i], &inner[i + 1..])),
+                    _ => {}
+                }
+            }
+            Err("invalid binary type annotation")
+        };
+        match (name, v) {
+            ("Optional", Value::None) => return Ok(None),
+            ("Optional", _) => return self.mismatch(v, inner, budget, depth + 1),
+            ("Union", _) => {
+                let (a, b) = split()?;
+                if self.mismatch(v, a, budget, depth + 1)?.is_some()
+                    && self.mismatch(v, b, budget, depth + 1)?.is_some()
+                {
+                    return Ok(mismatch());
+                }
+            }
+            ("list", Value::List(id)) | ("tuple", Value::Tuple(id)) | ("set", Value::Set(id)) => {
+                for (i, item) in self.list(*id)?.iter().enumerate() {
+                    if let Some(msg) = self.mismatch(item, inner, budget, depth + 1)? {
+                        return Ok(Some(format!("{t} entry {i}: {msg}")));
+                    }
+                }
+            }
+            ("dict", Value::Dict(id)) => {
+                let (kt, vt) = split()?;
+                for (i, (key, item)) in self.dict(*id)?.entries.iter().enumerate() {
+                    let actual = match key {
+                        Key::None => "None",
+                        Key::Bool(_) => "bool",
+                        Key::Int(_) => "int",
+                        Key::Str(_) => "str",
+                    };
+                    super::native::charge(budget, 1)?;
+                    if kt != "Any" && kt != actual {
+                        return Ok(Some(format!("{t} entry {i}: expected {kt}, got {actual}")));
+                    }
+                    if let Some(msg) = self.mismatch(item, vt, budget, depth + 1)? {
+                        return Ok(Some(format!("{t} entry {i}: {msg}")));
+                    }
+                }
+            }
+            _ => return Ok(mismatch()),
+        }
+        Ok(None)
     }
 }
 

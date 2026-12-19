@@ -59,8 +59,46 @@ def verify_manual(folder):
     print(f"{len(blocks)} guide snippets checked, {runs} outputs verified")
 
 
+def verify_native_docs(folder):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path != "/vendas" or body != b'{"id":1}':
+                self.send_error(400)
+                return
+            self.send_response(201)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+    guide = (root / "docs/NATIVAS.md").read_text(encoding="utf-8")
+    csv, db, http = re.findall(r"^`{3}astra\n(.*?)^`{3}", guide, re.M | re.S)
+
+    def verify(source, flag, expected):
+        (folder / "native.astra").write_text(source, encoding="utf-8")
+        actual = invoke(folder, "run", "native.astra", "--types", flag)
+        if actual != expected:
+            raise ValueError(f"{flag} expected {expected!r}, got {actual!r}")
+
+    verify(csv, "--allow-io", "2 2 True\n")
+    verify(db, "--allow-db", '[["19.90"]]\n')
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            verify(http.replace(":8080/", f":{server.server_port}/"), "--allow-net", "201 ok\n")
+        finally:
+            server.shutdown()
+            thread.join()
+    print("3 native guide examples verified locally")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         verify_examples(Path(work))
     with tempfile.TemporaryDirectory() as work:
         verify_manual(Path(work))
+    with tempfile.TemporaryDirectory() as work:
+        verify_native_docs(Path(work))

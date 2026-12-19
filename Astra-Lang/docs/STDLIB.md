@@ -1,5 +1,7 @@
 # Astra standard-library roadmap
 
+[Native automation APIs, permissions and examples (PT-BR)](NATIVAS.md)
+
 Reference: [Python 3.14 standard library](https://docs.python.org/3.14/library/index.html).
 Astra implements independently designed subsets of familiar APIs in Rust and
 eventually Astra itself. The core runs independently of CPython. The optional desktop adapter uses Tcl/Tk. The [inventory](STDLIB_INVENTORY.md)
@@ -155,7 +157,7 @@ native Cargo dependency, license and cross-platform checks are available.
 | argparse | flag(key) and get(key) using arguments after the CLI separator -- |
 | re | search(pattern,text) returns bool, findall(pattern,text) returns full matches using Rust regex syntax |
 
-Use --allow-io only with trusted programs. It grants access with the current user's permissions, including overwriting files. Handles close on each operation. Text input is capped at 1 MiB, regex patterns at 4096 bytes and results at 10,000 matches. The CSV parser follows the Rust csv crate, including permissive handling of quoting.
+Use --allow-io only with trusted programs. It grants access with the current user's permissions, including overwriting files. Close new persistent readers explicitly. Direct file and CSV payloads default to 32 MiB. Regex input is capped at 1 MiB, patterns at 4096 bytes and results at 10,000 matches. The CSV parser follows the Rust csv crate, including permissive handling of quoting.
 
 ## F5.3d experimental desktop
 
