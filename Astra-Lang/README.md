@@ -12,6 +12,10 @@ A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Par
 
 ## Novidades da 0.12
 
+[F21–F25 — VM, tipos, objetos, paralelismo e bibliotecas](docs/F21_F25.md) · [Diário de revisão](validation/f21-f25/REVISAO.md) · [Exemplo integrado](examples/bibliotecas25.astra)
+
+Use a VM atual para imagens ASTC 6. Execute `astra run examples/bibliotecas25.astra --types` para verificar contratos de coleções, enumerações e métodos genéricos.
+
 [F20 — Tipos em decisões e parâmetros](docs/F20.md) · [Exemplo de fluxo](examples/fluxo20.astra)
 
 [Guia F17–F19](docs/F17_F19.md) · [Exemplo de tipagem](examples/tipos18.astra) · [Interfaces e propriedades](examples/contas19.astra)

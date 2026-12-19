@@ -7,19 +7,23 @@ lists 212 non-underscore top-level names in the local CPython 3.12 snapshot
 (including platform-specific/deprecated modules). API coverage is not a percentage
 of all of Python.
 
-## Available in 0.8.0 development
+## F25 · 19/12/2026
 
-[Guia prático em português](GUIA_PT_BR.md) · 14 modules, 67 functions and three constants, including the optional Tk adapter. The first five modules appear below. See [automation](#f53c-initial-automation-apis) and [desktop](#f53d-experimental-desktop) for the remaining nine.
+Seven additions bring the registry to 74 native functions across 14 modules, plus three constants. See [API examples and limits](F21_F25.md) and [timing and memory](../validation/f21-f25/REVISAO.md).
+
+## Available in 0.12.0 development
+
+[Guia prático em português](GUIA_PT_BR.md) · 14 modules, 74 functions and three constants, including the optional Tk adapter. The first five modules appear below. See [automation](#f53c-initial-automation-apis) and [desktop](#f53d-experimental-desktop) for the remaining nine.
 
 | Module | Native functions | Still missing |
 | --- | --- | --- |
-| math | sqrt, exp, log, log2, log10, pow, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, degrees, radians, ceil, floor, trunc, fabs, hypot, factorial, gcd, lcm, isqrt, isfinite, isclose, fsum; constants pi, e, tau | comb, perm, prod, expm1, log1p, fmod, remainder, copysign, erf, gamma; special-value policy |
-| statistics | mean, fmean, median, variance, pvariance, stdev, pstdev | mode, multimode, quantiles, geometric/harmonic mean, covariance, correlation, regression, Decimal/Fraction |
+| math | sqrt, exp, log, log2, log10, pow, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, degrees, radians, ceil, floor, trunc, fabs, hypot, factorial, gcd, lcm, isqrt, isfinite, isclose, fsum, prod, expm1, log1p, fmod, copysign; constants pi, e, tau | comb, perm, remainder, erf, gamma; special-value policy |
+| statistics | mean, fmean, median, median_low, median_high, variance, pvariance, stdev, pstdev | mode, multimode, quantiles, geometric/harmonic mean, covariance, correlation, regression, Decimal/Fraction |
 | random | seed, random, randint, randrange, uniform, choice, shuffle | choices/sample, Gaussian and other distributions, generator instances and OS entropy |
 | time | time, monotonic, perf_counter | sleep/scheduler, time_ns, calendar formatting and timezone behavior |
 | json | loads, dumps | stream dump/load, keyword options, custom serialization, pretty formatting |
 
-The original five modules have 49 functions and three constants. F5.3c adds 17 functions across eight modules. The optional Tk adapter adds one call.
+The original five modules have 56 functions and three constants. F5.3c adds 17 functions across eight modules. The optional Tk adapter adds one call.
 
 ### Contracts and intended differences
 

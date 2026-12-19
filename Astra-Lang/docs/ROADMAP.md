@@ -130,3 +130,15 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 - [Branch inference and parameter checks](F20.md) under the existing --types flag.
 - Track common assignments across if/else and exhaustive match. Keep dynamic checks for incomplete or divergent paths.
 - Follow-up candidates include direct calls with known signatures, isolated loop analysis and diagnostic locations for individual default values. Native validation and independent review remain open.
+
+## Astra 0.12 · F21–F25 · 19/12/2026
+
+| Stage | Implemented scope | Remaining work |
+|---|---|---|
+| F21 | Borrowed min/max and range endpoints, checked dictionary updates | More collection shapes and longer workloads |
+| F22 | Direct call checks, list and dict element contracts | Nested types, tracking mutations through aliases |
+| F23 | Generic functions and methods with one T, string enums, simple attribute patterns | Generic classes, multiple type variables and exhaustive matching |
+| F24 | Range partitions and moving scalar inputs to isolated workers | Larger data sources and reductions |
+| F25 | Seven math/statistics functions, streaming, median selection, regex reuse and CSV record reuse | Broader workload coverage and native validation on other hosts |
+
+[Portuguese guide](F21_F25.md) · [Dated review and performance evidence](../validation/f21-f25/REVISAO.md). This remains a development build.
