@@ -1,0 +1,86 @@
+from astra.dao import SQLiteDAO
+
+def identifier(name):
+    if type_name(name) != "str" or len(name) == 0 or len(name) > 128:
+        raise ValueError("invalid identifier")
+    allowed = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    for i in range(len(name)):
+        if name[i] not in allowed:
+            raise ValueError("invalid identifier")
+    return '"' + name + '"'
+
+class Table(SQLiteDAO):
+    def __init__(self, connection, entity, table, key):
+        super().__init__(connection)
+        self.__entity = entity
+        self.__table = identifier(table)
+        self.__fields = inspect_class(entity)["fields"]
+        if key not in self.__fields:
+            raise ValueError("key must name a data field")
+        self.__key = key
+        names = []
+        for field in self.__fields:
+            append(names, identifier(field))
+        self.__names = ", ".join(names)
+
+    def __check(self, obj):
+        if not isinstance(obj, self.__entity):
+            raise ValueError("wrong entity type")
+        return obj.to_record()
+
+    def insert(self, obj):
+        row = self.__check(obj)
+        marks = []
+        values = []
+        for field in self.__fields:
+            append(marks, "?")
+            append(values, row[field])
+        sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
+        return self.execute(sql, values)
+
+    def update(self, obj):
+        row = self.__check(obj)
+        terms = []
+        values = []
+        for field in self.__fields:
+            if field != self.__key:
+                append(terms, identifier(field) + " = ?")
+                append(values, row[field])
+        if len(terms) == 0:
+            raise ValueError("no fields to update")
+        append(values, row[self.__key])
+        sql = "UPDATE " + self.__table + " SET " + ", ".join(terms) + " WHERE " + identifier(self.__key) + " = ?"
+        return self.execute(sql, values)
+
+    def delete(self, key):
+        sql = "DELETE FROM " + self.__table + " WHERE " + identifier(self.__key) + " = ?"
+        return self.execute(sql, [key])
+
+    def find(self, key):
+        items = self.where(self.__key, "=", key, 2)
+        if len(items) > 1:
+            raise ValueError("non-unique key")
+        if len(items) == 0:
+            return None
+        return items[0]
+
+    def where(self, field, op, value, limit=100):
+        if field not in self.__fields or op not in ["=", "!=", "<", "<=", ">", ">="]:
+            raise ValueError("unsupported filter")
+        if type_name(limit) != "int" or limit < 1 or limit > 10000:
+            raise ValueError("invalid page size")
+        clause = identifier(field)
+        values = []
+        if value == None:
+            if op == "=":
+                clause = clause + " IS NULL"
+            elif op == "!=":
+                clause = clause + " IS NOT NULL"
+            else:
+                raise ValueError("invalid NULL comparison")
+        else:
+            clause = clause + " " + op + " ?"
+            append(values, value)
+        append(values, limit)
+        sql = "SELECT " + self.__names + " FROM " + self.__table + " WHERE " + clause + " ORDER BY " + identifier(self.__key) + " LIMIT ?"
+        return self.objects(sql, values, self.__entity.from_row)

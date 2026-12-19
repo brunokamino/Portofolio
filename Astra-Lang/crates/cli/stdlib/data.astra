@@ -1,0 +1,26 @@
+# Stable equijoin over explicit dictionaries. Null keys do not match.
+def join(left, right, left_key, right_key, how="inner", limit=100000):
+    if how not in ["inner", "left"]:
+        raise ValueError("expected inner or left")
+    if type_name(limit) != "int" or limit < 1 or limit > 100000:
+        raise ValueError("invalid join limit")
+    index = {}
+    for row in right:
+        key = row[right_key]
+        if key != None:
+            if key not in index:
+                index[key] = []
+            append(index[key], row)
+    result = []
+    for row in left:
+        key = row[left_key]
+        matches = []
+        if key != None and key in index:
+            matches = index[key]
+        if len(matches) == 0 and how == "left":
+            matches = [None]
+        if len(result) + len(matches) > limit:
+            raise ValueError("join result exceeds limit")
+        for other in matches:
+            append(result, {"left": row, "right": other})
+    return result

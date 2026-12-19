@@ -11,6 +11,8 @@ class Child(Parent):
     def value(self):
         return super().value()+2"#;
     let sources = [
+        ("astra.orm", include_str!("../stdlib/orm.astra")),
+        ("astra.data", include_str!("../stdlib/data.astra")),
         ("astra.mvc", include_str!("../stdlib/mvc.astra")),
         ("astra.dao", include_str!("../stdlib/dao.astra")),
         ("astra.objects", include_str!("../stdlib/objects.astra")),
@@ -296,4 +298,43 @@ try:
 except TypeError:
     print("invalid")"#;
     assert_eq!(run(src, false).unwrap(), "12 abc!\ninvalid\n");
+}
+
+#[test]
+fn orm_crud_and_bound_filters() {
+    let src = r#"from astra.orm import Table
+import sqlite3 as db
+@dataclass
+class Conta:
+    id: int
+    nome: str
+c = db.connect(":memory:")
+db.execute(c, "CREATE TABLE contas (id INTEGER PRIMARY KEY, nome TEXT)")
+t = Table(c, Conta, "contas", "id")
+print(t.insert(Conta(7, "O'Brien")))
+print(t.find(7).nome, len(t.where("nome", "=", "O'Brien")))
+print(t.update(Conta(7, "ADM")), t.find(7).nome)
+try:
+    t.where("erro", "=", 1)
+except ValueError:
+    print("field")
+print(t.delete(7), t.find(7))
+db.close(c)"#;
+    let expected = "1\nO'Brien 1\n1 ADM\nfield\n1 None\n";
+    assert_eq!(run(src, true).unwrap(), expected);
+}
+
+#[test]
+fn join_cardinality_null_and_limit() {
+    let src = r#"from astra.data import join
+a = [{"id":1}, {"id":None}, {"id":2}]
+b = [{"k":1}, {"k":1}, {"k":None}]
+print(len(join(a, b, "id", "k")))
+r = join(a, b, "id", "k", "left")
+print(len(r), r[2]["right"])
+try:
+    join(a, b, "id", "k", "inner", 1)
+except ValueError:
+    print("limit")"#;
+    assert_eq!(run(src, false).unwrap(), "2\n4 None\nlimit\n");
 }

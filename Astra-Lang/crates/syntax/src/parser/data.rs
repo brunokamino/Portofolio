@@ -18,7 +18,10 @@ pub(super) fn expand(body: &mut Vec<Stmt>, span: Span) -> Result<(), Diagnostic>
             methods.push(stmt);
             continue;
         };
-        if params.contains(&name) || name.starts_with("__") || name == "to_record" {
+        if params.contains(&name)
+            || name.starts_with("__")
+            || matches!(name.as_str(), "to_record" | "from_row")
+        {
             return Err(Diagnostic::new(
                 stmt.span,
                 "duplicate or reserved data field",
@@ -62,6 +65,30 @@ pub(super) fn expand(body: &mut Vec<Stmt>, span: Span) -> Result<(), Diagnostic>
             }
         }
     }
+    let args = (0..init.len())
+        .map(|i| {
+            expr(ExprKind::Index(
+                Box::new(expr(ExprKind::Name("row".into()))),
+                Box::new(expr(ExprKind::Literal(Literal::Int(i as i64)))),
+            ))
+        })
+        .collect();
+    let ctor = expr(ExprKind::Name("cls".into()));
+    let call = expr(ExprKind::Call(Box::new(ctor), args, vec![]));
+    body.push(Stmt {
+        span,
+        kind: StmtKind::Def {
+            name: "from_row".into(),
+            decorators: vec!["classmethod".into()],
+            params: vec!["cls".into(), "row".into()],
+            hints: Signature::default(),
+            defaults: vec![],
+            body: vec![Stmt {
+                span,
+                kind: StmtKind::Return(Some(call)),
+            }],
+        },
+    });
     body.push(Stmt {
         span,
         kind: StmtKind::Def {
