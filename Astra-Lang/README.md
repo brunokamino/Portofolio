@@ -12,6 +12,8 @@ A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Par
 
 ## Novidades da 0.12
 
+[F28 · AstraNum em Rust](docs/ASTRANUM.md) · [Exemplo executável](examples/astranum28.astra) · [Desempenho e memória](validation/f28/REVISAO.md)
+
 [F21–F25 — VM, tipos, objetos, paralelismo e bibliotecas](docs/F21_F25.md) · [Diário de revisão](validation/f21-f25/REVISAO.md) · [Exemplo integrado](examples/bibliotecas25.astra)
 
 [F26 e F27 · Confiabilidade, semântica e desempenho](docs/F26_F27.md) · [Matrizes e memória](validation/f26-f27/REVISAO.md)

@@ -84,7 +84,7 @@ Syntax errors and runtime errors report line and column. Syntax checking does no
 ## Standard library (0.6 draft)
 
 Native imports use the same syntax as sibling module imports. Reserved names:
-math, statistics, random, time, json, io, pathlib, os, csv, datetime, logging, argparse, re and tkinter. The names resolve to immutable module
+[astranum](ASTRANUM.md), math, statistics, random, time, json, io, pathlib, os, csv, datetime, logging, argparse, re and tkinter. The names resolve to immutable module
 identities without local files; named exports are accessed with dot notation
 and may be aliased as callable values. Native collections use existing
 references; random shuffle mutates its list. See [STDLIB.md](STDLIB.md) for the
