@@ -222,9 +222,9 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
 impl Heap {
     pub(super) fn list(&self, id: usize) -> Result<&Vec<Value>, String> {
         match self.objects.get(id) {
-            Some(Some(Object::Bytes(b))) => Ok(b.expanded.get_or_init(|| {
-                b.data.iter().map(|v| Value::Int(i64::from(*v))).collect()
-            })),
+            Some(Some(Object::Bytes(b))) => Ok(b
+                .expanded
+                .get_or_init(|| b.data.iter().map(|v| Value::Int(i64::from(*v))).collect())),
             Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
         }
@@ -501,9 +501,7 @@ impl Heap {
     pub fn truthy(&self, value: &Value) -> Result<bool, String> {
         match value {
             Value::Bytes(id) => Ok(!self.byte_slice(*id)?.is_empty()),
-            Value::Tuple(id) | Value::Set(id) | Value::List(id) => {
-                Ok(!self.list(*id)?.is_empty())
-            }
+            Value::Tuple(id) | Value::Set(id) | Value::List(id) => Ok(!self.list(*id)?.is_empty()),
             Value::Dict(id) => Ok(!self.dict(*id)?.entries.is_empty()),
             v => Ok(v.truthy()),
         }
@@ -566,9 +564,7 @@ impl Heap {
     pub fn len(&self, args: &[Value]) -> Result<Value, String> {
         let n: i128 = match args {
             [Value::Bytes(id)] => self.byte_slice(*id)?.len() as i128,
-            [Value::Tuple(id) | Value::Set(id) | Value::List(id)] => {
-                self.list(*id)?.len() as i128
-            }
+            [Value::Tuple(id) | Value::Set(id) | Value::List(id)] => self.list(*id)?.len() as i128,
             [v @ Value::Array(..)] => self.array_len(v)? as i128,
             [Value::Dict(id)] => self.dict(*id)?.entries.len() as i128,
             [Value::Str(s)] => s.chars().count() as i128,
@@ -688,8 +684,7 @@ impl Heap {
                         return Ok(false);
                     }
                 }
-                (Value::Tuple(a), Value::Tuple(b))
-                | (Value::List(a), Value::List(b)) => {
+                (Value::Tuple(a), Value::Tuple(b)) | (Value::List(a), Value::List(b)) => {
                     let left = self.list(a)?;
                     let right = self.list(b)?;
                     if a == b || !seen.insert((a, b)) {
