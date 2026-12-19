@@ -142,3 +142,9 @@ See [scope](ASTRA_09.md) and [review](REVISAO_09.md).
 | F25 | Seven math/statistics functions, streaming, median selection, regex reuse and CSV record reuse | Broader workload coverage and native validation on other hosts |
 
 [Portuguese guide](F21_F25.md) · [Dated review and performance evidence](../validation/f21-f25/REVISAO.md). This remains a development build.
+
+## F26 e F27 · Revisão de 19/12/2026
+
+- F26 prioriza confiabilidade, especificação e validação dos exemplos. A promoção depende de CI e testes nativos nas três plataformas.
+- F27 cobre semântica de fluxo e operações numéricas com [limites documentados](F26_F27.md).
+- O perfil de objetos antecipa parte da F29. A [avaliação de matrizes](../validation/f26-f27/REVISAO.md) propõe uma biblioteca numérica separada. O protótipo Rust continua isolado do runtime.

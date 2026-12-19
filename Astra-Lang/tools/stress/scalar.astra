@@ -1,0 +1,20 @@
+import time
+a=[]
+b=[]
+c=[]
+for i in range(n):
+    a.append([((i*3+j*7)%17-8)*1.0 for j in range(n)])
+    b.append([((i*5+j*2)%19-9)*1.0 for j in range(n)])
+    c.append([0.0 for j in range(n)])
+start=time.perf_counter()
+for i in range(n):
+    row=a[i]
+    dst=c[i]
+    for j in range(n):
+        s=0.0
+        for k in range(n):
+            s=s+row[k]*b[k][j]
+        dst[j]=s
+print((time.perf_counter()-start)*1000000)
+for row in c:
+    print(sum(row))

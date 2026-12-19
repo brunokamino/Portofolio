@@ -815,7 +815,7 @@ A sintaxe descreve como escrever o código. A semântica define o que ele faz. A
 | `Consulta de chaves` | Astra devolve uma lista com as chaves atuais. Python devolve uma visão que acompanha mudanças no dicionário. | `d.keys()` |
 | `Inteiros` | Astra usa inteiros com sinal de 64 bits e sinaliza estouro. Em Python o inteiro pode crescer além desse limite. | `2 * 9223372036854775807` |
 | `Condições numéricas` | Astra separa booleanos de números. No Python, True + 1 resulta em 2. | `True + 1` |
-| `Erros` | Na Astra 0.12, except trata lançamentos explícitos. No Python, except ZeroDivisionError também pode tratar falhas de divisão geradas pelo interpretador. | `except ZeroDivisionError:` |
+| `Erros` | Na F27, except também captura divisão por zero e falhas de leitura de índices e chaves. Estouro de i64 continua fatal. | `except ZeroDivisionError:` |
 
 ```astra
 d = {True: "ativo", 1: "um"}
@@ -839,3 +839,37 @@ Saída no terminal
 No Python 3, a primeira linha imprime 1 um e a segunda imprime 3. Observe também a sintaxe exclusiva em relação ao Python. O bloco vars, o operador ?? e o encadeamento |> exigem a Astra. Os exemplos de estouro e soma booleana na tabela ilustram operações rejeitadas pela Astra.
 
 [Voltar ao índice](#índice)
+
+
+## F27 · Fluxo de execução
+
+```astra
+def classificar(valor):
+    if valor < 0:
+        return "negativo"
+    elif 0 <= valor < 1e3:
+        return "normal"
+    else:
+        return "alto"
+
+def media(total, quantidade):
+    try:
+        return total / quantidade
+    except ZeroDivisionError:
+        return 0
+    finally:
+        print("fim do cálculo")
+
+valor = media(2 ** 8, 4)
+print(classificar(valor), f"{valor:.2f}")
+print(media(2, 0))
+```
+
+Saída esperada
+
+```text
+fim do cálculo
+normal 64.00
+fim do cálculo
+0
+```
