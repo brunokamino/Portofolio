@@ -11,7 +11,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new DIR | test | add vendor/NAME.astra | update\n  astra build [FILE.astra] --release [--exe]\n  astra run FILE.astra --python ABSOLUTE_PATH [--allow-io] [--allow-db] [--gui]\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra pad --python ABSOLUTE_PATH [--allow-db]\n  astra new DIR | test | add vendor/NAME.astra | update\n  astra build [FILE.astra] --release [--exe]\n  astra run FILE.astra --python ABSOLUTE_PATH [--allow-io] [--allow-db] [--gui]\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -34,6 +34,10 @@ fn report(path: &str, source: &str, d: astra_syntax::Diagnostic) -> String {
 fn launch() -> Result<(), String> {
     let embedded = project::embedded().map_err(|e| e.to_string())?;
     let mut args: Vec<String> = env::args().skip(1).collect();
+    let pad = embedded.is_none() && args.first().is_some_and(|s| s == "pad");
+    if pad {
+        args.splice(0..1, ["run", "pad.astra", "--gui", "--allow-io"].map(String::from));
+    }
     if embedded.is_some() {
         args.insert(0, "embedded.astc".into());
         args.insert(0, "run".into());
@@ -182,7 +186,11 @@ fn launch() -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         astra_bytecode::decode(&bytes)?
     } else {
-        let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let source = if pad {
+            include_str!("../apps/pad.astra").to_owned()
+        } else {
+            fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?
+        };
         let ast = parse(&source).map_err(|e| report(path, &source, e))?;
         let modules = load_modules(Path::new(path), &ast)?;
         if typed {

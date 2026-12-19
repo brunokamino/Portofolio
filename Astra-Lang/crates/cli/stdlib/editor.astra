@@ -1,0 +1,74 @@
+import json
+import os
+
+class Editor:
+    def __init__(self, title):
+        self.title = title
+        self.actions = {}
+        self.labels = []
+
+    def register(self, label, callback):
+        if label in self.actions:
+            raise ValueError("duplicate editor command")
+        append(self.labels, label)
+        self.actions[label] = callback
+
+    def run(self):
+        request = {"title":self.title, "commands":self.labels}
+        event = os.editor(json.dumps(request))
+        while event != None:
+            message = json.loads(event)
+            action = self.actions[message["label"]]
+            try:
+                result = action(message["text"])
+                response = {"text":result}
+            except ValueError:
+                response = {"error":"Seleção inválida para este comando."}
+            event = os.editor(json.dumps(response))
+
+def unique_lines(text):
+    seen = {}
+    out = []
+    for line in text.split("\n"):
+        if line not in seen:
+            seen[line] = True
+            append(out, line)
+    return "\n".join(out)
+
+def sql_values(text):
+    values = []
+    for line in text.split("\n"):
+        item = line.strip()
+        if item != "":
+            append(values, "N'" + item.replace("'", "''") + "'")
+    if len(values) == 0:
+        raise ValueError("empty list")
+    return values
+
+def sql_in(text):
+    values = sql_values(text)
+    if len(values) > 1000:
+        raise ValueError("maximum 1000 entries")
+    return "IN (" + ", ".join(values) + ")"
+
+def sql_temp(text):
+    values = sql_values(text)
+    lines = ["CREATE TABLE #Lista (Valor nvarchar(max) NOT NULL);"]
+    batch = []
+    for value in values:
+        append(batch, "(" + value + ")")
+        if len(batch) == 1000:
+            append(lines, "INSERT INTO #Lista (Valor) VALUES\n" + ",\n".join(batch) + ";")
+            batch = []
+    if len(batch) > 0:
+        append(lines, "INSERT INTO #Lista (Valor) VALUES\n" + ",\n".join(batch) + ";")
+    return "\n".join(lines)
+
+def sort_lines(text):
+    return "\n".join(sorted(text.split("\n")))
+
+def uppercase(text):
+    return text.upper()
+
+def lowercase(text):
+    return text.lower()

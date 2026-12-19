@@ -103,6 +103,7 @@ pub fn embedded() -> io::Result<Option<Vec<u8>>> {
 
 pub fn library(name: &str) -> Option<&'static str> {
     Some(match name {
+        "astra.editor" => include_str!("../stdlib/editor.astra"),
         "astra.query" => include_str!("../stdlib/query.astra"),
         "astra.test" => include_str!("../stdlib/test.astra"),
         "astra.dataframe" => include_str!("../stdlib/dataframe.astra"),
