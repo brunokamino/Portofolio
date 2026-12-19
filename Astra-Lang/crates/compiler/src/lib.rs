@@ -372,6 +372,13 @@ impl Compiler {
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
+        if module_level && !self.imported_types.is_empty() {
+            let mut bindings = LocalScope::default();
+            bindings.collect(std::slice::from_ref(stmt));
+            for name in bindings.names {
+                self.imported_types.remove(&name);
+            }
+        }
         if self.cleaning
             && matches!(
                 stmt.kind,
@@ -512,7 +519,6 @@ impl Compiler {
                     self.emit(Op::GetAttr(id), span);
                 }
                 if module_level {
-                    self.imported_types.remove(alias);
                     if let Some(member) = member {
                         self.imported_types
                             .insert(alias.clone(), format!("{module}::{member}"));
@@ -746,7 +752,6 @@ impl Compiler {
                 self.program.classes[id]
                     .validate_members(&self.program, id)
                     .map_err(|e| Diagnostic::new(span, e))?;
-                self.imported_types.remove(name);
                 self.emit_constant(Value::Class(id), span);
                 self.store_name(name, span);
             }
