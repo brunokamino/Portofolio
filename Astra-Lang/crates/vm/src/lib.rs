@@ -298,7 +298,11 @@ impl<'a> Vm<'a> {
         locals[0] = Some(Value::Instance(receiver));
         let exit = if let Some(value) = arg {
             locals[1] = Some(value);
-            if setter { FrameExit::Setter } else { FrameExit::Normal }
+            if setter {
+                FrameExit::Setter
+            } else {
+                FrameExit::Normal
+            }
         } else {
             FrameExit::Normal
         };
@@ -333,7 +337,11 @@ impl<'a> Vm<'a> {
             return Ok(false);
         };
         let f = &self.program.functions[id];
-        if f.arity != 2 || f.generator || class.statics.contains(&id) || class.class_methods.contains(&id) {
+        if f.arity != 2
+            || f.generator
+            || class.statics.contains(&id)
+            || class.class_methods.contains(&id)
+        {
             return Err("operator requires a binary instance method".into());
         }
         self.accessor(receiver, id, Some(rhs.clone()), false)?;
@@ -438,20 +446,29 @@ impl<'a> Vm<'a> {
                         continue;
                     }
                     if expected == "$ClassT" {
-                        let Some(Some(Value::Instance(receiver))) = self.frames[frame_index].locals.first() else {
+                        let Some(Some(Value::Instance(receiver))) =
+                            self.frames[frame_index].locals.first()
+                        else {
                             return Err(fail("missing generic receiver"));
                         };
                         let token = match v {
-                            Value::Instance(i) => Value::Class(self.heap.instance_class(*i).map_err(|e| fail(&e))?),
+                            Value::Instance(i) => {
+                                Value::Class(self.heap.instance_class(*i).map_err(|e| fail(&e))?)
+                            }
                             _ => Value::Str(v.type_name().into()),
                         };
-                        let (_, binding) = self.heap.instance_attr(*receiver, usize::MAX).map_err(|e| fail(&e))?;
+                        let (_, binding) = self
+                            .heap
+                            .instance_attr(*receiver, usize::MAX)
+                            .map_err(|e| fail(&e))?;
                         if let Some(t) = binding {
                             if t != token {
                                 return Err(fail("class T mismatch"));
                             }
                         } else {
-                            self.heap.set_instance_attr(*receiver, usize::MAX, token).map_err(|e| fail(&e))?;
+                            self.heap
+                                .set_instance_attr(*receiver, usize::MAX, token)
+                                .map_err(|e| fail(&e))?;
                         }
                         continue;
                     }
@@ -495,7 +512,10 @@ impl<'a> Vm<'a> {
                         loop {
                             let c = &self.program.classes[id];
                             if c.name == *expected
-                                || c.rules.order.iter().any(|&i| self.program.classes[i].name == *expected)
+                                || c.rules
+                                    .order
+                                    .iter()
+                                    .any(|&i| self.program.classes[i].name == *expected)
                                 || c.contracts
                                     .iter()
                                     .any(|&i| self.program.classes[i].name == *expected)
@@ -1096,7 +1116,8 @@ impl<'a> Vm<'a> {
                                 .instance_attr(receiver, self.field_keys[index])
                                 .map_err(|e| fail(&e))?;
                             if let Some(prop) = self.program.classes[class].property(name) {
-                                self.accessor(receiver, prop.get, None, false).map_err(fail)?;
+                                self.accessor(receiver, prop.get, None, false)
+                                    .map_err(fail)?;
                                 continue;
                             }
                             if let Some(value) = field {
@@ -1352,7 +1373,10 @@ impl<'a> Vm<'a> {
                     let right = pop(&mut self.stack, base, location)?;
                     let left = pop(&mut self.stack, base, location)?;
                     if let Value::Instance(id) = left {
-                        if self.operator(instruction.op, id, &right).map_err(|e| fail(&e))? {
+                        if self
+                            .operator(instruction.op, id, &right)
+                            .map_err(|e| fail(&e))?
+                        {
                             continue;
                         }
                     }
@@ -1453,7 +1477,10 @@ impl<'a> Vm<'a> {
                     let right = pop(&mut self.stack, base, location)?;
                     let left = pop(&mut self.stack, base, location)?;
                     if let Value::Instance(id) = left {
-                        if self.operator(instruction.op, id, &right).map_err(|e| fail(&e))? {
+                        if self
+                            .operator(instruction.op, id, &right)
+                            .map_err(|e| fail(&e))?
+                        {
                             continue;
                         }
                     }

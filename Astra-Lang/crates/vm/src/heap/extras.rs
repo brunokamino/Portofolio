@@ -233,20 +233,44 @@ impl Heap {
                     _ => return Err(invalid()),
                 };
                 let c = &p.classes[id];
-                charge(budget, c.methods.len() + c.properties.len() + c.rules.order.len() + 1)?;
-                let methods = self.new_list(c.methods.iter().filter(|(n, _)| !n.starts_with('$')).map(|(n, _)| Str(n.clone())).collect());
-                let properties = self.new_list(c.properties.iter().map(|x| Str(x.name.clone())).collect());
-                let order = self.new_list(c.rules.order.iter().map(|&i| Str(p.classes[i].name.clone())).collect());
+                charge(
+                    budget,
+                    c.methods.len() + c.properties.len() + c.rules.order.len() + 1,
+                )?;
+                let methods = self.new_list(
+                    c.methods
+                        .iter()
+                        .filter(|(n, _)| !n.starts_with('$'))
+                        .map(|(n, _)| Str(n.clone()))
+                        .collect(),
+                );
+                let properties =
+                    self.new_list(c.properties.iter().map(|x| Str(x.name.clone())).collect());
+                let order = self.new_list(
+                    c.rules
+                        .order
+                        .iter()
+                        .map(|&i| Str(p.classes[i].name.clone()))
+                        .collect(),
+                );
                 let fields = self.new_list(c.rules.fields.iter().cloned().map(Str).collect());
                 self.new_dict(vec![
-                    Str("name".into()), Str(c.name.clone()),
-                    Str("methods".into()), methods,
-                    Str("properties".into()), properties,
-                    Str("bases".into()), order,
-                    Str("fields".into()), fields,
-                    Str("abstract".into()), Bool(c.rules.abstract_class),
-                    Str("final".into()), Bool(c.rules.sealed),
-                    Str("generic".into()), Bool(c.rules.generic),
+                    Str("name".into()),
+                    Str(c.name.clone()),
+                    Str("methods".into()),
+                    methods,
+                    Str("properties".into()),
+                    properties,
+                    Str("bases".into()),
+                    order,
+                    Str("fields".into()),
+                    fields,
+                    Str("abstract".into()),
+                    Bool(c.rules.abstract_class),
+                    Str("final".into()),
+                    Bool(c.rules.sealed),
+                    Str("generic".into()),
+                    Bool(c.rules.generic),
                 ])
             }
             (ClassOf, [Value::Instance(i)]) => Ok(Value::Class(self.instance_class(*i)?)),
@@ -264,7 +288,10 @@ impl Heap {
                 };
                 loop {
                     charge(budget, 1)?;
-                    if class == *parent || p.classes[class].rules.order.contains(parent) || p.classes[class].contracts.contains(parent) {
+                    if class == *parent
+                        || p.classes[class].rules.order.contains(parent)
+                        || p.classes[class].contracts.contains(parent)
+                    {
                         return Ok(Bool(true));
                     }
                     let Some(base) = p.classes[class].parent else {

@@ -152,3 +152,106 @@ except ValueError:
     print("invalid")"#;
     assert_eq!(run(src, false).unwrap(), "2 80\ninvalid\n");
 }
+
+#[test]
+fn data_fields_and_reflection() {
+    let src = r#"from astra.objects import Record
+@dataclass
+class Pago implements Record:
+    nome: str
+    valor: int = 20
+p = Pago("ADM")
+print(p.nome, p.to_record()["valor"], inspect_class(p)["fields"][1])
+print(Pago("CL", 7).valor)"#;
+    assert_eq!(run(src, false).unwrap(), "ADM 20 valor\n7\n");
+}
+
+#[test]
+fn abstract_and_final() {
+    let src = r#"@abstract
+class Base:
+    @abstractmethod
+    def valor(self):
+        pass
+class Meio(Base):
+    pass
+@final
+class Filha(Meio):
+    def valor(self):
+        return 1
+"#;
+    let ok = format!("{src}print(Filha().valor())");
+    assert_eq!(run(&ok, false).unwrap(), "1\n");
+    for name in ["Base", "Meio"] {
+        let error = run(&format!("{src}{name}()"), false).unwrap_err();
+        assert!(error.contains("abstract"));
+    }
+    let bad = format!("{src}class X(Filha):\n    pass");
+    assert!(run(&bad, false).unwrap_err().contains("final"));
+}
+
+#[test]
+fn final_method_guards() {
+    let src = "class A:\n    @final\n    def f(self):\n        return 1\n";
+    for tail in ["class B(A):\n    def f(self):\n        pass", "a=A()\na.f=3"] {
+        let error = run(&format!("{src}{tail}"), false).unwrap_err();
+        assert!(error.contains("final"));
+    }
+}
+
+#[test]
+fn diamond_and_secondary_base() {
+    let src = r#"class A:
+    def f(self):
+        return 1
+class B(A):
+    pass
+class C(A):
+    def f(self):
+        return 2
+class D(B, C):
+    pass
+print(D().f(), isinstance(D(), C), issubclass(D, A))
+"#;
+    assert_eq!(run(src, false).unwrap(), "2 True True\n");
+    let bad = format!("{src}class X(C, B):\n    pass\nclass Y(D, X):\n    pass");
+    assert!(run(&bad, false).unwrap_err().contains("inconsistent"));
+}
+
+#[test]
+fn generic_binding_is_per_instance() {
+    let src = r#"class Box[T]:
+    def __init__(self, x: T):
+        self.x = x
+    def put(self, x: T):
+        self.x = x
+    def get(self) -> T:
+        return self.x
+a = Box(1)
+b = Box("ADM")
+a.put(2)
+print(a.get(), b.get())
+"#;
+    assert_eq!(run(src, false).unwrap(), "2 ADM\n");
+    let error = run(&format!("{src}a.put('x')"), false).unwrap_err();
+    assert!(error.contains("mismatch"));
+}
+
+#[test]
+fn binary_object_operators() {
+    let src = r#"class V:
+    def __init__(self, x):
+        self.x = x
+    def __add__(self, other):
+        return V(self.x + other.x)
+    def __mul__(self, n):
+        return V(self.x * n)
+    def __lt__(self, other):
+        return self.x < other.x
+    def __eq__(self, other):
+        return self.x == other.x
+a = V(3)
+b = V(4)
+print(((a+b)*2).x, a < b, a == V(3))"#;
+    assert_eq!(run(src, false).unwrap(), "14 True True\n");
+}

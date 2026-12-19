@@ -644,11 +644,16 @@ impl Compiler {
                                     "interface requires public instance method stubs with pass",
                                 ));
                             }
-                            let required = matches!(decorators.as_slice(), [d] if d == "abstractmethod");
+                            let required =
+                                matches!(decorators.as_slice(), [d] if d == "abstractmethod");
                             let sealed = matches!(decorators.as_slice(), [d] if d == "final");
                             if required {
-                                if !matches!(body.as_slice(), [s] if matches!(s.kind, StmtKind::Pass)) {
-                                    return Err(Diagnostic::new(stmt.span, "abstract method requires pass"));
+                                if !matches!(body.as_slice(), [s] if matches!(s.kind, StmtKind::Pass))
+                                {
+                                    return Err(Diagnostic::new(
+                                        stmt.span,
+                                        "abstract method requires pass",
+                                    ));
                                 }
                                 rules.required.push(self.member_name(method));
                             }

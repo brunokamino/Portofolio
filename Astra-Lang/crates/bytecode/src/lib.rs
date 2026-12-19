@@ -481,7 +481,11 @@ impl ClassRules {
             let head = lists
                 .iter()
                 .filter_map(|l| l.first().copied())
-                .find(|h| lists.iter().all(|l| !l.get(1..).unwrap_or_default().contains(h)))
+                .find(|h| {
+                    lists
+                        .iter()
+                        .all(|l| !l.get(1..).unwrap_or_default().contains(h))
+                })
                 .ok_or("inconsistent inheritance order or duplicate base")?;
             result.push(head);
             for line in &mut lists {

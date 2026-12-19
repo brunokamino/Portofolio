@@ -19,7 +19,10 @@ pub(super) fn expand(body: &mut Vec<Stmt>, span: Span) -> Result<(), Diagnostic>
             continue;
         };
         if params.contains(&name) || name.starts_with("__") || name == "to_record" {
-            return Err(Diagnostic::new(stmt.span, "duplicate or reserved data field"));
+            return Err(Diagnostic::new(
+                stmt.span,
+                "duplicate or reserved data field",
+            ));
         }
         match value {
             Some(Expr {
@@ -27,7 +30,12 @@ pub(super) fn expand(body: &mut Vec<Stmt>, span: Span) -> Result<(), Diagnostic>
                 ..
             }) => defaults.push(v),
             None if defaults.is_empty() => {}
-            _ => return Err(Diagnostic::new(stmt.span, "expected trailing scalar defaults")),
+            _ => {
+                return Err(Diagnostic::new(
+                    stmt.span,
+                    "expected trailing scalar defaults",
+                ))
+            }
         }
         params.push(name.clone());
         hints.params.push(Some(ty));
