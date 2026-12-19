@@ -84,35 +84,48 @@ enum State {
     Running,
     Done,
 }
-// Most instances have only a few fields. Promote once, preserving shadowing and GC roots.
+// Use canonical constant indices, never per-instance copies of field names.
+// The common one-field case fits inside the arena slot without a second allocation.
+#[derive(Default)]
 enum Fields {
-    Small(Vec<(String, Value)>),
-    Large(HashMap<String, Value>),
+    #[default]
+    Empty,
+    One(usize, Value),
+    Small(Vec<(usize, Value)>),
+    Large(HashMap<usize, Value>),
 }
 impl Fields {
-    fn get(&self, name: &str) -> Option<&Value> {
+    fn get(&self, key: usize) -> Option<&Value> {
         match self {
-            Self::Small(entries) => entries.iter().find(|(key, _)| key == name).map(|(_, v)| v),
-            Self::Large(map) => map.get(name),
+            Self::One(k, v) if *k == key => Some(v),
+            Self::Small(entries) => entries.iter().find(|(k, _)| *k == key).map(|(_, v)| v),
+            Self::Large(map) => map.get(&key),
+            _ => None,
         }
     }
-    fn set(&mut self, name: &str, value: Value) {
-        if let Self::Small(entries) = self {
-            if let Some((_, slot)) = entries.iter_mut().find(|(key, _)| key == name) {
-                *slot = value;
-                return;
+    fn set(&mut self, key: usize, value: Value) {
+        match self {
+            Self::Empty => *self = Self::One(key, value),
+            Self::One(k, v) if *k == key => *v = value,
+            Self::One(..) => {
+                let Self::One(k, v) = std::mem::take(self) else {
+                    unreachable!()
+                };
+                *self = Self::Small(vec![(k, v), (key, value)]);
             }
-            if entries.len() < 4 {
-                entries.push((name.to_owned(), value));
-                return;
+            Self::Small(entries) => {
+                if let Some((_, v)) = entries.iter_mut().find(|(k, _)| *k == key) {
+                    *v = value;
+                } else if entries.len() < 4 {
+                    entries.push((key, value));
+                } else {
+                    let mut map: HashMap<_, _> = std::mem::take(entries).into_iter().collect();
+                    map.insert(key, value);
+                    *self = Self::Large(map);
+                }
             }
-            *self = Self::Large(std::mem::take(entries).into_iter().collect());
-        }
-        if let Self::Large(map) = self {
-            if let Some(slot) = map.get_mut(name) {
-                *slot = value;
-            } else {
-                map.insert(name.to_owned(), value);
+            Self::Large(map) => {
+                map.insert(key, value);
             }
         }
     }
@@ -304,6 +317,8 @@ impl Heap {
                         pending.extend(dict.entries.iter().filter_map(|(_, v)| handle(v)))
                     }
                     Object::Instance { fields, .. } => match fields {
+                        Fields::Empty => {}
+                        Fields::One(_, v) => pending.extend(handle(v)),
                         Fields::Small(entries) => {
                             pending.extend(entries.iter().filter_map(|(_, v)| handle(v)))
                         }
@@ -349,10 +364,16 @@ impl Heap {
     pub fn new_instance(&mut self, class: usize) -> Value {
         Value::Instance(self.allocate(Object::Instance {
             class,
-            fields: Fields::Small(Vec::new()),
+            fields: Fields::Empty,
         }))
     }
-    pub fn instance_attr(&self, id: usize, name: &str) -> Result<(usize, Option<Value>), String> {
+    pub fn instance_class(&self, id: usize) -> Result<usize, String> {
+        match self.objects.get(id) {
+            Some(Some(Object::Instance { class, .. })) => Ok(*class),
+            _ => Err("invalid instance handle".into()),
+        }
+    }
+    pub fn instance_attr(&self, id: usize, name: usize) -> Result<(usize, Option<Value>), String> {
         match self.objects.get(id) {
             Some(Some(Object::Instance { class, fields })) => {
                 Ok((*class, fields.get(name).cloned()))
@@ -360,7 +381,12 @@ impl Heap {
             _ => Err("invalid instance handle".into()),
         }
     }
-    pub fn set_instance_attr(&mut self, id: usize, name: &str, value: Value) -> Result<(), String> {
+    pub fn set_instance_attr(
+        &mut self,
+        id: usize,
+        name: usize,
+        value: Value,
+    ) -> Result<(), String> {
         match self.objects.get_mut(id) {
             Some(Some(Object::Instance { fields, .. })) => {
                 fields.set(name, value);
@@ -418,7 +444,10 @@ impl Heap {
         if items.len() % 2 != 0 {
             return Err("dictionary expects key/value pairs".into());
         }
-        let mut dict = Dictionary::default();
+        let mut dict = Dictionary {
+            entries: Vec::with_capacity((items.len() / 2).min(Dictionary::INLINE)),
+            ..Default::default()
+        };
         let mut values = items.into_iter();
         while let Some(key) = values.next() {
             let value = values

@@ -183,7 +183,7 @@ impl Host {
         if !self.gui {
             return Err("desktop disabled (requires --gui)".into());
         }
-        let [Value::Str(title), Value::Str(label), cb @ (Value::Function(_) | Value::BoundMethod { .. })] =
+        let [Value::Str(title), Value::Str(label), cb @ (Value::Function(_) | Value::ClassMethod { .. } | Value::BoundMethod { .. })] =
             args
         else {
             return Err("button expects title, label, callback".into());

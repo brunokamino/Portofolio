@@ -2,13 +2,17 @@
 
 **Astra** é uma linguagem experimental de programação inspirada na legibilidade do Python, desenvolvida com compilador de bytecode e máquina virtual escritos em Rust.
 
-**0.9.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
+**0.10.0 em desenvolvimento** · [Pacotes e compatibilidade](docs/RELEASE.md) · [Ferramentas](docs/TOOLS.md) · [Desempenho](docs/PERFORMANCE.md)
 
 A VM executa bytecode sem depender do CPython. A janela opcional usa Tcl/Tk. Para usar um pacote já compilado, extraia o ZIP, abra o terminal nessa pasta e execute `./astra run examples/automation.astra -- --name Bruno`. No Windows use `.\astra.exe` no lugar de `./astra`.
 
 [**Guia em português**](docs/GUIA_PT_BR.md) · [Exemplos de código](docs/GUIA_PT_BR.md#variaveis) · [Relatório por carteira](docs/GUIA_PT_BR.md#relatorio) · [Astra e Python](docs/GUIA_PT_BR.md#comparacao)
 
 [Instaladores e integração com Python](docs/INSTALACAO.md) · [Como compilar e testar os instaladores](docs/RELEASE.md)
+
+## Novidades da 0.10
+
+[F15 — desempenho, memória e métodos de classe](docs/F15.md). Execute `astra run examples/fabrica15.astra` para ver uma fábrica herdada criar uma instância da subclasse.
 
 ## Novidades da 0.9
 

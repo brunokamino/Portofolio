@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 em desenvolvimento
+
+- **F15** — `@classmethod`, `classof` e fábricas herdadas com `super()`.
+- **Memória e tempo** — campos compactos, capacidade inicial de mapas pequenos ajustada ao literal, operações inteiras e gravações em listas com menos instruções despachadas.
+- **Correções** — rejeição de métodos duplicados e marcações inválidas de métodos no bytecode. A conversão de índices no caminho rápido agora verifica se o valor cabe em `usize`.
+- **Compatibilidade** — o leitor ASTC 4 aceita as versões 1 a 3. Arquivos gerados pela 0.10 exigem o novo leitor. [Relatório F15](docs/F15.md).
+
 ## 0.9.0 em desenvolvimento
 
 - **F13.2–10** — mapas, compreensões, desempacotamento, testes de pertinência, agregações, especialização da VM, cache e reaproveitamento de memória do coletor.

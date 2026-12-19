@@ -16,7 +16,7 @@ TARGETS = {"x86_64-pc-windows-gnu": "win32-x86_64",
 
 
 def read_release(folder, target):
-    with zipfile.ZipFile(folder / f"Astra-0.9.0-dev-{target}.zip") as z:
+    with zipfile.ZipFile(folder / f"Astra-0.10.0-dev-{target}.zip") as z:
         data = {}
         for line in z.read("SHA256SUMS").decode().splitlines():
             digest, name = line.split("  ", 1)
@@ -54,7 +54,7 @@ def build(args):
                 files["Astra.cmd"] = b'@echo off\r\nsetlocal DisableDelayedExpansion\r\ncd /d "%~dp0"\r\n"%~dp0astra.exe" repl\r\n'
             else:
                 files["Astra.command"] = b'#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec ./astra repl\n'
-            title = f"Astra-{edition}-0.9.0-dev"
+            title = f"Astra-{edition}-0.10.0-dev"
             binary = out / (title + "-" + TARGETS[target] + (".exe" if windows else ".run"))
             with tempfile.TemporaryDirectory() as tmp:
                 src = Path(tmp) / "files.rs"
@@ -73,7 +73,7 @@ def build(args):
                     cmd += ["-C", "link-arg=" + str(resource)]
                 sp.run(cmd, cwd=HERE, env=dict(os.environ, ASTRA_FILES=str(src)), check=True)
                 print(binary, flush=True)
-    with zipfile.ZipFile(out / "Astra-Python-0.9.0-dev.zip", "w", compression=8) as z:
+    with zipfile.ZipFile(out / "Astra-Python-0.10.0-dev.zip", "w", compression=8) as z:
         for name, data in sorted(portable.items()):
             entry = zipfile.ZipInfo(name)
             entry.create_system = 3

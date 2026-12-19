@@ -21,6 +21,6 @@ run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "
 for flags in [[], ["--release"]]:
     run("cargo", "test", "--locked", "--workspace", *flags)
 run("cargo", "build", "--locked", "--workspace", "--release")
-for case in ["hello", "fibonacci", "stdlib", "exceptions", "automation", "collections", "roadmap07", "declarations", "total", "relatorio09", "contas09", "paralelo09"]:
+for case in ["hello", "fibonacci", "stdlib", "exceptions", "automation", "collections", "roadmap07", "declarations", "total", "relatorio09", "contas09", "paralelo09", "fabrica15"]:
     run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", f"examples/{case}.astra")
 run(sys.executable, "tools/benchmark.py", "--reference-only")

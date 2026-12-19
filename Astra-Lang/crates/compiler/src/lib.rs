@@ -359,6 +359,7 @@ impl Compiler {
                     None
                 };
                 let mut statics = vec![];
+                let mut class_methods = vec![];
                 let mut methods: Vec<(String, usize)> = Vec::new();
                 for stmt in body {
                     match &stmt.kind {
@@ -371,6 +372,13 @@ impl Compiler {
                         } => {
                             let is_static =
                                 matches!(decorators.as_slice(),[d] if d=="staticmethod");
+                            let is_class = matches!(decorators.as_slice(),[d] if d=="classmethod");
+                            if is_class && method == "__init__" {
+                                return Err(Diagnostic::new(
+                                    stmt.span,
+                                    "initializer cannot be a class method",
+                                ));
+                            }
                             if is_static && method == "__init__" {
                                 return Err(Diagnostic::new(
                                     stmt.span,
@@ -378,7 +386,7 @@ impl Compiler {
                                 ));
                             }
                             self.base_class = if is_static { None } else { base_id };
-                            if !decorators.is_empty() && !is_static {
+                            if !decorators.is_empty() && !is_static && !is_class {
                                 return Err(Diagnostic::new(
                                     stmt.span,
                                     "method decorators are unsupported",
@@ -403,6 +411,9 @@ impl Compiler {
                             if is_static {
                                 statics.push(id);
                             }
+                            if is_class {
+                                class_methods.push(id);
+                            }
                             methods.push((method.clone(), id));
                         }
                         StmtKind::Pass => {}
@@ -422,6 +433,9 @@ impl Compiler {
                             if parent.statics.contains(id) {
                                 statics.push(*id);
                             }
+                            if parent.class_methods.contains(id) {
+                                class_methods.push(*id);
+                            }
                             methods.push((n.clone(), *id));
                         }
                     }
@@ -430,6 +444,7 @@ impl Compiler {
                 self.program.classes.push(Class {
                     parent: base_id,
                     statics,
+                    class_methods,
                     name: self
                         .namespace
                         .as_ref()
@@ -872,6 +887,25 @@ impl Compiler {
                 if let (Some(base), ExprKind::Attr(receiver, n)) = (self.base_class, &callee.kind) {
                     if matches!(&receiver.kind,ExprKind::Call(f,a,_) if a.is_empty() && matches!(&f.kind,ExprKind::Name(s) if s=="super"))
                     {
+                        // Look up the implementation lexically, but bind the runtime subclass.
+                        let parent = &self.program.classes[base];
+                        if let Some((_, id)) = parent
+                            .methods
+                            .iter()
+                            .find(|(key, id)| key == n && parent.class_methods.contains(id))
+                        {
+                            self.emit_constant(Value::Function(*id), span);
+                            self.emit_constant(
+                                Value::Builtin(astra_bytecode::Builtin::Utility(
+                                    astra_bytecode::Utility::ClassOf,
+                                )),
+                                span,
+                            );
+                            self.emit(Op::LoadLocal(0), span);
+                            self.emit(Op::Call(1), span);
+                            self.arguments(args, keywords, true, span);
+                            return;
+                        }
                         self.emit_constant(Value::Class(base), span);
                         let index = self.constant(Value::Str(n.clone()));
                         self.emit(Op::GetAttr(index), span);

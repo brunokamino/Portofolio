@@ -19,6 +19,7 @@ pub enum Utility {
     IsInstance,
     IsSubclass,
     TypeName,
+    ClassOf,
     Delete,
     BuildDict,
     BuildSet,
@@ -44,6 +45,7 @@ impl Utility {
             Self::IsInstance => "isinstance",
             Self::IsSubclass => "issubclass",
             Self::TypeName => "type_name",
+            Self::ClassOf => "classof",
             Self::Delete => "$delete",
             Self::BuildDict => "$dict",
             Self::BuildSet => "$set",
@@ -68,6 +70,7 @@ impl Utility {
             "isinstance" => Some(Self::IsInstance),
             "issubclass" => Some(Self::IsSubclass),
             "type_name" => Some(Self::TypeName),
+            "classof" => Some(Self::ClassOf),
             "$delete" => Some(Self::Delete),
             "$dict" => Some(Self::BuildDict),
             "$set" => Some(Self::BuildSet),
@@ -181,6 +184,7 @@ pub enum Value {
     Iterator(IteratorValue),
     Class(usize),
     Instance(usize),
+    ClassMethod { class: usize, function: usize },
     BoundMethod { receiver: usize, function: usize },
     Module(usize),
     NativeModule(NativeModule),
@@ -207,6 +211,7 @@ impl Value {
             | Self::Dict(_)
             | Self::Class(_)
             | Self::Instance(_)
+            | Self::ClassMethod { .. }
             | Self::BoundMethod { .. }
             | Self::Module(_)
             | Self::NativeModule(_) => true,
@@ -234,7 +239,7 @@ impl Value {
             Self::Iterator(_) => "iterator",
             Self::Class(_) => "class",
             Self::Instance(_) => "instance",
-            Self::BoundMethod { .. } => "method",
+            Self::ClassMethod { .. } | Self::BoundMethod { .. } => "method",
             Self::Module(_) | Self::NativeModule(_) => "module",
         }
     }
@@ -285,6 +290,7 @@ impl fmt::Display for Value {
             Self::Iterator(_) => write!(f, "<iterator>"),
             Self::Class(i) => write!(f, "<class #{i}>"),
             Self::Instance(i) => write!(f, "<instance #{i}>"),
+            Self::ClassMethod { function, .. } => write!(f, "<class method #{function}>"),
             Self::BoundMethod { function, .. } => write!(f, "<bound method #{function}>"),
             Self::Module(i) => write!(f, "<module #{i}>"),
             Self::NativeModule(module) => write!(f, "<module {}>", module.name()),
@@ -380,9 +386,22 @@ pub struct Class {
     #[serde(default)]
     pub statics: Vec<usize>,
     #[serde(default)]
+    pub class_methods: Vec<usize>,
+    #[serde(default)]
     pub parent: Option<usize>,
     pub name: String,
     pub methods: Vec<(String, usize)>,
+}
+impl Class {
+    pub fn bind(&self, class: usize, receiver: usize, function: usize) -> Value {
+        if self.class_methods.contains(&function) {
+            Value::ClassMethod { class, function }
+        } else if self.statics.contains(&function) {
+            Value::Function(function)
+        } else {
+            Value::BoundMethod { receiver, function }
+        }
+    }
 }
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Module {

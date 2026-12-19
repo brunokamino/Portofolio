@@ -49,7 +49,7 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
     def edition(self, name):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "Astra teste ç"
-            installer = DIST / f"Astra-{name}-0.9.0-dev-{HOST}{EXT}"
+            installer = DIST / f"Astra-{name}-0.10.0-dev-{HOST}{EXT}"
             args = (installer, "--dest", path)
             command(temp, *args)
             command(temp, *args, "--verify")
@@ -69,7 +69,7 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
 
     def test_portable(self):
         with tempfile.TemporaryDirectory() as temp:
-            with zipfile.ZipFile(DIST / "Astra-Python-0.9.0-dev.zip") as z:
+            with zipfile.ZipFile(DIST / "Astra-Python-0.10.0-dev.zip") as z:
                 self.assertIsNone(z.testzip())
                 z.extractall(temp)
             if os.name != "nt":

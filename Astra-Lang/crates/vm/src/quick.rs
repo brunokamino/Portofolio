@@ -63,7 +63,12 @@ impl Cache {
     // No heap allocation, frame transfer or observable host work inside a batch.
     // A bounded batch returns regularly to the ordinary VM safe point.
     #[inline(never)]
-    pub fn batch(&mut self, vm: &mut Vm<'_>, instructions: &mut u64) {
+    pub fn batch(
+        &mut self,
+        vm: &mut Vm<'_>,
+        instructions: &mut u64,
+        methods: &[Option<(usize, usize)>],
+    ) {
         let can_call = vm.frames.len() <= vm.call_limit;
         let frame = vm.frames.last_mut().unwrap();
         let code = frame
@@ -78,7 +83,52 @@ impl Cache {
             match op {
                 Op::LoadGlobal(i) => {
                     let Some(v) = &vm.globals[i] else { break };
-                    if let Value::Dict(id) = v {
+                    // Fold a chain of checked integer operations before materializing
+                    // the result. On a miss, resume at the first unconsumed opcode.
+                    if let Value::Int(n) = v {
+                        let mut acc = *n;
+                        let start = ip;
+                        while ip - start < 16 {
+                            let Some(Instruction {
+                                op: Op::Constant(k),
+                                ..
+                            }) = code.get(ip + 1)
+                            else {
+                                break;
+                            };
+                            let Value::Int(rhs) = vm.program.constants[*k] else {
+                                break;
+                            };
+                            let Some(next) = calc(code[ip + 2].op, acc, rhs) else {
+                                break;
+                            };
+                            acc = next;
+                            ip += 2;
+                        }
+                        cost += (ip - start) as u64;
+                        stack.push(Value::Int(acc));
+                    } else if let Value::List(id) = v {
+                        if let [Instruction {
+                            op: Op::LoadGlobal(b),
+                            ..
+                        }, Instruction {
+                            op: Op::StoreIndex, ..
+                        }, ..] = &code[ip + 1..]
+                        {
+                            if let Some(Value::Int(i)) = &vm.globals[*b] {
+                                if let Some(slot) = usize::try_from(*i)
+                                    .ok()
+                                    .and_then(|i| vm.heap.list_mut(*id).ok()?.get_mut(i))
+                                {
+                                    *slot = stack.pop().unwrap();
+                                    cost += 3;
+                                    ip += 3;
+                                    continue;
+                                }
+                            }
+                        }
+                        stack.push(v.clone());
+                    } else if let Value::Dict(id) = v {
                         if let [Instruction {
                             op: Op::Constant(k),
                             ..
@@ -102,8 +152,10 @@ impl Cache {
                                 }
                             }
                         }
+                        stack.push(v.clone());
+                    } else {
+                        stack.push(v.clone());
                     }
-                    stack.push(v.clone());
                 }
                 Op::LoadLocal(i) => {
                     let Some(v) = &frame.locals[i] else { break };
@@ -130,6 +182,13 @@ impl Cache {
                         break;
                     };
                     let Some(n) = calc(op, *x, *y) else { break };
+                    if let Op::StoreGlobal(slot) = code[ip + 1].op {
+                        stack.truncate(len - 2);
+                        vm.globals[slot] = Some(Value::Int(n));
+                        ip += 2;
+                        cost += 2;
+                        continue;
+                    }
                     stack.pop();
                     stack[len - 2] = Value::Int(n);
                 }
@@ -139,7 +198,11 @@ impl Cache {
                     else {
                         break;
                     };
-                    let Some(value) = vm.heap.list(*id).ok().and_then(|v| v.get(*i as usize))
+                    let Some(value) = vm
+                        .heap
+                        .list(*id)
+                        .ok()
+                        .and_then(|v| v.get(usize::try_from(*i).ok()?))
                     else {
                         break;
                     };
@@ -154,7 +217,7 @@ impl Cache {
                         .heap
                         .list_mut(*id)
                         .ok()
-                        .and_then(|v| v.get_mut(*i as usize))
+                        .and_then(|v| v.get_mut(usize::try_from(*i).ok()?))
                     else {
                         break;
                     };
@@ -162,18 +225,29 @@ impl Cache {
                     *slot = stack.pop().unwrap();
                 }
                 Op::GetAttr(k) => {
-                    let (Some(Value::Instance(id)), Value::Str(name)) =
+                    let (Some(Value::Instance(id)), Value::Str(_)) =
                         (stack.last(), &vm.program.constants[k])
                     else {
                         break;
                     };
-                    let Ok((_, Some(value))) = vm.heap.instance_attr(*id, name) else {
+                    let Ok((class, field)) = vm.heap.instance_attr(*id, vm.field_keys[k]) else {
                         break;
                     };
-                    stack[len - 1] = value;
+                    // Never reuse a bound receiver. Per-instance attributes shadow methods.
+                    stack[len - 1] = if let Some(value) = field {
+                        value
+                    } else {
+                        let Some(Some((owner, function))) = methods.get(k) else {
+                            break;
+                        };
+                        if *owner != class {
+                            break;
+                        }
+                        vm.program.classes[class].bind(class, *id, *function)
+                    };
                 }
                 Op::StoreAttr(k) => {
-                    let (Some(Value::Instance(id)), Value::Str(name)) =
+                    let (Some(Value::Instance(id)), Value::Str(_)) =
                         (stack.last(), &vm.program.constants[k])
                     else {
                         break;
@@ -181,7 +255,7 @@ impl Cache {
                     let id = *id;
                     stack.pop();
                     vm.heap
-                        .set_instance_attr(id, name, stack.pop().unwrap())
+                        .set_instance_attr(id, vm.field_keys[k], stack.pop().unwrap())
                         .expect("live instance");
                 }
                 Op::Call(1) if can_call => {
