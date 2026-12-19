@@ -445,6 +445,17 @@ impl Parser {
             let span = self.advance().span;
             return self.parse_try(span);
         }
+        if matches!(&self.current().kind, Kind::Name(s) if s == "protected")
+            && matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(Kind::Name(_)))
+        {
+            let span = self.advance().span;
+            let field = self.identifier("protected field")?;
+            self.expect(&Kind::Newline, "end of protected field")?;
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Typed(field, "$protected".into(), None),
+            });
+        }
         if let Some(stmt) = self.special_statement()? {
             return Ok(stmt);
         }
@@ -565,6 +576,7 @@ impl Parser {
             if decorators.iter().any(|d| d == "dataclass") {
                 data::expand(&mut body, span)?;
             }
+            data::overloads(&mut body)?;
             if generic {
                 data::bind(&mut body, span)?;
             }

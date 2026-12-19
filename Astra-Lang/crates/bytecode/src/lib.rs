@@ -453,6 +453,7 @@ pub struct Property {
 pub struct ClassRules {
     pub bases: Vec<usize>,
     pub order: Vec<usize>,
+    pub protected: Vec<(String, usize)>,
     pub sealed: bool,
     pub abstract_class: bool,
     pub required: Vec<String>,
@@ -469,8 +470,11 @@ impl ClassRules {
         let mut lists = vec![bases.to_vec()];
         for &i in bases {
             let c = &classes[i];
-            if c.rules.sealed || c.interface || !c.variants.is_empty() {
-                return Err("cannot extend final class, interface or enum".into());
+            if !c.variants.is_empty() {
+                return Err("cannot extend enum".into());
+            }
+            if c.rules.sealed || c.interface {
+                return Err("cannot extend final class or interface".into());
             }
             let mut line = vec![i];
             line.extend_from_slice(&c.rules.order);

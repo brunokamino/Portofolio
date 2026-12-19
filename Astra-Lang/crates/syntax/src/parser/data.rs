@@ -125,3 +125,58 @@ pub(super) fn bind(body: &mut [Stmt], span: Span) -> Result<(), Diagnostic> {
     }
     Ok(())
 }
+
+pub(super) fn overloads(body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+    use std::collections::BTreeMap;
+    let mut groups = BTreeMap::<String, (Span, Vec<String>, Vec<String>)>::new();
+    for stmt in body.iter_mut() {
+        let StmtKind::Def {
+            name,
+            params,
+            hints,
+            decorators,
+            defaults,
+            ..
+        } = &mut stmt.kind else {
+            continue;
+        };
+        if !matches!(decorators.as_slice(), [d] if d == "overload") {
+            continue;
+        }
+        if params.len() < 2 || params.len() > 9 || !defaults.is_empty() || name.starts_with("__") {
+            return Err(Diagnostic::new(stmt.span, "invalid overload signature"));
+        }
+        let (_, names, tests) = groups.entry(name.clone()).or_insert_with(|| (stmt.span, params.clone(), vec![]));
+        if names != params {
+            return Err(Diagnostic::new(stmt.span, "overloads need matching parameter names and arity"));
+        }
+        let mut checks = vec![];
+        for (n, hint) in params.iter().zip(&hints.params).skip(1) {
+            let Some(t @ ("int" | "str" | "bool" | "float" | "list" | "dict" | "bytes")) = hint.as_deref() else {
+                return Err(Diagnostic::new(stmt.span, "expected concrete overload type"));
+            };
+            checks.push(format!("type_name({n}) == \"{t}\""));
+        }
+        let test = checks.join(" and ");
+        if tests.contains(&test) || tests.len() >= 32 {
+            return Err(Diagnostic::new(stmt.span, "duplicate or excessive overload"));
+        }
+        *name = format!("__dispatch_{}_{}", name, tests.len());
+        tests.push(test);
+        decorators.clear();
+    }
+    for (name, (span, params, tests)) in groups {
+        // Only lexer-validated identifiers and fixed type names enter this dispatcher.
+        let mut src = format!("def {name}({}):\n", params.join(","));
+        let args = params[1..].join(",");
+        for (i, test) in tests.iter().enumerate() {
+            let receiver = &params[0];
+            src.push_str(&format!("    if {test}:\n        return {receiver}.__dispatch_{name}_{i}({args})\n"));
+        }
+        src.push_str("    raise TypeError(\"no matching overload\")\n");
+        let mut dispatcher = parse(&src)?.remove(0);
+        dispatcher.span = span;
+        body.push(dispatcher);
+    }
+    Ok(())
+}

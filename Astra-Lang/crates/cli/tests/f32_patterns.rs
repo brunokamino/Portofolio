@@ -258,3 +258,42 @@ b = V(4)
 print(((a+b)*2).x, a < b, a == V(3))"#;
     assert_eq!(run(src, false).unwrap(), "14 True True\n");
 }
+
+#[test]
+fn protected_access_and_inheritance() {
+    let src = r#"class Parent:
+    protected amount
+    def __init__(self):
+        self.amount = 12
+    @protected
+    def tax(self):
+        return self.amount + 1
+class Child(Parent):
+    def total(self):
+        return self.tax() + self.amount
+c = Child()
+print(c.total())
+"#;
+    assert_eq!(run(src, false).unwrap(), "25\n");
+    for field in ["amount", "tax"] {
+        assert!(run(&format!("{src}print(c.{field})"), false).is_err());
+    }
+}
+
+#[test]
+fn dispatch_by_signature() {
+    let src = r#"class Converter:
+    @overload
+    def convert(self, x: int):
+        return x + 10
+    @overload
+    def convert(self, x: str):
+        return x + "!"
+c = Converter()
+print(c.convert(2), c.convert("abc"))
+try:
+    c.convert(True)
+except TypeError:
+    print("invalid")"#;
+    assert_eq!(run(src, false).unwrap(), "12 abc!\ninvalid\n");
+}

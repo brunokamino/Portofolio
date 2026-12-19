@@ -40,6 +40,7 @@ pub fn compile_mode(
         namespace: None,
         module_ids: HashMap::new(),
         imported_types: HashMap::new(),
+        protected: HashMap::new(),
     };
     for name in sources.keys() {
         if NativeModule::from_name(name).is_some() {
@@ -182,6 +183,7 @@ struct Compiler {
     namespace: Option<String>,
     module_ids: HashMap<String, usize>,
     imported_types: HashMap<String, String>,
+    protected: HashMap<String, usize>,
 }
 impl Compiler {
     fn emit(&mut self, op: Op, span: Span) -> usize {
@@ -232,6 +234,9 @@ impl Compiler {
             .and_then(|scope| scope.slots.get(name).copied())
     }
     fn member_name(&self, name: &str) -> String {
+        if let Some(owner) = self.protected.get(name) {
+            return format!("$protected{owner}:{name}");
+        }
         if let Some(owner) = self.owner {
             if name.starts_with("__") && !name.ends_with("__") {
                 return format!("$private{owner}:{name}");
@@ -240,7 +245,7 @@ impl Compiler {
         name.to_owned()
     }
     fn attribute(&mut self, name: &str) -> usize {
-        if name.starts_with("__") && !name.ends_with("__") {
+        if self.protected.contains_key(name) || (name.starts_with("__") && !name.ends_with("__")) {
             return self.string_constant(&self.member_name(name));
         }
         self.string_constant(name)
@@ -372,6 +377,9 @@ impl Compiler {
     }
     fn statement(&mut self, stmt: &Stmt, module_level: bool) -> Result<(), Diagnostic> {
         let span = stmt.span;
+        if matches!(&stmt.kind, StmtKind::Typed(_, t, None) if t == "$protected") {
+            return Err(Diagnostic::new(span, "protected requires class scope"));
+        }
         if module_level && !self.imported_types.is_empty() {
             let mut bindings = LocalScope::default();
             bindings.collect(std::slice::from_ref(stmt));
@@ -620,6 +628,28 @@ impl Compiler {
                     contracts.push(i);
                 }
                 self.owner = Some(self.program.classes.len());
+                self.protected.clear();
+                for &i in &rules.bases {
+                    for (field, owner) in &self.program.classes[i].rules.protected {
+                        if self.protected.insert(field.clone(), *owner).is_some_and(|n| n != *owner) {
+                            return Err(Diagnostic::new(span, "ambiguous protected member"));
+                        }
+                    }
+                }
+                for child in body {
+                    let key = match &child.kind {
+                        StmtKind::Typed(n, t, None) if t == "$protected" => n,
+                        StmtKind::Def { name, decorators, .. }
+                            if matches!(decorators.as_slice(), [d] if d == "protected") => name,
+                        _ => continue,
+                    };
+                    if *interface || key.starts_with("__") {
+                        return Err(Diagnostic::new(child.span, "invalid protected declaration"));
+                    }
+                    self.protected.entry(key.clone()).or_insert(self.program.classes.len());
+                }
+                rules.protected = self.protected.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                rules.protected.sort();
                 let mut properties: Vec<astra_bytecode::Property> = vec![];
                 let mut statics = vec![];
                 let mut class_methods = vec![];
@@ -695,6 +725,7 @@ impl Compiler {
                             if !decorators.is_empty()
                                 && !is_static
                                 && !is_class
+                                && !matches!(decorators.as_slice(), [d] if d == "protected")
                                 && !required
                                 && !sealed
                                 && !getter
@@ -754,6 +785,7 @@ impl Compiler {
                             methods.push((member, id));
                         }
                         StmtKind::Pass => {}
+                        StmtKind::Typed(_, t, None) if t == "$protected" => {}
                         _ => {
                             return Err(Diagnostic::new(
                                 stmt.span,
@@ -764,6 +796,7 @@ impl Compiler {
                 }
                 self.base_class = None;
                 self.owner = None;
+                self.protected.clear();
                 for &index in &rules.order {
                     let parent = &self.program.classes[index];
                     let inherited = |id: usize| {
@@ -1385,7 +1418,7 @@ impl Compiler {
                             return;
                         }
                         self.emit_constant(Value::Class(base), span);
-                        let index = self.string_constant(n);
+                        let index = self.attribute(n);
                         self.emit(Op::GetAttr(index), span);
                         let parent = &self.program.classes[base];
                         let bound = !parent
