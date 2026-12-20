@@ -6,6 +6,7 @@ mod native;
 mod operations;
 mod parallel;
 mod quick;
+mod registers;
 use heap::Heap;
 pub use heap::HeapStats;
 
@@ -15,12 +16,12 @@ use std::{fmt, io::Write};
 // Cache function indices only. A class index into a Vec cannot be usize::MAX.
 #[derive(Clone, Copy)]
 struct MethodCache {
-    entries: [(usize, usize); 3],
+    entries: [(usize, usize); 4],
 }
 
 impl MethodCache {
     const EMPTY: Self = Self {
-        entries: [(usize::MAX, 0); 3],
+        entries: [(usize::MAX, 0); 4],
     };
 
     fn get(cache: &[Self], key: usize, class: usize) -> Option<usize> {
@@ -34,15 +35,12 @@ impl MethodCache {
     }
 
     fn insert(&mut self, class: usize, function: usize) {
-        // Keep two stable slots and one rolling slot. FIFO would miss on every
-        // call when four classes alternate at the same site.
-        let slot = if self.entries[0].0 == usize::MAX {
-            0
-        } else if self.entries[1].0 == usize::MAX {
-            1
-        } else {
-            2
-        };
+        // Three stable slots plus a rolling tail for more than four classes.
+        let slot = self
+            .entries
+            .iter()
+            .position(|e| e.0 == class || e.0 == usize::MAX)
+            .unwrap_or(self.entries.len() - 1);
         self.entries[slot] = (class, function);
     }
 }
@@ -1658,8 +1656,11 @@ mod dispatch_tests {
         cache[0].insert(3, 43);
         assert_eq!(MethodCache::get(&cache, 0, 0), Some(10));
         assert_eq!(MethodCache::get(&cache, 0, 1), Some(11));
-        assert_eq!(MethodCache::get(&cache, 0, 2), None);
+        assert_eq!(MethodCache::get(&cache, 0, 2), Some(42));
         assert_eq!(MethodCache::get(&cache, 0, 3), Some(43));
+        cache[0].insert(4, 44);
+        assert_eq!(MethodCache::get(&cache, 0, 3), None);
+        assert_eq!(MethodCache::get(&cache, 0, 4), Some(44));
         assert_eq!(MethodCache::get(&cache, 1, 2), None);
     }
 }

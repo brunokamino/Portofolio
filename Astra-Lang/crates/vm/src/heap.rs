@@ -152,6 +152,8 @@ pub struct HeapStats {
 }
 pub struct Heap {
     pub(super) array_limit: usize,
+    // Only one reclaimed, pointer-free numeric buffer. Never holds VM roots.
+    spare_array: std::sync::Mutex<Option<astranum::Array>>,
     objects: Vec<Option<Object>>,
     free: Vec<usize>,
     marks: Vec<bool>,
@@ -165,6 +167,7 @@ impl Default for Heap {
     fn default() -> Self {
         Self {
             array_limit: 64 * 1024 * 1024,
+            spare_array: Default::default(),
             objects: Vec::new(),
             free: Vec::new(),
             marks: vec![],
@@ -341,6 +344,9 @@ impl Heap {
             if let Some(object) = slot.take() {
                 if let Object::Array(a) = object {
                     self.stats.array_bytes -= a.bytes();
+                    if a.bytes() > 0 && a.bytes() <= 512 * 1024 {
+                        *self.spare_array.get_mut().expect("private heap") = Some(a);
+                    }
                 }
                 self.free.push(id);
                 self.stats.live_objects -= 1;

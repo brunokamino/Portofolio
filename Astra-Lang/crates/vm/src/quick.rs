@@ -48,6 +48,7 @@ pub(super) struct Cache {
     fields: Vec<Option<usize>>,
     functions: Vec<Option<Vec<(Op, i64)>>>,
     plans: Vec<Option<Method>>,
+    registers: Vec<Option<registers::Plan>>,
     pub hits: u64,
 }
 fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
@@ -165,6 +166,24 @@ fn reduce_range(
     completed * (6 + 2 * count as u64)
 }
 
+fn evaluate(plan: &registers::Plan, args: &[Value]) -> Option<i64> {
+    if plan.arity != args.len() {
+        return None;
+    }
+    let mut regs = [0i64; registers::SIZE];
+    for (dst, arg) in regs.iter_mut().zip(args) {
+        let Value::Int(n) = arg else { return None };
+        *dst = *n;
+    }
+    for (i, step) in plan.steps.iter().enumerate() {
+        regs[plan.arity + i] = match *step {
+            registers::Step::Literal(n) => n,
+            registers::Step::Binary(op, x, y) => calc(op, regs[x], regs[y])?,
+        };
+    }
+    Some(regs[plan.result])
+}
+
 impl Cache {
     pub fn warm(p: &Program) -> Self {
         let functions = p
@@ -202,6 +221,7 @@ impl Cache {
         Self {
             fields: vec![None; p.constants.len().min(2048)],
             functions,
+            registers: p.functions.iter().take(1024).map(|f| registers::Plan::lower(f, p)).collect(),
             plans: if p.classes.is_empty() {
                 vec![]
             } else {
@@ -538,6 +558,15 @@ impl Cache {
                     };
                     stack[first] = result;
                     cost += vm.program.functions[function].code.len() as u64;
+                }
+                Op::Call(argc @ 2..=4) if can_call => {
+                    let first = len - argc - 1;
+                    let Value::Function(id) = stack[first] else { break };
+                    let Some(Some(plan)) = self.registers.get(id) else { break };
+                    let Some(value) = evaluate(plan, &stack[first + 1..]) else { break };
+                    cost += vm.program.functions[id].code.len() as u64;
+                    stack.truncate(first);
+                    stack.push(Value::Int(value));
                 }
                 Op::Call(1) if can_call => {
                     let (Value::Function(id), Value::Int(x)) = (&stack[len - 2], &stack[len - 1])
