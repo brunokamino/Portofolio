@@ -167,6 +167,7 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     Sqlite3InTransaction => (Sqlite3, "in_transaction"),
     Sqlite3QueryLimited => (Sqlite3, "query_limited"),
     DataJoin => (AstraData, "join"),
+    DataOrderBy => (AstraData, "order_by"),
 }
 
 impl NativeModule {

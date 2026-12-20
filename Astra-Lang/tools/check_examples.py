@@ -23,12 +23,12 @@ def verify_examples(folder):
     for path in samples:
         shutil.copyfile(path, folder / path.name)
     for path in samples:
-        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27", "pagamentos32", "contas32", "data_db_batches"} else []
+        flags = ["--types"] if path.stem in {"contas19", "tipos18", "fluxo20", "bibliotecas25", "fluxo27", "pagamentos32", "contas32", "data_db_batches", "data_order_bulk"} else []
         invoke(folder, "check", path.name, *flags)
         invoke(folder, "build", path.name, *flags)
         if path.name == "button.astra":
             continue
-        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32", "pedido_jit", "data_db_batches"} else []
+        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32", "pedido_jit", "data_db_batches", "data_order_bulk"} else []
         result = invoke(folder, "run", path.name, *flags, *permissions)
         if path.stem == "pedido_jit" and result != "3870\n":
             raise ValueError(f"unexpected SQLite result: {result!r}")
@@ -46,6 +46,11 @@ def verify_examples(folder):
             "Transacao preservada: True 4\n"
         ):
             raise ValueError(f"unexpected AstraData/AstraDB result: {result!r}")
+        if path.stem == "data_order_bulk" and result != (
+            "Inseridos: 4\nUpsert: 2\nAtualizados: 1\nExcluidos: 1\n"
+            "[5, 1, 3, 2]\nSQL confere: True\nCampo preservado: original\nTransacao: True\n"
+        ):
+            raise ValueError(f"unexpected bulk CRUD/order_by result: {result!r}")
         for args in [[path.with_suffix(".astc").name], [path.name, *flags, "--no-specialize"]]:
             if invoke(folder, "run", *args, *permissions) != result:
                 raise ValueError(f"output differs for {path.name}, {args}")

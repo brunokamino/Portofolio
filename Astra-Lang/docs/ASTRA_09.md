@@ -53,6 +53,11 @@ recuperáveis como `ValueError`; limite de passos da VM continua fatal.
 `count(campo)` requer a VM atualizada e usa o tipo interno `count_nonnull` no
 plano ASTC 9, para uma VM antiga rejeitá-lo em vez de confundi-lo com `count()`.
 
+Para ordenação por várias colunas, use `astra.data.order_by(rows, fields,
+descending=False)`. Ela aceita até oito campos e direções individuais,
+preserva empates e mantém as referências às linhas. Essa API é separada do
+`order by` de uma coluna da sintaxe de consulta. [Uso e limites](DADOS_BANCOS.md#ordenação-por-várias-colunas).
+
 Os operadores `.+`, `.-`, `.*` e `./` calculam elemento a elemento em listas numéricas do mesmo tamanho. Um escalar pode ocupar qualquer lado. Por exemplo, `10 .- [1, 3]` produz `[9, 7]`. Essas operações não exigem SIMD.
 
 ## Coleções

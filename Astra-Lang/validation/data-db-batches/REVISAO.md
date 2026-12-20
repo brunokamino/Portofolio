@@ -57,13 +57,15 @@ As alterações foram isoladas na branch `astra/data-db-batches-v1`.
 
 ## Validação funcional
 
-As três suítes novas somam **35 testes**:
+As cinco suítes novas somam **54 testes**:
 
 | Suíte | Testes | Cobertura principal |
 |---|---:|---|
 | `f35_database` | 14 | Tipos e alias, lotes, constraints, transação externa, CTE/trigger, limites agregados, prefixo, permissões e orçamento com banco persistente |
 | `f36_data` | 13 | Nulos, agregações/filtros contra SQLite, ordenação estável, Decimal, comparação acima de 2^53, planos decodificados e orçamento fatal |
 | `data_db_integration` | 8 | Chave composta, ordem/identidade, limites de join, custo de campos longos, SQL diferencial, DAO.one e lote/paginação ORM |
+| `f35_bulk_orm` | 9 | Update/delete/upsert em lote, constraints e FK, transação externa, chave UNIQUE, defaults, colunas não mapeadas, validação e limite de 10 mil itens |
+| `f36_order_by` | 10 | Ordenação composta versus SQLite, direções, nulos, estabilidade/identidade, tipos exatos, limites de linhas/bytes e orçamento |
 
 Os helpers fazem encode/decode de ASTC, usam GC com limiar 1 e confrontam
 especialização ligada e desligada. Também foram executadas as suítes existentes
@@ -72,25 +74,40 @@ especialização ligada e desligada. Também foram executadas as suítes existen
 Comando direcionado:
 
 ```sh
-cargo test --locked -p astra --test f35_database --test f36_data --test data_db_integration --test f16 --test language09 --test f32_patterns --test native29
+cargo test --locked -p astra --test f35_database --test f36_data --test data_db_integration --test f35_bulk_orm --test f36_order_by --test f16 --test language09 --test f32_patterns --test native29
 ```
 
 O exemplo `examples/data_db_batches.astra` está integrado a
 `tools/check_examples.py`: fonte, ASTC e especialização desligada devem produzir
-a mesma saída, com tipos e permissão de banco habilitados.
+a mesma saída, com tipos e permissão de banco habilitados. O segundo exemplo,
+`examples/data_order_bulk.astra`, verifica update/delete/upsert, uma coluna
+não mapeada preservada e ordenação de carteira/valor/id confrontada com SQL.
+
+### Continuação solicitada durante a CI
+
+O primeiro commit, `4e002caea306b5466e3018c9577d80d5461bb6cf`, recebeu
+**14/14 checks e 7/7 workflows com sucesso**, confirmados às **20h17 de
+Brasília**. A continuação na mesma PR acrescenta três operações em lote no ORM
+e `astradata.order_by`, com 19 testes adicionais aos 35 do primeiro bloco.
+
+O upsert conserva a semântica SQLite: UNIQUE nullable não dá identidade a
+None, e uma coluna não mapeada NOT NULL sem DEFAULT pode impedir a tentativa
+de INSERT antes do caminho de atualização. A ordenação usa uma arena plana
+de referências e passes estáveis, sem cópias dos textos nem mutação da entrada.
+O orçamento de comparações é estimado antecipadamente; não é um teto de CPU.
 
 ### Gate completo local
 
-Concluído em **20/12/2026, 20h09 de Brasília**, com
+Concluído em **20/12/2026, 20h23 de Brasília**, com
 `python3 tools/release_check.py` retornando código zero:
 
 - Estrutura UTF-8, manifests, dependências e lockfile verificados.
 - `cargo fmt --all -- --check` e Clippy de todos os targets, com `-D warnings`.
-- **746 testes Rust em debug e 746 em release**, sem falhas ou ignorados.
+- **765 testes Rust em debug e 765 em release**, sem falhas ou ignorados.
 - Quatro testes do harness de benchmarks existente e dois do adaptador ODBC.
 - Verificação funcional do catálogo e sete grupos de regressão do gerenciador.
 - Build release do workspace e benchmark geral existente com 21 repetições.
-- 33 exemplos checados e compilados; 32 comparados em três modos. O exemplo
+- 34 exemplos checados e compilados; 33 comparados em três modos. O exemplo
   gráfico restante não é aberto pelo gate.
 - 22 trechos do guia checados, 21 saídas verificadas e cinco exemplos do guia
   nativo executados, incluindo o lote SQLite atualizado e HTTP local.
@@ -111,7 +128,7 @@ mínimos/máximos, contadores e hashes dos executáveis. O script é
   fontes/manifests de crates contra `7141655`; apenas packages.rs, registry.rs
   e project.rs diferem. VM, parser, compilador, stdlib e kernels exercitados
   são equivalentes. Isso não faz do binário uma compilação exata de `7141655`.
-- Candidato: base `7141655` com as mudanças F35/F36, também release, mesma
+- Candidato: continuação de `4e002ca` com as mudanças F35/F36, também release, mesma
   toolchain. SHA-256 identifica os artefatos exatos no JSON. O harness copia
   os executáveis antes das amostras para uma recompilação não alterar a rodada.
 - Um aquecimento e cinco amostras por variante, em processos/bancos novos,
@@ -144,64 +161,70 @@ python3 tools/benchmark_data_db.py --candidate-exe target/release/astra --baseli
 
 ## Resultados de desempenho
 
-Rodada final em **20/12/2026, 20h08 de Brasília**, Linux x86_64, Rust 1.100.1,
+Rodada final em **20/12/2026, 20h22 de Brasília**, Linux x86_64, Rust 1.100.1,
 SQLite incorporado 3.45.0 e Python 3.12.16 no harness. **18 cenários,
 240 amostras medidas e 48 aquecimentos, todos aprovados**, sem divergência
 nas validações. Candidato medido:
-`2a24bc9994917c8e0a852460402ee09a9abe4785d259e019c3b942a57487062e` (SHA-256).
+`01027e185e929b7847708bc1ec0f15b71627606a98f14230ce4ba70d1aa8e1c9` (SHA-256).
 
-Tempos abaixo são medianas. "Operação" exclui preparação e validação;
-"processo" inclui ambas, compilação/importação, impressão e encerramento.
-Os fatores dividem a mediana anterior pela nova mediana.
+Tempos abaixo são medianas. Operação exclui preparação e validação;
+processo inclui ambas, compilação/importação, impressão e encerramento.
+Os fatores dividem a mediana anterior pela nova mediana. A matriz mede
+inserção SQLite e join; order_by e os novos métodos update/delete/upsert
+do ORM foram validados funcionalmente, sem benchmark específico nesta entrega.
 
 ### SQLite: execute individual anterior versus lote de 1.000
 
 | Registros | Armazenamento | Operação anterior → lote (ms) | Fator na operação | Processo anterior → lote (ms) | Fator no processo |
 |---|---|---:|---:|---:|---:|
-| 1.000 | Memória | 2,223 → 0,579 | 3,84× | 5,864 → 4,061 | 1,44× |
-| 1.000 | Arquivo | 4,754 → 2,447 | 1,94× | 10,429 → 8,489 | 1,23× |
-| 10.000 | Memória | 21,566 → 5,371 | 4,02× | 34,302 → 17,993 | 1,91× |
-| 10.000 | Arquivo | 24,336 → 9,031 | 2,69× | 40,626 → 29,917 | 1,36× |
-| 50.000 | Memória | 123,876 → 28,809 | 4,30× | 201,779 → 95,745 | 2,11× |
-| 50.000 | Arquivo | 114,443 → 31,845 | 3,59× | 171,649 → 88,494 | 1,94× |
+| 1.000 | Memória | 2,221 → 0,562 | 3,95× | 5,867 → 4,403 | 1,33× |
+| 1.000 | Arquivo | 4,418 → 2,608 | 1,69× | 10,289 → 9,485 | 1,08× |
+| 10.000 | Memória | 21,671 → 5,336 | 4,06× | 34,674 → 18,631 | 1,86× |
+| 10.000 | Arquivo | 25,454 → 9,791 | 2,60× | 40,736 → 24,983 | 1,63× |
+| 50.000 | Memória | 107,782 → 27,206 | 3,96× | 161,222 → 81,077 | 1,99× |
+| 50.000 | Arquivo | 114,569 → 32,089 | 3,57× | 177,052 → 86,694 | 2,04× |
 
 Todas as variantes usam uma transação externa, evitando confundir batching
 com redução de commits. Os lotes de 100 e o execute individual do candidato
 também foram medidos e estão no JSON.
 
-**O ganho tem custo de memória.** Em 50.000 linhas, lote de 1.000 elevou o RSS
-mediano de 27.080 para 29.060 KiB em memória (+7,3%) e de 26.992 para
-29.196 KiB em arquivo (+8,2%). O lote de 100 usou respectivamente 27.396 e
-27.384 KiB, com tempos de 39,704 e 37,682 ms: é uma alternativa quando o pico
-de memória importa mais que o menor tempo medido.
+**Há custo de memória nos lotes.** Para 50.000 linhas:
 
-O caminho de execute individual não melhorou uniformemente: em arquivo com
-10.000 linhas, a mediana subiu de 24,336 para 26,344 ms (+8,25%), com faixas
-sobrepostas de 23,729–26,804 e 23,872–27,581 ms. Em outros casos a diferença
-mudou de sinal. Estas amostras não sustentam uma afirmação de ausência de
-regressão de desempenho. Houve também uma amostra de 47,689 ms no lote de
-1.000 em arquivo com 10.000 linhas, preservada no relatório.
+| Armazenamento | RSS anterior (KiB) | RSS lote 1.000 (KiB) | Variação | RSS lote 100 (KiB) | Operação lote 100 (ms) |
+|---|---:|---:|---:|---:|---:|
+| Memória | 27.108 | 29.016 | 7,04% | 27.416 | 31,621 |
+| Arquivo | 27.056 | 29.080 | 7,48% | 27.428 | 36,889 |
+
+Um lote menor é uma alternativa quando o pico de memória importa mais que
+o menor tempo medido. O caminho de execute individual não melhorou
+uniformemente. A tabela abaixo mostra a variação da mediana do candidato
+sem batching contra o execute individual anterior; valores positivos indicam
+maior tempo na amostra. As faixas completas estão no JSON, e cinco medições
+não sustentam uma afirmação de ausência de toda regressão de desempenho.
+
+| Registros | Memória: variação da operação individual | Arquivo: variação da operação individual |
+|---|---:|---:|
+| 1.000 | +3,90% | −1,74% |
+| 10.000 | +2,97% | −1,65% |
+| 50.000 | +1,85% | +0,68% |
 
 ### Join: 50.000 linhas de cada lado
 
 | Chaves / modo | Operação anterior → nativa (ms) | Fator na operação | Fator no processo | RSS anterior → nativo (KiB) |
 |---|---:|---:|---:|---:|
-| Únicas / inner | 175,447 → 34,266 | 5,12× | 1,77× | 69.288 → 56.780 (−18,1%) |
-| Únicas / left | 165,153 → 36,675 | 4,50× | 1,75× | 71.724 → 59.216 (−17,4%) |
-| Duplicadas / inner | 162,157 → 40,182 | 4,04× | 1,49× | 74.492 → 77.132 (+3,54%) |
-| Duplicadas / left | 175,156 → 39,834 | 4,40× | 1,61× | 75.640 → 78.416 (+3,67%) |
+| Únicas / inner | 185,887 → 34,104 | 5,45× | 1,87× | 69.360 → 56.888 (−17,98%) |
+| Únicas / left | 152,567 → 33,319 | 4,58× | 1,67× | 71.672 → 59.252 (−17,33%) |
+| Duplicadas / inner | 168,405 → 42,730 | 3,94× | 1,59× | 74.456 → 77.172 (+3,65%) |
+| Duplicadas / left | 155,019 → 54,605 | 2,84× | 1,38× | 75.676 → 78.412 (+3,62%) |
 
 Os casos duplicados usam até duas linhas por chave: retornaram 89.163 pares
 no inner e 92.105 no left, abaixo do teto de 100.000. Cada par e sua ordem
-foram verificados, incluindo os sem correspondência. Com 10.000 linhas por
-lado, os fatores na operação variaram de 3,82× a 6,36×; com 1.000, de 5,04×
-a 6,44×. O JSON mantém as amostras e os fatores de processo correspondentes.
+foram verificados, incluindo os sem correspondência. As massas menores e
+suas amostras também estão no JSON.
 
-Durante a revisão, o índice foi liberado antes da materialização dos pares.
-Uma comparação pareada de desenvolvimento mostrou redução de RSS de cerca
-de 8,8–8,9% nos casos únicos e 3,6–3,7% nos duplicados frente ao primeiro
-candidato nativo. A tabela acima já usa o código final e mantém explícito
-que os casos duplicados ainda consomem mais RSS que a baseline.
+O código final libera o índice antes de materializar a saída. A redução
+das alocações contadas pela VM não implica redução uniforme de RSS: os joins
+com duplicatas ainda consomem mais memória que a baseline.
 
 Esses números comparam **duas versões da Astra**, sem JIT opcional. Python
 apenas conduz a medição. Não são uma comparação contra CPython ou Rust puro,

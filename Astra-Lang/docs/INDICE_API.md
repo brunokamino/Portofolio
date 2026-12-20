@@ -12,9 +12,9 @@ As funções abaixo seguem a tabela de símbolos da VM desta revisão. Use `impo
 
 ## astradata
 
-`astradata.join`
+`astradata.join` · `astradata.order_by`
 
-O wrapper `astra.data.join` preserva argumentos nomeados. [Contrato e limites](DADOS_BANCOS.md).
+Os wrappers `astra.data.join` e `astra.data.order_by` preservam argumentos nomeados. [Contrato e limites](DADOS_BANCOS.md).
 
 ## astradb
 

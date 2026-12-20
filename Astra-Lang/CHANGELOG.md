@@ -2,6 +2,12 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Continuação AstraData/AstraDB · PR #28 · 20/12/2026 · 20h18 de Brasília
+
+- ORM ampliado com `update_many`, `delete_many` e `upsert_many`, reutilizando os lotes transacionais. Upsert exige chave única e preserva colunas não mapeadas pela entidade.
+- `astra.data.order_by` oferece ordenação nativa por até oito colunas, direções individuais, nulos e estabilidade nos empates, preservando a entrada e as referências às linhas.
+- Novo exemplo de operações em lote e ordenação comparada com SQL, integrado à verificação de fonte/ASTC/especialização. [Contratos e exemplos](docs/DADOS_BANCOS.md).
+
 ### AstraData e AstraDB · F35/F36 · 20/12/2026 · 20h05 de Brasília
 
 - `astradb` identifica a ponte SQLite existente. Incluídos `executemany` nativo com savepoint, `in_transaction` e `query_limited`. DAO.one lê até duas linhas; o ORM oferece `insert_many` e paginação `page_after` por chave estável.

@@ -30,6 +30,7 @@ db.close(c)
 - `Table(c, classe, tabela, chave)` usa nomes simples ASCII e uma chave única definida no banco. `insert`, `update` e `delete` devolvem a contagem do SQLite. `insert_many(objects)` recebe até 10.000 entidades, valida o lote e usa `executemany` nativo; células e bytes têm limites adicionais. A atualização grava todos os campos exceto a chave. `find` retorna uma instância ou None e rejeita resultados duplicados.
 - `where(campo, operador, valor, limit=100)` gera uma consulta com projeção, filtro, ordenação por chave e limite. Permite =, !=, <, <=, > e >=. None com = e != gera IS NULL e IS NOT NULL. Os valores usam parâmetros. Selecione a chave e o esquema no código confiável. As migrações são explícitas, descritas abaixo; não há rastreamento de mudanças, relações automáticas, tradução de AST arbitrária ou driver SQL Server na VM.
 - `page_after(after, limit=100)` lê em ordem crescente de uma chave única, não nula e estável. Use `None` na primeira página e a última chave inteira/textual nas seguintes. O SQL usa comparação parametrizada e LIMIT, sem OFFSET. Chamadas separadas não garantem snapshot; a aplicação controla a transação. [Exemplo e contratos](DADOS_BANCOS.md).
+- `update_many(objects)`, `delete_many(keys)` e `upsert_many(objects)` completam as operações em lote. Usam parâmetros e o mesmo savepoint de `executemany`. Update não insere chaves ausentes; upsert exige UNIQUE/PRIMARY KEY real e preserva as colunas não mapeadas. Os limites de 10 mil itens, células e bytes continuam em vigor. [Exemplo de lotes e ordenação](../examples/data_order_bulk.astra).
 - Os limites SQLite de 10 mil linhas e 100 mil células continuam em vigor. O ORM é síncrono e materializa a página. Não use esta versão para executar gravações de produção sem testes e transações adequadas.
 
 ## Classes, métodos e contratos
@@ -109,6 +110,10 @@ O limite padrão e máximo é 100 mil pares; os textos das chaves têm teto agre
 de 8 MiB. Erros de esquema ou excesso geram ValueError, sem truncamento.
 [Limites, orçamento e exemplo composto](DADOS_BANCOS.md#astradata-join-em-rust-e-nulos).
 Faça a junção no banco quando a entrada não couber em memória.
+
+`astra.data.order_by(rows, fields, descending=False)` ordena por 1 a 8 campos
+em ordem de prioridade, com direções individuais, nulos e empates estáveis.
+Retorna referências às linhas em uma lista nova. [Contrato e orçamento](DADOS_BANCOS.md#ordenação-por-várias-colunas).
 
 ## Integração de classes com consultas
 

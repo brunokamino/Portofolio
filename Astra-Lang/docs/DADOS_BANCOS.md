@@ -52,6 +52,9 @@ um driver para outro banco.
 | `SQLiteDAO.in_transaction()` | Consulta o estado da conexão compartilhada. |
 | `SQLiteDAO.one(sql, params)` | Lê no máximo duas linhas: retorna `None`, uma linha ou lança `ValueError` por duplicidade. |
 | `Table.insert_many(objects)` | Valida uma lista de entidades mapeadas e grava com o lote nativo. |
+| `Table.update_many(objects)` | Atualiza todos os campos mapeados, exceto a chave, para cada entidade. Chaves inexistentes não inserem linhas. |
+| `Table.delete_many(keys)` | Exclui por uma lista de chaves parametrizadas. Chaves inexistentes não contam como alterações. |
+| `Table.upsert_many(objects)` | Insere entidades novas ou atualiza os campos mapeados das existentes por uma chave UNIQUE/PRIMARY KEY. |
 | `Table.page_after(after, limit=100)` | Materializa uma página em ordem crescente da chave. `None` inicia a leitura; depois passe a última chave recebida. |
 
 ### Transações e limites
@@ -105,6 +108,36 @@ não criam um snapshot por conta própria. A aplicação deve controlar a
 consistência quando há alterações concorrentes. Cada página segue os limites
 SQLite de linhas, células e bytes.
 
+### Atualização, exclusão e upsert em lotes
+
+As quatro operações `insert_many`, `update_many`, `delete_many` e `upsert_many`
+usam o mesmo núcleo `executemany`, seus limites e seu savepoint. O ORM valida
+a lista e mapeia os parâmetros antes de iniciar a gravação do lote. O retorno
+é a soma das contagens SQLite, não uma contagem de chaves distintas.
+
+`upsert_many` exige que a chave de Table tenha uma restrição UNIQUE ou PRIMARY
+KEY no banco. A operação usa `ON CONFLICT(chave) DO UPDATE`: atualiza os campos
+mapeados, exceto a chave, e preserva colunas que não fazem parte da entidade.
+Linhas novas recebem os defaults do esquema nessas colunas. Se a entidade só
+tem a chave, conflitos usam `DO NOTHING`. Entradas repetidas são processadas
+em ordem e podem alterar a mesma linha mais de uma vez. Restrições de outras
+colunas continuam válidas; uma falha desfaz o lote segundo as regras acima.
+
+Para identidade por chave, impeça nulos no esquema: UNIQUE nullable permite
+várias linhas com NULL, e um upsert com chave None pode inserir outra linha.
+A tentativa de INSERT também precisa satisfazer as restrições de colunas não
+mapeadas; uma coluna NOT NULL sem DEFAULT pode causar erro antes do conflito,
+mesmo quando a chave já existe. Essas regras seguem o SQLite.
+
+`update_many` exige pelo menos um campo além da chave. Não insere chaves
+ausentes. `delete_many` recebe as próprias chaves; valores inexistentes não
+produzem alterações. A aplicação continua dona da transação externa.
+
+Execute `astra run examples/data_order_bulk.astra --types --allow-db` para
+ver as três operações e uma ordenação composta confrontada com SQL. O
+[exemplo](../examples/data_order_bulk.astra) também verifica que o upsert
+preserva uma coluna do banco não mapeada pela classe.
+
 ## AstraData: join em Rust e nulos
 
 `from astra.data import join` mantém a assinatura e os argumentos nomeados.
@@ -137,6 +170,35 @@ e 8 MiB somando os textos das chaves de todas as linhas dos dois lados**.
 silenciosamente. Chaves repetidas também contam no limite de bytes. Os nomes
 dos campos têm um teto separado de 8 MiB somando os seletores dos dois lados;
 seu custo de consulta é cobrado por linha, antes de cada busca no dicionário.
+
+### Ordenação por várias colunas
+
+```astra
+from astra.data import order_by
+ordenadas = order_by(registros, ["carteira", "valor", "id"], descending=[False, True, False])
+```
+
+`order_by(rows, fields, descending=False)` usa o kernel `astradata.order_by`.
+Passe um nome de campo ou uma lista/tupla de 1 a 8 nomes textuais. Um booleano
+em `descending` vale para todos os campos; uma lista/tupla de booleanos define
+uma direção por campo, com a mesma quantidade de elementos.
+
+A precedência segue a ordem de `fields`. Empates em todos os campos preservam
+a ordem original. None vem primeiro em ASC e por último em DESC. A função
+retorna uma lista nova referindo-se aos dicionários originais; a ordem da
+entrada não é alterada. Chaves de ordenação aceitam int, float, Decimal, str e
+None, com famílias comparáveis por coluna. Campo ausente ou valores
+incompatíveis geram ValueError.
+São usadas as comparações padrão da Astra, sem collations SQL personalizadas.
+
+Limites: 100.000 linhas em lista/tupla de dicionários, 8 campos, 8 MiB de
+valores textuais selecionados e teto separado de 8 MiB para os seletores.
+As referências às chaves ficam em uma arena plana durante a operação, sem
+copiar os textos. Os passes estáveis vão do último campo ao primeiro. O
+orçamento cobra leituras, ordenação e uma estimativa conservadora do trabalho
+sobre texto antes de cada passe; erro de orçamento continua fatal. Isso não
+define um limite estrito de CPU. Não há armazenamento colunar persistente
+nessa arena temporária.
 
 ### Consultas em memória
 

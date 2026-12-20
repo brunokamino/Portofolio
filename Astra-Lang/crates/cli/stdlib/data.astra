@@ -4,3 +4,7 @@ import astradata as native
 # A list of fields selects a composite key. Any None component does not match.
 def join(left, right, left_key, right_key, how="inner", limit=100000):
     return native.join(left, right, left_key, right_key, how, limit)
+
+# First field has highest priority. Rows remain shared with the source sequence.
+def order_by(rows, fields, descending=False):
+    return native.order_by(rows, fields, descending)
