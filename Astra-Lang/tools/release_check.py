@@ -22,6 +22,9 @@ run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "
 for flags in [[], ["--release"]]:
     run("cargo", "test", "--locked", "--workspace", *flags)
 run("cargo", "build", "--locked", "--workspace", "--release")
+runtime = root / "target" / "release" / ("astra.exe" if sys.platform == "win32" else "astra")
+run(sys.executable, "tools/check_registry.py", str(runtime))
+run(sys.executable, "tools/check_registry_failures.py", str(runtime))
 for case in ["hello", "fibonacci", "stdlib", "exceptions", "automation", "collections", "roadmap07", "declarations", "total", "relatorio09", "contas09", "paralelo09", "fabrica15", "tipos18", "contas19"]:
     run("cargo", "run", "--locked", "--release", "-p", "astra", "--", "run", f"examples/{case}.astra")
 run(sys.executable, "tools/benchmark.py", "--skip-build", "--runs", "21")

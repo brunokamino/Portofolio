@@ -1,6 +1,6 @@
 # Guia de projetos e janelas
 
-Esta é a prévia do PR #26. Os comandos novos exigem uma compilação desse PR. A prévia distribuída no PR #25 ainda não os reconhece.
+Projetos e formulários estão disponíveis desde o PR #26. Para instalar pelo nome, compile a revisão com suporte ao catálogo. A prévia distribuída no PR #25 ainda não os reconhece.
 
 ## Primeiros passos
 
@@ -119,7 +119,85 @@ O programa imprime `42`. O arquivo `astra.lock` registra caminho e SHA-256. Guar
 | `astra update taxas` | Após revisar as mudanças no fonte local, fixa seu novo conteúdo. |
 | `astra remove taxas` | Retira a referência do arquivo de versões. Preserva o fonte e o cache. |
 
-Os módulos são arquivos individuais dentro do projeto. A resolução é local. Ainda não há catálogo remoto nem resolução automática de versões transitivas.
+Os módulos adicionados por caminho são arquivos individuais dentro do projeto. O catálogo é uma opção adicional para instalar módulos pelo nome.
+
+## Instalar bibliotecas pelo nome
+
+O gerenciador de catálogo é uma prévia posterior ao PR #26. Para conferir se a sua VM tem o recurso, procure `NAME==X.Y.Z` em `astra --help`. Esta primeira adoção exige um executável que inclua o novo comando. Depois, os módulos compatíveis escritos em Astra podem ser atualizados sem reinstalar a linguagem.
+
+Dentro da pasta de um projeto, instale duas bibliotecas de uso geral.
+
+```sh
+astra install itertools
+astra install collections==1.0.0
+astra list
+astra verify
+```
+
+Salve em `main.astra` e execute `astra run`.
+
+```astra
+import itertools
+import collections
+
+print(itertools.batched([1, 2, 3, 4, 5], 2))
+print(itertools.accumulate([100, -20, 5]))
+print(collections.counter(["ADM", "CL", "ADM"])["ADM"])
+```
+
+```text
+[[1, 2], [3, 4], [5]]
+[100, 80, 85]
+2
+```
+
+| Função | Resultado |
+| --- | --- |
+| `itertools.batched(valores, tamanho)` | Separa lotes consecutivos e conserva o último lote incompleto. |
+| `itertools.pairwise(valores)` | Devolve pares consecutivos. |
+| `itertools.accumulate(valores, initial=0)` | Soma os valores progressivamente a partir do saldo inicial. |
+| `itertools.chain(grupos)` | Concatena as sequências de uma coleção. |
+| `collections.counter(valores)` | Conta ocorrências por chave. |
+| `collections.group_by(linhas, coluna)` | Agrupa dicionários por valor da coluna. |
+| `collections.unique(valores)` | Mantém a primeira ocorrência de cada chave na ordem de entrada. |
+
+Esses módulos opcionais, inspirados na biblioteca padrão de Python, materializam listas e dicionários em memória. Use sequências finitas e chaves que possam ser usadas em dicionários. Pacotes Python do PyPI não são aceitos.
+
+### Como atualizar e voltar atrás
+
+- `astra install itertools` escolhe a versão compatível mais recente na primeira instalação. Repetir o comando respeita a versão já fixada.
+- `astra update itertools` procura uma versão mais recente compatível. A partir de 1.0.0, conserva a série principal: 1.10.0 vem depois de 1.2.0, mas não avança para 2.0.0. Em versões experimentais, 0.2.3 pode avançar dentro de 0.2, e 0.0.3 permanece fixada. Para atravessar esses limites, escolha a versão exata com `install NAME==X.Y.Z`.
+- `astra install itertools==1.0.0` escolhe uma versão exata, inclusive para voltar atrás. Para avançar da série 1 para a 2 também é necessário escolher a versão exata.
+- `astra install` restaura as dependências fixadas no projeto. Reutiliza pacotes válidos em cache sem rede e busca os ausentes pelo número e hash registrados.
+- `astra remove itertools` retira a referência deste projeto. O cache é preservado.
+
+Ao selecionar outra versão, a CLI consulta seu índice e reutiliza o arquivo em cache se ele tiver o conteúdo esperado. Voltar para uma versão já armazenada evita baixar novamente o fonte; ainda é necessário acessar o índice. Restaurar a versão já fixada com `astra install` dispensa o índice e a rede quando o cache está íntegro.
+
+Guarde `astra.lock` junto aos fontes. A VM usa a cópia local na execução. Um aplicativo já distribuído conserva os módulos compilados nele. Gere outra pasta com `astra package` para entregar mudanças aos usuários desse aplicativo.
+
+### Instalações interrompidas e verificações
+
+Cada projeto aceita uma alteração de pacotes por vez. Enquanto um `install`, `add`, `update` ou `remove` estiver em andamento, outro comando de alteração encerra com `another package operation is active`. Aguarde o primeiro terminar e repita o segundo. A execução do programa continua usando a versão já fixada enquanto uma atualização é baixada.
+
+A CLI grava o conteúdo em um arquivo temporário, valida e publica o arquivo completo antes de substituir `astra.lock`. Erros de download, tamanho, sintaxe, integridade ou versão preservam a seleção anterior. Os temporários e o marcador `astra.lock.busy` são removidos ao encerrar normalmente, inclusive em erros tratados. Se o processo for encerrado à força ou o computador desligar, confirme que nenhum comando de pacotes está ativo antes de remover o marcador e repetir a operação. Seu conteúdo informa o identificador do processo. Temporários `.astra-lock-*.tmp` na raiz e `.astra-cache-*.tmp` no cache podem ser removidos nessa mesma condição. Novos projetos já ignoram esses arquivos de trabalho no Git.
+
+`astra verify` confere os metadados de versão e o conteúdo do cache. A execução também rejeita registros de catálogo inválidos ou cache alterado. A restauração identifica um arquivo `NAME.astra` ou uma pasta `NAME` local que esconda um pacote do catálogo; renomeie o módulo conflitante antes de continuar. Links simbólicos no diretório ou nos arquivos do cache são rejeitados. Se um arquivo de cache foi alterado, a CLI informa o erro; após conferir `astra.lock` e a origem, remova a cópia alterada e execute `astra install` para restaurá-la.
+
+Execute os comandos na pasta do projeto e mantenha o arquivo de entrada junto de `astra.lock`. Nesta prévia, scripts em subdiretórios não procuram automaticamente o arquivo de dependências na pasta superior.
+
+### Catálogo local ou HTTPS
+
+Por padrão, a CLI procura o catálogo em `Astra-Lang/registry` na branch pública `main` do repositório brunokamino/Portofolio. Até o merge do catálogo, use uma cópia do código desta revisão. Abra o terminal em `Astra-Lang` e defina a origem antes de entrar na pasta do projeto.
+
+```powershell
+$env:ASTRA_REGISTRY = (Resolve-Path .\registry).Path
+```
+
+```sh
+export ASTRA_REGISTRY="$PWD/registry"
+```
+
+Também é possível configurar uma URL HTTPS de confiança. HTTP simples é restrito a testes locais em 127.0.0.1. Cada pacote tem um diretório com `index.json` e um arquivo `X.Y.Z.astra` por versão. O índice aponta para a versão de API 1 e o SHA-256 do conteúdo UTF-8. Cada arquivo pode ter até 1 MiB. Não há scripts de instalação nem resolução de dependências transitivas. A verificação de integridade não autentica o autor. Confira a origem antes de instalar e de atualizar.
 
 ## Testes e distribuição
 

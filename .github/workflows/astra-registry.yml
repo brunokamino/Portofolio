@@ -1,0 +1,36 @@
+name: Astra registry
+on:
+  pull_request:
+    paths: ['Astra-Lang/**', '.github/workflows/astra-registry.yml']
+permissions:
+  contents: read
+jobs:
+  registry:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            astra: target/debug/astra
+          - os: windows-latest
+            astra: target/debug/astra.exe
+          - os: macos-latest
+            astra: target/debug/astra
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        working-directory: Astra-Lang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked -p astra
+      - run: python tools/check_registry.py ${{ matrix.astra }}
+      - run: python tools/check_registry_failures.py ${{ matrix.astra }}

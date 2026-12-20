@@ -2,6 +2,14 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Catálogo de pacotes · PR #27 · 20/12/2026 · 19h42 de Brasília
+
+- Instalação por nome e versão de `itertools` e `collections`, com restauração local, atualização compatível e retorno a uma versão exata. Atualizações de módulos Astra compatíveis preservam o executável da linguagem.
+- Corrigida a perda de dependências quando dois comandos alteravam `astra.lock` ao mesmo tempo. As alterações agora têm exclusão por projeto e publicam o cache completo antes do arquivo de dependências.
+- Restauração, verificação e execução rejeitam inconsistências de versão e cache. A restauração também detecta módulos locais que escondem um pacote do catálogo.
+- Retorno a um conteúdo já armazenado reutiliza o cache validado. A escolha de versões mantém apenas o melhor candidato e `verify` lê o arquivo de dependências uma vez.
+- Testes das sete funções, aplicativo distribuído sem os fontes e sete grupos de regressão do gerenciador. Verificações do catálogo incluídas no gate de release e em CI para Linux, Windows e macOS. [Registro e limites](validation/catalogo-pr27/REVISAO.md).
+
 ### Execução e distribuição · PRs #22 a #25
 
 - O parser usa menos memória e a VM reconhece reduções aritméticas, atualizações de listas e métodos simples. Quando as duas operações do lote são somas inteiras, a VM escolhe a operação antes do laço e verifica cada resultado antes de gravar o lote.
