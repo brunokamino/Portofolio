@@ -154,3 +154,13 @@ fn paged_syntax_preserves_boundaries() {
         parse(&src).unwrap_err()
     );
 }
+
+#[test]
+fn computed_field_reads_match_dispatch() {
+    for (x, error) in [("3", false), ("2.5", false), ("9223372036854775807", true)] {
+        let src = format!(
+            "class C:\n    def __init__(self, x):\n        self.x = x\n    def read(self):\n        return self.x + 1\ndef f(c):\n    t = 0\n    for i in range(500):\n        t = t + c.read()\n    return t\nprint(f(C(1)), f(C({x})))\n"
+        );
+        compare(&src, error);
+    }
+}
