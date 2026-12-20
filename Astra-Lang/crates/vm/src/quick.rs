@@ -8,6 +8,7 @@ use astra_bytecode::{Instruction, IteratorValue};
 #[derive(Clone, Copy)]
 enum Method {
     Read(usize),
+    Computed(usize, Op, i64),
     Arithmetic(usize, Op, bool),
     Init(usize),
 }
@@ -27,6 +28,12 @@ fn plan(f: &astra_bytecode::Function, p: &Program) -> Option<Method> {
     }
     match (f.arity, &ops[..f.code.len()]) {
         (1, [LoadLocal(0), GetAttr(k), Return]) => Some(Method::Read(*k)),
+        (1, [LoadLocal(0), GetAttr(k), Constant(c), op @ (Add | Sub | Mul | Mod), Return]) => {
+            let Value::Int(rhs) = p.constants[*c] else {
+                return None;
+            };
+            Some(Method::Computed(*k, *op, rhs))
+        }
         (2, [LoadLocal(0), GetAttr(k), LoadLocal(1), op @ (Add | Sub | Mul | Mod), Return]) => {
             Some(Method::Arithmetic(*k, *op, false))
         }
@@ -523,6 +530,49 @@ impl Cache {
                             cost += 1;
                             break;
                         };
+                        // Resolve the actual bound method first, including field shadowing.
+                        // Only pure integer reads can skip materializing the bound value.
+                        if can_call && code[ip + 2].op == Op::Call(0) {
+                            if let Value::BoundMethod { receiver, function } = value {
+                                let mut read = || {
+                                    let (field, action) = match self.plans.get(function)? {
+                                        Some(Method::Read(k)) => (*k, None),
+                                        Some(Method::Computed(k, op, rhs)) => {
+                                            (*k, Some((*op, *rhs)))
+                                        }
+                                        _ => return None,
+                                    };
+                                    if vm.guarded_writes.get(field) == Some(&true) {
+                                        return None;
+                                    }
+                                    let key = vm.field_keys[field];
+                                    let Value::Int(x) = vm.heap.field_mut(receiver, key)? else {
+                                        return None;
+                                    };
+                                    match action {
+                                        Some((op, rhs)) => calc(op, *x, rhs),
+                                        None => Some(*x),
+                                    }
+                                };
+                                if let Some(n) = read() {
+                                    cost += 3 + vm.program.functions[function].code.len() as u64;
+                                    ip += 3;
+                                    if let (Some(Value::Int(x)), Some(Op::StoreLocal(dst))) =
+                                        (stack.last(), code.get(ip + 1).map(|ins| ins.op))
+                                    {
+                                        if let Some(v) = calc(code[ip].op, *x, n) {
+                                            frame.locals[dst] = Some(Value::Int(v));
+                                            stack.pop();
+                                            cost += 2;
+                                            ip += 2;
+                                            continue;
+                                        }
+                                    }
+                                    stack.push(Value::Int(n));
+                                    continue;
+                                }
+                            }
+                        }
                         stack.push(value);
                         ip += 2;
                         cost += 2;
