@@ -58,6 +58,8 @@ pub(super) struct Cache {
     site: Option<Site>,
     registers: Vec<std::sync::OnceLock<Option<registers::Plan>>>,
     scratch: [i64; registers::SIZE],
+    #[cfg(feature = "jit")]
+    pub engine: jit::Engine,
     pub hits: u64,
 }
 fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
@@ -346,6 +348,8 @@ impl Cache {
             } else {
                 p.functions.iter().take(1024).map(|f| plan(f, p)).collect()
             },
+            #[cfg(feature = "jit")]
+            engine: jit::Engine::default(),
             hits: 0,
         }
     }
@@ -784,6 +788,13 @@ impl Cache {
                         break;
                     };
                     if miss != ip {
+                        #[cfg(feature = "jit")]
+                        if vm.jit && can_call && frame.function.is_none() {
+                            if let Some(n) = self.engine.reduce(vm.program, ip, &mut vm.globals, it) {
+                                cost += n;
+                                break;
+                            }
+                        }
                         let slots = if matches!(op, Op::ForGlobal(..)) {
                             &mut vm.globals
                         } else {

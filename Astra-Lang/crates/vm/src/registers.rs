@@ -17,7 +17,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn lower(f: &Function, p: &Program) -> Option<Self> {
-        if !(2..=8).contains(&f.arity)
+        if !(1..=8).contains(&f.arity)
             || f.generator
             || !f.defaults.is_empty()
             || !f.parameter_types.is_empty()

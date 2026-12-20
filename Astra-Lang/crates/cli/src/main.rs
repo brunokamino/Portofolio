@@ -66,6 +66,8 @@ fn launch() -> Result<(), String> {
     let mut heap_limit = None;
     let mut array_limit = None;
     let mut stats = false;
+    #[cfg(feature = "jit")]
+    let mut jit = false;
     let mut specialize = true;
     let (mut net, mut db, mut max_file) = (false, false, None);
     let mut allow_io = false;
@@ -130,6 +132,8 @@ fn launch() -> Result<(), String> {
                 break;
             }
             "--stats" if !stats => stats = true,
+            #[cfg(feature = "jit")]
+            "--jit" => jit = true,
             "--no-specialize" => specialize = false,
             _ => return Err(format!("invalid arguments\n{HELP}")),
         }
@@ -175,6 +179,10 @@ fn launch() -> Result<(), String> {
                 .with_specialization(specialize)
                 .with_host(allow_io, gui, argv)
                 .with_services(net, db, max_file);
+            #[cfg(feature = "jit")]
+            {
+                vm = vm.with_jit(jit);
+            }
             if let Some(n) = array_limit {
                 vm = vm.with_array_limit(n);
             }
@@ -188,6 +196,8 @@ fn launch() -> Result<(), String> {
                 .run_with_stats(&mut io::stdout().lock())
                 .map_err(|e| format!("{path}:{e}"))?;
             if stats {
+                #[cfg(feature = "jit")]
+                eprintln!("jit_iterations={}", result.jit_iterations);
                 eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={} specialized={} array_bytes={} peak_array_bytes={}",
                     result.instructions, result.heap.allocations, result.heap.collections,
                     result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots,result.specialized,result.heap.array_bytes,result.heap.peak_array_bytes);
