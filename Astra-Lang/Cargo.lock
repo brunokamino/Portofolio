@@ -104,6 +104,7 @@ dependencies = [
  "regex",
  "rusqlite",
  "rust_decimal",
+ "serde_json",
  "sha2",
  "subtle",
  "time",

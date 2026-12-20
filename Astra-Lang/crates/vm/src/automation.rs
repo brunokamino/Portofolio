@@ -1,6 +1,7 @@
 use super::{heap::Heap, native::charge};
 use astra_bytecode::{NativeFunction as F, Value};
 use F::*;
+mod desktop;
 mod services;
 mod storage;
 fn extended(f: F) -> bool {
@@ -61,6 +62,7 @@ pub fn handles(f: F) -> bool {
                 | ReSearch
                 | ReFindall
                 | TkinterButton
+                | TkinterForm
         )
 }
 use std::{
@@ -77,6 +79,7 @@ pub struct Host {
     resources: Box<storage::Resources>,
     pub io: bool,
     pub gui: bool,
+    desktop: Option<Box<desktop::Session>>,
     pub args: Vec<String>,
     pub(super) last_regex: Option<regex::Regex>,
 }
@@ -121,6 +124,14 @@ impl Host {
             return self.service(f, args, heap, left);
         }
         Ok(match (f, args) {
+            (TkinterForm, [Str(spec)]) => {
+                if !self.gui {
+                    return Err("desktop disabled (requires --gui)".into());
+                }
+                let result = desktop::show(&mut self.desktop, spec)?;
+                charge(left, result.len())?;
+                Str(result)
+            }
             (PathlibJoin, [Str(a), Str(b)]) => {
                 Str(Path::new(a).join(b).to_string_lossy().into_owned())
             }

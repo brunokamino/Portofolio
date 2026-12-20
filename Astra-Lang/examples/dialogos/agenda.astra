@@ -1,0 +1,13 @@
+import astraui as ui
+
+ui.configure(width=620, padding=16, hint_color="#536983", page_size=10)
+nome = ui.input("nome", "Nome", placeholder="Nome completo")
+cadastro = ui.tab("Cadastro", [nome, ui.input("email", "E-mail", placeholder="voce@exemplo.com")])
+ui.add(cadastro, ui.check("ativo", "Ativo", True))
+linhas = [[i, f"Cliente {i}"] for i in range(1, 106)]
+grade = ui.table("linha", "Clientes", ["Código", "Nome"], linhas, placeholder="Pesquisar clientes")
+consulta = ui.tab("Consulta", [ui.local(grade, page_size=5)])
+dados = ui.form("Agenda", [cadastro, consulta], "Salvar")
+if dados != None:
+    print(dados["nome"], dados["linha"])
+ui.reset()

@@ -1,0 +1,6 @@
+import astraui as ui
+
+linhas = [["ADM", 125, 38], ["Solar", 96, 31], ["CL", 115, 41]]
+item = ui.choose("Produção por carteira", ["Carteira", "Discagens", "Atendidas"], linhas)
+if item != None:
+    ui.message(item[0], f"Atendidas: {item[2]}")

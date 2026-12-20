@@ -161,6 +161,7 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     PathlibListdir => (Pathlib, "listdir"),
     PathlibMkdir => (Pathlib, "mkdir"),
     PathlibMakedirs => (Pathlib, "makedirs"),
+    TkinterForm => (Tkinter, "form"),
 }
 
 impl NativeModule {

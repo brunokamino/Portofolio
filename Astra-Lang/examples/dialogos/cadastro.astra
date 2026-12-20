@@ -1,0 +1,12 @@
+import astraui as ui
+
+dados = ui.form("Novo contato", [
+    ui.label("Preencha os dados do contato."),
+    ui.input("nome", "Nome"),
+    ui.select("grupo", "Grupo", ["Pessoal", "Trabalho"]),
+    ui.text("notas", "Observações"),
+    ui.check("ativo", "Contato ativo", True)
+], "Continuar")
+
+if dados != None:
+    ui.message("Resumo", dados["nome"] + " / " + dados["grupo"])

@@ -44,6 +44,7 @@ fn source(path: &str) -> Result<(String, String), String> {
         .bytes()
         .enumerate()
         .all(|(i, c)| c == b'_' || c.is_ascii_alphabetic() || i > 0 && c.is_ascii_digit())
+        || name == "astraui"
         || astra_bytecode::NativeModule::from_name(name).is_some()
     {
         return Err("invalid or reserved module name".into());
@@ -62,6 +63,9 @@ fn store(text: &str, hash: &str) -> Result<(), String> {
     }
     let file = target(Path::new("."), hash)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(err)?;
+    if file.parent().unwrap().is_symlink() || file.is_symlink() {
+        return Err("package cache must not be a symlink".into());
+    }
     match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -83,7 +87,7 @@ pub fn install(path: &str) -> Result<(), String> {
     let hash = digest(text.as_bytes());
     store(&text, &hash)?;
     entries.insert(name, (path.replace('\\', "/"), hash));
-    fs::write(LOCK, serde_json::to_string_pretty(&entries).map_err(err)?).map_err(err)
+    save(&entries)
 }
 pub fn restore() -> Result<(), String> {
     let entries = lock(Path::new("."))?;
@@ -109,4 +113,59 @@ pub fn load(base: &Path, name: &str) -> Result<String, String> {
         return Err("installed module differs from astra.lock".into());
     }
     Ok(text)
+}
+
+fn save(entries: &Lock) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(entries).map_err(err)?;
+    let tmp = format!("astra.lock.{}.tmp", std::process::id());
+    let mut f = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&tmp)
+        .map_err(err)?;
+    let result = f.write_all(&data).and_then(|_| f.sync_all());
+    drop(f);
+    result.and_then(|_| fs::rename(&tmp, LOCK)).map_err(|e| {
+        let _ = fs::remove_file(tmp);
+        err(e)
+    })
+}
+
+pub fn add(path: &str) -> Result<(), String> {
+    let (name, _) = source(path)?;
+    if lock(Path::new("."))?.contains_key(&name) {
+        return Err(format!("{name} already installed; use astra update {name}"));
+    }
+    install(path)
+}
+
+pub fn change(name: &str, remove: bool) -> Result<(), String> {
+    let mut entries = lock(Path::new("."))?;
+    let (path, _) = entries.remove(name).ok_or("package not installed")?;
+    if remove {
+        return save(&entries);
+    }
+    if source(&path)?.0 != name {
+        return Err("locked name mismatch".into());
+    }
+    install(&path)
+}
+
+pub fn inspect(list: bool) -> Result<(), String> {
+    let base = Path::new(".");
+    for (name, (path, hash)) in lock(base)? {
+        if list {
+            println!("{name} {hash} {path}");
+        } else {
+            if Path::new(&format!("{name}.astra")).exists() || Path::new(&name).is_dir() {
+                return Err(format!("local module shadows locked package: {name}"));
+            }
+            let (key, text) = source(&path)?;
+            if key != name || digest(text.as_bytes()) != hash {
+                return Err(format!("changed source: {name}; review before updating"));
+            }
+            load(base, &name)?;
+        }
+    }
+    Ok(())
 }

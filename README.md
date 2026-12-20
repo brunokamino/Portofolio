@@ -2,9 +2,56 @@
 
 [Baixar Astra](#baixar-astra) · [Versões](#últimas-cinco-versões) · [Desempenho](#desempenho-da-astra-cpython-e-rust) · [Documentação](#documentação-da-astra) · [Código-fonte](Astra-Lang/)
 
+## Por que usar Astra?
+
+**Programe como Python, mas do jeito Astra.**
+
+Todo mês, você confere os pagamentos de uma planilha. Quando um colega precisa repetir a tarefa, como compartilhar a automação? Na Astra, você pode começar com um script que lê um CSV, acrescentar uma tela de consulta e entregar uma pasta com o programa e a máquina virtual.
+
+Se você já usa Python, vai reconhecer a indentação, as listas e o `for`. Veja como a Astra expressa uma regra comum em relatórios.
+
+### Zero é diferente de um campo vazio
+
+Imagine três pagamentos. O primeiro vale R$ 150, o segundo veio em branco e o terceiro vale R$ 0. A regra é usar R$ 100 só onde falta o valor. Substituir o zero por engano acrescentaria R$ 100 ao relatório.
+
+**Em Python**
+
+```python
+import math
+
+pagamentos = [150, None, 0]
+total = math.fsum(100 if valor is None else valor for valor in pagamentos)
+print(total)
+```
+
+**Em Astra** · [Ver o exemplo incluído nos ZIPs](Astra-Lang/examples/total.astra)
+
+```python
+import math
+
+pagamentos = [150, None, 0]
+total = [valor ?? 100 for valor in pagamentos] |> math.fsum
+print(total)
+```
+
+Os dois programas imprimem **`250.0`**. Na Astra, `??` trata apenas o valor ausente e preserva o zero. O operador `|>` passa a lista para `math.fsum`. Você lê a transformação na ordem em que ela acontece, do preenchimento à soma.
+
+### O que muda no dia a dia?
+
+| Tarefa | Em Python | Em Astra | Ganho prático |
+| --- | --- | --- | --- |
+| Conferir valores ausentes | A condição `valor is None` distingue o campo vazio de zero. | `valor ?? 100` aplica a mesma regra. | A regra de preenchimento fica curta e explícita. |
+| Montar uma consulta de clientes | Com Tkinter, você combina a tabela, o campo de busca e os controles de página. | [`ui.choose`](Astra-Lang/examples/dialogos/relatorio.astra) reúne busca, paginação e seleção em uma chamada. | A função já devolve a linha escolhida, mesmo depois de filtrar a tabela. |
+| Reaproveitar um formulário | Com Tkinter, você pode definir estilos e configurar os widgets individualmente. | [`ui.configure` e `ui.local`](Astra-Lang/examples/dialogos/agenda.astra) aplicam padrões e exceções por aba ou campo. | Você pode mudar a dica de um campo sem alterar o modelo usado nas outras telas. |
+| Entregar o programa a um colega | Você pode preparar um ambiente Python ou usar um empacotador. | [`astra package dist`](Astra-Lang/docs/PROJETOS_UI.md#testes-e-distribuição) inclui a VM, o programa compilado e o iniciador. | O colega recebe uma pasta para o mesmo sistema e arquitetura, sem precisar instalar Python ou Rust. |
+
+**Qual versão usar?** O exemplo de pagamentos funciona nos [ZIPs do PR #25](#baixar-astra). Para experimentar a AstraUI e os comandos de projeto do [PR #26](https://github.com/brunokamino/Portofolio/pull/26), siga o [guia de compilação e primeiros passos](Astra-Lang/docs/PROJETOS_UI.md#primeiros-passos). As janelas exigem Tcl/Tk 8.6 e `tclsh` no PATH. Cada tabela aceita até 2.000 linhas em memória.
+
+[Aprenda a sintaxe](Astra-Lang/docs/GUIA_PT_BR.md) · [Crie sua primeira janela](Astra-Lang/docs/PROJETOS_UI.md#a-primeira-janela) · [Consulte o índice de funções](Astra-Lang/docs/INDICE_API.md) · [Como gerar o manual offline](Astra-Manual/)
+
 ## Baixar Astra
 
-**Astra 0.12.0-dev** · Prévia experimental com somas em lote para listas e métodos
+**Astra 0.12.0-dev** · Prévia experimental do PR #25 com somas em lote para listas e métodos
 
 Astra é uma linguagem para automação e análise de dados com sintaxe inspirada em Python. O compilador e a máquina virtual são escritos em Rust. Você pode executar arquivos `.astra` sem instalar o Python.
 
@@ -53,7 +100,7 @@ O primeiro exemplo imprime `55`. O segundo abre uma janela com as ações **Apro
 
 | Versão em desenvolvimento | Principais mudanças |
 | --- | --- |
-| **0.12.0** | AstraNum, SQLite com objetos, diálogos Tk, somas em lotes e JIT opcional com Cranelift |
+| **0.12.0** | [AstraUI e projetos locais no código-fonte](Astra-Lang/docs/PROJETOS_UI.md), AstraNum, SQLite com objetos, diálogos Tk, somas em lotes e JIT opcional com Cranelift |
 | **0.11.0** | Atualização e restauração de instalações, projeções com índices de linha compactos |
 | **0.10.0** | Métodos de classe, fábricas herdadas com `super()` e campos mais compactos |
 | **0.9.0** | Compreensões, consultas, operações vetoriais e laços paralelos isolados |
@@ -108,6 +155,7 @@ O comando `check` levou **21,0% menos tempo** para verificar 3.000 atualizaçõe
 
 | Assunto | Onde encontrar |
 | --- | --- |
+| Aplicativos | [Abas, formulários e paginação](Astra-Lang/docs/PROJETOS_UI.md#abas-personalização-e-paginação) · [Pacotes e distribuição](Astra-Lang/docs/PROJETOS_UI.md) |
 | Linguagem | [Visão geral](Astra-Lang/) · [Manual em português](Astra-Lang/docs/GUIA_PT_BR.md) · [Exemplos](Astra-Lang/examples/) |
 | Arquitetura | [Evolução do lexer, parser e máquina virtual](Astra-Lang/docs/ARCHITECTURE.md) · [Código Rust](Astra-Lang/crates/) |
 | Dados | [Objetos e SQLite](Astra-Lang/docs/OBJETOS32.md) · [Matrizes com AstraNum](Astra-Lang/docs/ASTRANUM.md) |

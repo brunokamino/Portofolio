@@ -8,7 +8,9 @@
 
 [Complemento da versão 0.9 — coleções, objetos e consultas](ASTRA_09.md)
 
-25 módulos, 132 funções (incluindo a [AstraNum](ASTRANUM.md)) e 3 constantes. Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
+[Interfaces gráficas e projetos](PROJETOS_UI.md) · [Índice da API nativa](INDICE_API.md)
+
+A biblioteca nativa inclui 25 módulos, entre eles [AstraNum](ASTRANUM.md). Versão 0.12.0. Cada programa pode ser executado separadamente. Nas tabelas, as chamadas curtas omitem o prefixo do módulo.
 
 ## Índice
 

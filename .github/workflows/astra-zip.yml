@@ -1,15 +1,21 @@
 name: Astra ZIP
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, closed]
-    paths: ['Astra-Lang/**', '.github/workflows/astra-zip.yml']
   workflow_dispatch:
+    inputs:
+      critical:
+        description: "Confirmo que esta atualização é crítica"
+        required: true
+        type: boolean
+        default: false
+      reason:
+        description: "Motivo da atualização crítica"
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
   build:
-    if: github.event.action != 'closed' || github.event.pull_request.merged
+    if: github.ref == 'refs/heads/main' && inputs.critical && inputs.reason != ''
     strategy:
       fail-fast: false
       matrix:
@@ -19,22 +25,23 @@ jobs:
     env:
       PYTHONUTF8: '1'
     steps:
+      - name: Conferir justificativa
+        env:
+          REASON: ${{ inputs.reason }}
+        run: python -c "import os,sys; sys.exit(not os.environ['REASON'].strip())"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: rustup component add rust-docs
       - run: python Astra-Lang/installer/distribute.py
-      - name: Conferir os ZIPs e os links de download
+      - name: Conferir os ZIPs
         shell: bash
         run: |
           cd Astra-Lang/target/packages
           test "$(ls -1 *.zip | wc -l)" -eq 3
           for file in *.zip; do
             python -m zipfile -t "$file"
-            if [[ "$GITHUB_HEAD_REF" == "astra-release/astra-0.12.0-dev-batches" ]]; then
-              grep -Fq "/releases/download/astra-0.12.0-dev-batches/$file)" ../../../README.md
-            fi
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -42,7 +49,7 @@ jobs:
           path: Astra-Lang/target/packages/*.zip
           if-no-files-found: error
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'astra-release/astra-0.12.0-dev-batches'))
+    if: github.ref == 'refs/heads/main' && inputs.critical && inputs.reason != ''
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -55,6 +62,7 @@ jobs:
           path: packages
       - working-directory: packages
         env:
+          REASON: ${{ inputs.reason }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(ls -1 *.zip | wc -l)" -eq 9
@@ -62,11 +70,7 @@ jobs:
           tag="astra-dev-$GITHUB_RUN_ID"
           title="Astra experimental · ${GITHUB_SHA:0:8}"
           notes="Instaladores Language e Runtime e pacote Python. Prévia sem assinatura."
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            tag="astra-0.12.0-dev-batches"
-            title="Astra 0.12.0-dev · Listas e métodos"
-            notes="VM com somas em lotes, AstraNum e exemplos atualizados. Compilação padrão sem JIT. Extraia em uma pasta nova. Prévia sem assinatura."
-          fi
+          notes="$notes Atualização crítica. $REASON"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "$notes" *.zip SHA256SUMS
           mkdir verify
           for file in *.zip SHA256SUMS; do

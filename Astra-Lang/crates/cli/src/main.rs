@@ -1,6 +1,7 @@
 mod developer;
 mod lsp;
 mod packages;
+mod project;
 use astra_syntax::{parse, Stmt, StmtKind};
 use astra_vm::Vm;
 use std::{
@@ -9,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -30,7 +31,27 @@ fn report(path: &str, source: &str, d: astra_syntax::Diagnostic) -> String {
     format!("{path}:{d}\n  {excerpt}\n  {}^", " ".repeat(col - start))
 }
 fn launch() -> Result<(), String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    match args.as_slice() {
+        [cmd, name] if cmd == "new" => return project::new(name, false),
+        [cmd, name, flag] if cmd == "new" && flag == "--gui" => return project::new(name, true),
+        [cmd, path] if cmd == "add" => return packages::add(path),
+        [cmd, name] if cmd == "remove" || cmd == "update" => {
+            return packages::change(name, cmd == "remove")
+        }
+        [cmd] if cmd == "list" || cmd == "verify" => return packages::inspect(cmd == "list"),
+        [cmd] if cmd == "test" => return project::test(),
+        [cmd, destination] if cmd == "package" => return project::package(destination),
+        [cmd] if matches!(cmd.as_str(), "run" | "check" | "build") => {
+            let gui = project::gui()?;
+            let run = cmd == "run";
+            args.push("main.astra".into());
+            if gui && run {
+                args.push("--gui".into());
+            }
+        }
+        _ => {}
+    }
     match args.as_slice() {
         [cmd] if cmd == "repl" => return developer::repl(),
         [cmd] if cmd == "lsp" => return lsp::serve().map_err(|e| e.to_string()),
@@ -277,7 +298,9 @@ fn load_modules(entry: &Path, pages: &[Vec<Stmt>]) -> Result<BTreeMap<String, Ve
         } else {
             stem.with_extension("astra")
         };
-        let source = if name == "astra.mvc" {
+        let source = if name == "astraui" {
+            include_str!("../stdlib/astra_ui.astra").to_owned()
+        } else if name == "astra.mvc" {
             include_str!("../stdlib/mvc.astra").to_owned()
         } else if name == "astra.dao" {
             include_str!("../stdlib/dao.astra").to_owned()
