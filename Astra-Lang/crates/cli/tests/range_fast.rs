@@ -105,3 +105,20 @@ fn method_updates_across_field_layouts() {
         compare(&src, false);
     }
 }
+
+#[test]
+fn register_plan_fallback() {
+    compare("def f(x, y, z):\n    return (x - y) * z + 2\nfor i in range(5000):\n    v = f(i, 3, 7)\nprint(v, f(2.5, 1, 3))\n", false);
+    compare("def f(x, y):\n    return x * y\nfor i in range(500):\n    v = f(i, 4)\nprint(f(9223372036854775807, 2))\n", true);
+    compare("def f(x, y, z, w):\n    return x % y + z - w\nfor i in range(500):\n    v = f(i, 5, 2, 1)\nprint(v, f(-2, 5, 2, 1))\n", false);
+    compare("def f(x, y):\n    return x + y\nfor i in range(500):\n    v = f(i, 4)\nprint(f(1, 2, 3))\n", true);
+}
+
+#[test]
+fn dense_arrays_and_recycled_zeros() {
+    let src = "import astranum as an\na = an.array([1, 2, 3])\nb = an.multiply(a, a)\nprint(an.sum(b))\nx = an.array([[1.0, 2.0], [3.0, 4.0]])\ny = an.add(x, x)\nprint(an.sum(y), an.sum(an.subtract(y, an.transpose(x))))\nfor i in range(700):\n    y = an.add(x, x)\nz = an.zeros(2, 2)\nprint(an.sum(z))\n";
+    let program = compile(&parse(src).unwrap()).unwrap();
+    let mut out = Vec::new();
+    Vm::new(&program).run_with_stats(&mut out).unwrap();
+    assert_eq!(out, b"14\n20.0 10.0\n0.0\n");
+}

@@ -152,6 +152,9 @@ pub struct HeapStats {
 }
 pub struct Heap {
     pub(super) array_limit: usize,
+    field_offsets: [u8; 32],
+    // Only one reclaimed, pointer-free numeric buffer. Never holds VM roots.
+    spare_array: std::sync::Mutex<Option<astranum::Array>>,
     objects: Vec<Option<Object>>,
     free: Vec<usize>,
     marks: Vec<bool>,
@@ -165,6 +168,8 @@ impl Default for Heap {
     fn default() -> Self {
         Self {
             array_limit: 64 * 1024 * 1024,
+            spare_array: Default::default(),
+            field_offsets: [0; 32],
             objects: Vec::new(),
             free: Vec::new(),
             marks: vec![],
@@ -341,6 +346,9 @@ impl Heap {
             if let Some(object) = slot.take() {
                 if let Object::Array(a) = object {
                     self.stats.array_bytes -= a.bytes();
+                    if a.bytes() > 0 && a.bytes() <= 512 * 1024 {
+                        *self.spare_array.get_mut().expect("private heap") = Some(a);
+                    }
                 }
                 self.free.push(id);
                 self.stats.live_objects -= 1;
@@ -402,10 +410,17 @@ impl Heap {
         };
         match fields {
             Fields::One(k, value) if *k == key => Some(value),
-            Fields::Small(entries) => entries
-                .iter_mut()
-                .find(|(k, _)| *k == key)
-                .map(|(_, value)| value),
+            Fields::Small(entries) => {
+                // The same class may initialize fields in different orders.
+                // Cache offsets, never values, and check the key on every hit.
+                let hint = &mut self.field_offsets[key % 32];
+                let mut i = usize::from(*hint);
+                if entries.get(i).map(|entry| entry.0) != Some(key) {
+                    i = entries.iter().position(|entry| entry.0 == key)?;
+                    *hint = i as u8;
+                }
+                Some(&mut entries[i].1)
+            }
             Fields::Large(map) => map.get_mut(&key),
             _ => None,
         }
@@ -850,6 +865,27 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn field_cache_rechecks_order_and_collisions() {
+        let mut heap = Heap::default();
+        for keys in [[1, 2, 33], [2, 33, 1], [33, 1, 2]] {
+            let Value::Instance(id) = heap.new_instance(0) else {
+                unreachable!()
+            };
+            for key in keys {
+                heap.set_instance_attr(id, key, Value::Int(key as i64))
+                    .unwrap();
+            }
+            for key in [1, 33, 1, 2, 2] {
+                assert_eq!(
+                    heap.field_mut(id, key).cloned(),
+                    Some(Value::Int(key as i64))
+                );
+            }
+            assert!(heap.field_mut(id, 65).is_none());
+        }
+    }
+
     #[test]
     fn mark_sweep_reclaims_cycles_and_reuses_slots() {
         let mut heap = Heap::default();

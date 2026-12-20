@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("arithmetic", "local", "collections", "calls", "objects")
+CASES = ("arithmetic", "local", "collections", "calls", "objects", "multi", "dense")
 LOCAL = """def reduce(n):
     total = 0
     for i in range(n):
@@ -22,6 +22,25 @@ print(reduce(N))
 
 
 def source(case, n):
+    if case == "multi":
+        return f"""def mix(x, y, z):
+    return x * y + z
+
+total = 0
+for i in range({n}):
+    total = total + mix(i, 3, 7)
+print(total)
+"""
+    if case == "dense":
+        if n % 1000:
+            raise ValueError("dense needs a multiple of 1000")
+        return f"""import astranum as an
+a = an.zeros(1, 1000)
+b = an.add(a, 1.0)
+for i in range({n // 1000}):
+    a = an.add(a, b)
+print(an.sum(a))
+"""
     if case == "local":
         return LOCAL.replace("(N)", f"({n})")
     code = (ROOT / "benchmarks" / (case + ".astra")).read_text()
@@ -62,7 +81,8 @@ def main():
                 program.write_text(source(name, size))
                 cmds = [[args.baseline, "run", program], [args.candidate, "run", program],
                         [native, name, str(size)]]
-                expected = execute([sys.executable, program])[0]
+                expected = (f"{size}.0\n".encode() if name == "dense"
+                            else execute([sys.executable, program])[0])
                 samples = [[], [], []]
                 for turn in range(-1, args.runs):
                     for pos in range(3):

@@ -1,6 +1,6 @@
 # Astra 0.12-dev e CPython · 19/12/2026
 
-[Início](../README.md) · [Astra e Rust nativo, 1 a 10 milhões de iterações](RUST_NATIVE.md) · [Amostras em JSON](benchmark-012.json) · [Execução do CI](https://github.com/brunokamino/Portofolio/actions/runs/50555540514) · [Código medido](https://github.com/brunokamino/Portofolio/tree/7895ec17ce91adab4a2965d12dbbe03fba03eb06/Astra-Lang)
+[Início](../README.md) · [Registradores, vetores e JIT](REGISTERS.md) · [Astra e Rust nativo, 1 a 10 milhões de iterações](RUST_NATIVE.md) · [Amostras em JSON](benchmark-012.json) · [Execução do CI](https://github.com/brunokamino/Portofolio/actions/runs/50555540514) · [Código medido](https://github.com/brunokamino/Portofolio/tree/7895ec17ce91adab4a2965d12dbbe03fba03eb06/Astra-Lang)
 
 O CPython levou de **2,27 a 2,67 vezes** o tempo da Astra nos cinco programas de trabalho no Windows, **2,77 a 3,89 vezes** no Linux e **3,99 a 5,20 vezes** no macOS. A linha de inicialização fica fora desses intervalos. Cada comparação usa o mesmo ambiente para os dois executáveis.
 

@@ -96,6 +96,27 @@ fn buffer<T: Default + Clone>(n: usize) -> Result<Vec<T>> {
     v.resize(n, T::default());
     Ok(v)
 }
+// Separate dispatch from the dense loop so LLVM can vectorize independent
+// lanes. Keep reduction order, signed zeros and overflow checks unchanged.
+#[inline(never)]
+fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
+    let pairs = dst.iter_mut().zip(a).zip(b);
+    match op {
+        Op::Add => pairs.for_each(|((d, x), y)| *d = x + y),
+        Op::Sub => pairs.for_each(|((d, x), y)| *d = x - y),
+        Op::Mul => pairs.for_each(|((d, x), y)| *d = x * y),
+        _ => unreachable!(),
+    }
+    if dst.iter().any(|x| !x.is_finite()) {
+        return Err("non-finite floating-point result".into());
+    }
+    Ok(())
+}
+
+fn contiguous(view: View<'_>, s: Shape) -> bool {
+    view.shape.rows == s.rows && view.shape.cols == s.cols && view.cs == 1 && view.rs == s.cols
+}
+
 impl Heap {
     fn view(&self, v: &V) -> Result<View<'_>> {
         let V::Array(id, t) = v else {
@@ -130,6 +151,18 @@ impl Heap {
     fn reserve_array(&self, s: Shape, float: bool, budget: &mut Option<u64>) -> Result<Array> {
         self.check_array_size(s)?;
         charge(budget, s.len())?;
+        // Reuse only a matching, fully cleared allocation. The reservation
+        // and step checks above also apply on a cache hit.
+        if let Some(mut spare) = self.spare_array.lock().expect("private heap").take() {
+            if spare.shape.len() == s.len() && matches!(spare.data, Data::Float(_)) == float {
+                match &mut spare.data {
+                    Data::Float(v) => v.fill(0.0),
+                    Data::Int(v) => v.fill(0),
+                }
+                spare.shape = s;
+                return Ok(spare);
+            }
+        }
         let data = if float {
             Data::Float(buffer(s.len())?)
         } else {
@@ -266,6 +299,32 @@ impl Heap {
             matrix: l.matrix || r.matrix,
         };
         let mut out = self.reserve_array(shape, f || g || op == Op::Div, budget)?;
+        if let (Some(left), Some(right)) = (x, y) {
+            if matches!(op, Op::Add | Op::Sub | Op::Mul)
+                && contiguous(left, shape)
+                && contiguous(right, shape)
+            {
+                match (left.data, right.data, &mut out.data) {
+                    (Data::Float(a), Data::Float(b), Data::Float(dst)) => {
+                        dense_float(op, a, b, dst)?;
+                        return Ok(self.store_array(out));
+                    }
+                    (Data::Int(a), Data::Int(b), Data::Int(dst)) => {
+                        for ((d, x), y) in dst.iter_mut().zip(a).zip(b) {
+                            *d = match op {
+                                Op::Add => x.checked_add(*y),
+                                Op::Sub => x.checked_sub(*y),
+                                Op::Mul => x.checked_mul(*y),
+                                _ => unreachable!(),
+                            }
+                            .ok_or(OVERFLOW)?;
+                        }
+                        return Ok(self.store_array(out));
+                    }
+                    _ => {}
+                }
+            }
+        }
         for i in 0..shape.rows {
             for j in 0..shape.cols {
                 let at = |v: View<'_>| {
@@ -391,6 +450,22 @@ impl Heap {
             (NumSum, [v]) => {
                 let x = self.view(v)?;
                 charge(budget, x.shape.len() + x.shape.rows)?;
+                if contiguous(x, x.shape) {
+                    return match x.data {
+                        Data::Int(v) => v
+                            .iter()
+                            .try_fold(0i64, |a, &b| a.checked_add(b))
+                            .map(V::Int)
+                            .ok_or_else(|| OVERFLOW.into()),
+                        Data::Float(v) => {
+                            let total = v.iter().fold(0.0, |a, b| a + b);
+                            if !total.is_finite() {
+                                return Err("non-finite floating-point result".into());
+                            }
+                            Ok(V::Float(total))
+                        }
+                    };
+                }
                 let mut total = if x.float() { V::Float(0.) } else { V::Int(0) };
                 for i in 0..x.shape.rows {
                     for j in 0..x.shape.cols {
@@ -415,5 +490,54 @@ impl Heap {
             ),
             _ => Err(format!("invalid arguments for {}", f.name())),
         }
+    }
+}
+
+#[cfg(test)]
+mod dense_tests {
+    use super::*;
+
+    #[test]
+    fn recycled_storage_is_cleared_and_charged() {
+        let mut heap = Heap::default();
+        let shape = Shape {
+            rows: 1,
+            cols: 4,
+            matrix: true,
+        };
+        let mut a = heap.reserve_array(shape, true, &mut None).unwrap();
+        a.put(2, V::Float(42.0)).unwrap();
+        let Data::Float(old) = &a.data else {
+            unreachable!()
+        };
+        let ptr = old.as_ptr();
+        heap.store_array(a);
+        heap.collect(std::iter::empty());
+        assert_eq!(heap.stats().array_bytes, 0);
+        assert!(heap.reserve_array(shape, true, &mut Some(3)).is_err());
+        let mut budget = Some(4);
+        let b = heap.reserve_array(shape, true, &mut budget).unwrap();
+        assert_eq!(budget, Some(0));
+        let Data::Float(data) = &b.data else {
+            unreachable!()
+        };
+        assert_eq!(data.as_ptr(), ptr);
+        assert_eq!(data, &[0.0; 4]);
+    }
+
+    #[test]
+    fn dense_float_checks_tail_and_non_finite_results() {
+        for op in [Op::Add, Op::Sub, Op::Mul] {
+            for n in [0, 1, 3, 17, 1025] {
+                let mut dst = vec![0.0; n];
+                let a: Vec<_> = (0..n).map(|i| i as f64 - 2.5).collect();
+                dense_float(op, &a, &vec![2.0; n], &mut dst).unwrap();
+                for (x, y) in a.into_iter().zip(dst) {
+                    let expected = operations::binary(op, V::Float(x), V::Float(2.0)).unwrap();
+                    assert_eq!(V::Float(y), expected);
+                }
+            }
+        }
+        assert!(dense_float(Op::Mul, &[f64::MAX], &[2.0], &mut [0.0]).is_err());
     }
 }

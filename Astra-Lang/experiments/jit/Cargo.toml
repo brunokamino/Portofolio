@@ -1,0 +1,15 @@
+[package]
+name = "astra-jit-lab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+astra-compiler = { path = "../../crates/compiler" }
+astra-syntax = { path = "../../crates/syntax" }
+astra-bytecode = { path = "../../crates/bytecode" }
+cranelift = "=0.116.1"
+cranelift-jit = "=0.116.1"
+cranelift-module = "=0.116.1"
