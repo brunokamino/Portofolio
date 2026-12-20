@@ -1,8 +1,6 @@
 name: Astra JIT lab
 on:
   workflow_dispatch:
-  push:
-    branches: [astra/memoria-e-kernels]
 permissions:
   contents: read
 jobs:

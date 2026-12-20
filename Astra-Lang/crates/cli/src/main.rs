@@ -237,10 +237,7 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
         }
     }
 }
-fn load_modules(
-    entry: &Path,
-    pages: &[Vec<Stmt>],
-) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
+fn load_modules(entry: &Path, pages: &[Vec<Stmt>]) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
     let base = entry.parent().unwrap_or_else(|| Path::new("."));
     let mut pending = BTreeSet::new();
     let mut loaded = BTreeMap::new();
