@@ -2,11 +2,11 @@ mod automation;
 mod session;
 pub use session::Session;
 mod heap;
+#[cfg(feature = "jit")]
+mod jit;
 mod native;
 mod operations;
 mod parallel;
-#[cfg(feature = "jit")]
-mod jit;
 mod quick;
 mod registers;
 use heap::Heap;

@@ -164,3 +164,11 @@ fn computed_field_reads_match_dispatch() {
         compare(&src, error);
     }
 }
+
+#[test]
+fn packed_and_scalar_batches() {
+    compare("a = [2, 3, 5]\nb = a\nt = 1\nfor i in range(2000):\n    j = i % 3\n    a[j] = a[j] + 2\n    t = t + a[j]\nprint(b, t, j, i)\n", false);
+    compare("a = [9223372036854775600]\nt = 0\nfor i in range(2000):\n    j = i % 1\n    a[j] = a[j] + 1\n    t = t + a[j]\n", true);
+    compare("class A:\n    def __init__(self):\n        self.x = 1\n    def add(self, v):\n        self.x = self.x + v\n        return self.x\na = A()\nt = 0\nfor i in range(2000):\n    t = t + a.add(i % 7)\nprint(t, a.x, i)\n", false);
+    compare("def f(x,y):\n    return x*y+x\nfor i in range(200):\n    t = f(2.5, -1.0)\nprint(t)\n", false);
+}

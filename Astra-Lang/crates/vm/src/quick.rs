@@ -1,5 +1,6 @@
 //! Per-execution specialization for verified straight-line bytecode.
 //! Misses leave the failing instruction untouched for the ordinary dispatcher.
+mod batches;
 use super::*;
 use astra_bytecode::{Instruction, IteratorValue};
 
@@ -279,6 +280,27 @@ fn store_result(
     globals[dst] = Some(Value::Int(value));
     stack.truncate(first - 1);
     true
+}
+
+fn float_eval(plan: &registers::Plan, args: &[Value]) -> Option<f64> {
+    if args.len() != plan.arity { return None; }
+    let mut regs = [0.0; registers::SIZE];
+    for (slot, arg) in regs.iter_mut().zip(args) {
+        let Value::Float(x) = arg else { return None };
+        *slot = *x;
+    }
+    for (i, step) in plan.steps.iter().enumerate() {
+        let registers::Step::Binary(op, x, y) = *step else { return None };
+        let z = match op {
+            Op::Add => regs[x] + regs[y],
+            Op::Sub => regs[x] - regs[y],
+            Op::Mul => regs[x] * regs[y],
+            _ => return None,
+        };
+        if !z.is_finite() { return None; }
+        regs[args.len()+i] = z;
+    }
+    Some(regs[plan.result])
 }
 
 fn evaluate(plan: &registers::Plan, args: &[Value], regs: &mut [i64]) -> Option<i64> {
@@ -756,6 +778,15 @@ impl Cache {
                     }) else {
                         break;
                     };
+                    if matches!(stack[first + 1], Value::Float(_)) {
+                        let Some(v) = float_eval(plan, &stack[first + 1..]) else { break };
+                        stack.truncate(first);
+                        stack.push(Value::Float(v));
+                        cost += vm.program.functions[id].code.len() as u64;
+                        ip += 1;
+                        cost += 1;
+                        continue;
+                    }
                     let Some(value) = evaluate(plan, &stack[first + 1..], &mut self.scratch) else {
                         break;
                     };
@@ -790,8 +821,28 @@ impl Cache {
                     if miss != ip {
                         #[cfg(feature = "jit")]
                         if vm.jit && can_call && frame.function.is_none() {
-                            if let Some(n) = self.engine.reduce(vm.program, ip, &mut vm.globals, it) {
+                            if let Some(n) = self.engine.reduce(vm.program, ip, &mut vm.globals, it)
+                            {
                                 cost += n;
+                                break;
+                            }
+                        }
+                        if frame.function.is_none() && matches!(code.get(ip + 3).map(|ins| ins.op), Some(Op::GetAttr(_) | Op::Mod)) {
+                            let access = batches::Access {
+                                methods,
+                                plans: &self.plans,
+                                keys: &vm.field_keys,
+                                guarded: &vm.guarded_writes,
+                            };
+                            let n = if code[ip + 3].op == Op::Mod {
+                                batches::list(vm.program,ip,&mut vm.globals,&mut vm.heap,it)
+                            } else if can_call {
+                                access.object(vm.program,ip,&mut vm.globals,&mut vm.heap,it)
+                            } else {
+                                None
+                            };
+                            if let Some(used) = n {
+                                cost += used;
                                 break;
                             }
                         }

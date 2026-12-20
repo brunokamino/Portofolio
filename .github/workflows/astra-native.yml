@@ -22,4 +22,4 @@ jobs:
           PY
           python3 tools/check_workspace.py
           cargo clippy --workspace --locked --features astra/jit --all-targets -- -D warnings
-          cargo test -p astra --locked --features jit --test jit -- --nocapture
+          cargo test -p astra --locked --features jit --test jit --test range_fast -- --nocapture

@@ -7,7 +7,9 @@ fn compare(src: &str, native: bool, fails: bool) {
     let p = compile(&parse(src).unwrap()).unwrap();
     let run = |jit| {
         let mut out = Vec::new();
-        let res = Vm::new(&p).with_jit(jit).run_with_stats(&mut out)
+        let res = Vm::new(&p)
+            .with_jit(jit)
+            .run_with_stats(&mut out)
             .map(|s| (s.instructions, s.jit_iterations))
             .map_err(|e| e.to_string());
         (out, res)
@@ -26,13 +28,25 @@ fn compare(src: &str, native: bool, fails: bool) {
 fn reduction_matches_dispatch() {
     compare("def f(x):\n    return x * 3 + 7\nt = 0\nfor i in range(140000):\n    t = t + f(i)\nprint(t, i)\n", true, false);
     compare("def f(x,y,z):\n    return x*y-z\nt = 8\nfor i in range(-12, 9045):\n    t = t + f(i, 5, 7)\nprint(t, i)\n", true, false);
-    compare("def f(x):\n    return x % 3\nt = 0\nfor i in range(7000):\n    t = t + f(i)\nprint(t)\n", false, false);
+    compare(
+        "def f(x):\n    return x % 3\nt = 0\nfor i in range(7000):\n    t = t + f(i)\nprint(t)\n",
+        false,
+        false,
+    );
     compare("def f(x):\n    return x * 1000000000000000\nt = 0\nfor i in range(10000):\n    t = t + f(i)\n", false, true);
 }
 
 #[test]
 fn steps_disable_jit() {
-    let p = compile(&parse("def f(x):\n    return x + 1\nt = 0\nfor i in range(6000):\n    t = t + f(i)\n").unwrap()).unwrap();
-    let s = Vm::new(&p).with_jit(true).with_step_limit(1000000).run_with_stats(&mut Vec::new()).unwrap();
+    let p = compile(
+        &parse("def f(x):\n    return x + 1\nt = 0\nfor i in range(6000):\n    t = t + f(i)\n")
+            .unwrap(),
+    )
+    .unwrap();
+    let s = Vm::new(&p)
+        .with_jit(true)
+        .with_step_limit(1000000)
+        .run_with_stats(&mut Vec::new())
+        .unwrap();
     assert_eq!(s.jit_iterations, 0);
 }

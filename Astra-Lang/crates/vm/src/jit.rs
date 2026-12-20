@@ -50,7 +50,7 @@ fn compile(plan: Plan, literals: &[i64]) -> Result<Kernel, Box<dyn std::error::E
     b.switch_to_block(body);
     let index = b.block_params(body)[0];
     let sum = b.block_params(body)[1];
-    let mut regs = Vec::with_capacity(registers::SIZE);
+    let mut regs = Vec::with_capacity(super::registers::SIZE);
     regs.push(index);
     for &k in literals {
         regs.push(b.ins().iconst(types::I64, k));
@@ -78,7 +78,8 @@ fn compile(plan: Plan, literals: &[i64]) -> Result<Kernel, Box<dyn std::error::E
     let next = b.ins().iadd_imm(index, 1);
     let end = b.ins().icmp(IntCC::Equal, next, args[1]);
     let stop = b.ins().bor(error, end);
-    b.ins().brif(stop, done, &[total, error], body, &[next, total]);
+    b.ins()
+        .brif(stop, done, &[total, error], body, &[next, total]);
     b.seal_block(body);
     b.switch_to_block(done);
     b.seal_block(done);
@@ -92,8 +93,12 @@ fn compile(plan: Plan, literals: &[i64]) -> Result<Kernel, Box<dyn std::error::E
     module.finalize_definitions()?;
     // SAFETY: fixed host ABI (start, exclusive stop, initial sum, result pointer).
     // User bytecode can only contribute integer literals and checked operations.
-    let entry = unsafe { std::mem::transmute::<*const u8, Entry>(module.get_finalized_function(id)) };
-    Ok(Kernel { module: Some(module), entry })
+    let entry =
+        unsafe { std::mem::transmute::<*const u8, Entry>(module.get_finalized_function(id)) };
+    Ok(Kernel {
+        module: Some(module),
+        entry,
+    })
 }
 
 struct Site {
@@ -109,7 +114,13 @@ pub(super) struct Engine {
 }
 
 impl Engine {
-    pub fn reduce(&mut self, p: &Program, ip: usize, globals: &mut [Option<V>], it: &mut RangeIterator) -> Option<u64> {
+    pub fn reduce(
+        &mut self,
+        p: &Program,
+        ip: usize,
+        globals: &mut [Option<V>],
+        it: &mut RangeIterator,
+    ) -> Option<u64> {
         use Op::*;
         let start = it.next?;
         let stop = it.range.stop;
@@ -117,17 +128,29 @@ impl Engine {
             return None;
         }
         let code = &p.code[ip..];
-        let (ForGlobal(index, _), LoadGlobal(dst), LoadGlobal(binding), LoadGlobal(arg)) =
-            (code[0].op, code.get(1)?.op, code.get(2)?.op, code.get(3)?.op) else {
-                return None;
-            };
+        let (ForGlobal(index, _), LoadGlobal(dst), LoadGlobal(binding), LoadGlobal(arg)) = (
+            code[0].op,
+            code.get(1)?.op,
+            code.get(2)?.op,
+            code.get(3)?.op,
+        ) else {
+            return None;
+        };
         if index != arg || dst == index || binding == index || binding == dst {
             return None;
         }
-        let Some(V::Function(function)) = globals[binding] else { return None };
-        let Some(V::Int(initial)) = globals[dst] else { return None };
+        let Some(V::Function(function)) = globals[binding] else {
+            return None;
+        };
+        let Some(V::Int(initial)) = globals[dst] else {
+            return None;
+        };
         let f = p.functions.get(function)?;
-        let site = match self.sites.iter().position(|s| s.ip == ip && s.function == function) {
+        let site = match self
+            .sites
+            .iter()
+            .position(|s| s.ip == ip && s.function == function)
+        {
             Some(i) => &mut self.sites[i],
             None => {
                 if self.sites.len() >= 32 {
@@ -139,18 +162,28 @@ impl Engine {
                     let args = &mut constants[..plan.arity - 1];
                     for (k, ins) in args.iter_mut().zip(&code[4..]) {
                         let Constant(c) = ins.op else { return None };
-                        let V::Int(n) = p.constants[c] else { return None };
+                        let V::Int(n) = p.constants[c] else {
+                            return None;
+                        };
                         *k = n;
                     }
                     let end = code.get(4 + args.len()..)?.get(..4)?;
                     if [end[0].op, end[1].op, end[2].op, end[3].op]
                         != [Call(plan.arity), Add, StoreGlobal(dst), Jump(ip)]
-                        || plan.steps.iter().any(|s| matches!(s, Step::Binary(Mod, _, _))) {
+                        || plan
+                            .steps
+                            .iter()
+                            .any(|s| matches!(s, Step::Binary(Mod, _, _)))
+                    {
                         return None;
                     }
                     compile(plan, args).ok()
                 })();
-                self.sites.push(Site { ip, function, kernel });
+                self.sites.push(Site {
+                    ip,
+                    function,
+                    kernel,
+                });
                 self.sites.last_mut()?
             }
         };
