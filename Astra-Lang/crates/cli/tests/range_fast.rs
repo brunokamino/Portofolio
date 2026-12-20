@@ -99,7 +99,9 @@ fn method_updates_across_field_layouts() {
             src.push_str(&format!("        self.f{k} = {k}\n"));
         }
         src.push_str("    def add(self, n):\n        self.v = self.v + n\n        return self.v\n    def read(self):\n        return self.v\n");
-        src.push_str("c = C()\nt = 0\nfor i in range(700):\n    t = t + c.add(i % 5)\nprint(c.read(), t)\n");
+        src.push_str(
+            "c = C()\nt = 0\nfor i in range(700):\n    t = t + c.add(i % 5)\nprint(c.read(), t)\n",
+        );
         compare(&src, false);
     }
 }
