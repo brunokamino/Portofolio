@@ -131,13 +131,21 @@ impl Engine {
         }
         let owner = frame.function;
         let code = &owner.map_or(&p.code, |id| &p.functions[id].code)[ip..];
-        let LoadGlobal(binding) = code.get(2)?.op else { return None };
-        let Some(V::Function(function)) = globals[binding] else { return None };
+        let LoadGlobal(binding) = code.get(2)?.op else {
+            return None;
+        };
+        let Some(V::Function(function)) = globals[binding] else {
+            return None;
+        };
         let (index, dst, store, slots) = match (code[0].op, code[1].op, code.get(3)?.op) {
-            (ForGlobal(i,_), LoadGlobal(t), LoadGlobal(x))
-                if i == x && i != t && binding != i && binding != t => (i,t,StoreGlobal(t),globals),
-            (ForLocal(i,_), LoadLocal(t), LoadLocal(x))
-                if i == x && i != t => (i,t,StoreLocal(t),frame.locals.as_mut_slice()),
+            (ForGlobal(i, _), LoadGlobal(t), LoadGlobal(x))
+                if i == x && i != t && binding != i && binding != t =>
+            {
+                (i, t, StoreGlobal(t), globals)
+            }
+            (ForLocal(i, _), LoadLocal(t), LoadLocal(x)) if i == x && i != t => {
+                (i, t, StoreLocal(t), frame.locals.as_mut_slice())
+            }
             _ => return None,
         };
         let Some(V::Int(initial)) = slots[dst] else {

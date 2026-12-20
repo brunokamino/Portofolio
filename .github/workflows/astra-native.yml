@@ -1,8 +1,6 @@
 name: Astra native comparison
 on:
   workflow_dispatch:
-  push:
-    branches: [astra/jit-vm-f01-f12]
 permissions:
   contents: read
 jobs:
@@ -29,13 +27,7 @@ jobs:
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           export RUSTUP_TOOLCHAIN=stable
           echo 'RUSTUP_TOOLCHAIN=stable' >> "$GITHUB_ENV"
-          cargo fmt --all
-          python3 - <<'PY'
-          import base64, gzip, subprocess, pathlib
-          for p in subprocess.check_output(['git','diff','--relative','--name-only'],text=True).splitlines():
-              if p.endswith('.rs'):
-                  print('FMT',p,base64.b64encode(gzip.compress(pathlib.Path(p).read_bytes())).decode())
-          PY
+          cargo fmt --all -- --check
           python3 tools/check_workspace.py
           cargo clippy --workspace --locked --features astra/jit --all-targets -- -D warnings
           cargo test --locked -p astra --features jit --test range_fast --test jit
@@ -56,8 +48,6 @@ jobs:
           python3 tools/performance.py target/baseline target/release/astra
           python3 tools/memory_bench.py target/baseline target/release/astra
           python3 tools/measure_methods.py target/baseline target/release/astra
-          echo "MEMDATA $(gzip -nc target/memory.json | base64 -w0)"
-          echo "SAMPLES $(gzip -nc target/performance.json | base64 -w0)"
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples

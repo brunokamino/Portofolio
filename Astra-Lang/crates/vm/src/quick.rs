@@ -201,9 +201,15 @@ fn consecutive(
         let width = if m < 8 { left } else { left.min(m - r) };
         for _ in 0..width {
             let v = r.wrapping_mul(scale).wrapping_add(bias);
-            total = if combine == Add { total.wrapping_add(v) } else { total.wrapping_sub(v) };
+            total = if combine == Add {
+                total.wrapping_add(v)
+            } else {
+                total.wrapping_sub(v)
+            };
             r += 1;
-            if m < 8 && r == m { r = 0; }
+            if m < 8 && r == m {
+                r = 0;
+            }
         }
         left -= width;
         r = 0;
@@ -884,8 +890,16 @@ impl Cache {
                             break;
                         }
                         #[cfg(feature = "jit")]
-                        if vm.jit && can_call && matches!(code.get(ip + 3).map(|ins|ins.op), Some(Op::LoadGlobal(_) | Op::LoadLocal(_))) {
-                            if let Some(n) = self.engine.reduce(vm.program, ip, &mut vm.globals, frame, it)
+                        if vm.jit
+                            && can_call
+                            && matches!(
+                                code.get(ip + 3).map(|ins| ins.op),
+                                Some(Op::LoadGlobal(_) | Op::LoadLocal(_))
+                            )
+                        {
+                            if let Some(n) =
+                                self.engine
+                                    .reduce(vm.program, ip, &mut vm.globals, frame, it)
                             {
                                 cost += n;
                                 break;

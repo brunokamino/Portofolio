@@ -1,0 +1,19 @@
+import sqlite3 as db
+
+class Pedido:
+    def __init__(self, quantidade, preco):
+        self.quantidade = quantidade
+        self.preco = preco
+
+    def total(self):
+        return self.quantidade * self.preco
+
+pedido = Pedido(3, 1290)
+c = db.connect(":memory:")
+try:
+    db.execute(c, "CREATE TABLE pedidos (id INTEGER PRIMARY KEY, centavos INTEGER)")
+    db.execute(c, "INSERT INTO pedidos VALUES (?, ?)", [7, pedido.total()])
+    linhas = db.query(c, "SELECT centavos FROM pedidos WHERE id = ?", [7])
+    print(linhas[0][0])
+finally:
+    db.close(c)
