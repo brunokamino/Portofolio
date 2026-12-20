@@ -104,6 +104,12 @@ fn buffer<T: Default + Clone>(n: usize) -> Result<Vec<T>> {
 }
 // Separate dispatch from the dense loop so LLVM can vectorize independent
 // lanes. Keep reduction order, signed zeros and overflow checks unchanged.
+#[inline]
+fn all_finite(values: &[f64]) -> bool {
+    // A reduction with no early exit lets LLVM check several lanes at once.
+    values.iter().fold(true, |ok, x| ok & x.is_finite())
+}
+
 #[inline(never)]
 fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
     let pairs = dst.iter_mut().zip(a).zip(b);
@@ -113,7 +119,7 @@ fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
         Op::Mul => pairs.for_each(|((d, x), y)| *d = x * y),
         _ => unreachable!(),
     }
-    if dst.iter().any(|x| !x.is_finite()) {
+    if !all_finite(dst) {
         return Err("non-finite floating-point result".into());
     }
     Ok(())
@@ -324,7 +330,7 @@ impl Heap {
                         Op::Mul => pairs.for_each(|(d, v)| *d = v * k),
                         _ => unreachable!(),
                     }
-                    if dst.iter().any(|x| !x.is_finite()) {
+                    if !all_finite(dst) {
                         return Err("non-finite floating-point result".into());
                     }
                     return Ok(self.store_array(out));
@@ -587,6 +593,13 @@ mod dense_tests {
                     assert_eq!(V::Float(y), expected);
                 }
             }
+        }
+        for pos in [0, 1, 7, 8, 1024] {
+            let mut v = vec![1.0; 1025];
+            v[pos] = f64::NAN;
+            assert!(!all_finite(&v));
+            v[pos] = f64::NEG_INFINITY;
+            assert!(!all_finite(&v));
         }
         assert!(dense_float(Op::Mul, &[f64::MAX], &[2.0], &mut [0.0]).is_err());
     }
