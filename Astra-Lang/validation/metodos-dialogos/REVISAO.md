@@ -14,8 +14,12 @@ O [ensaio inicial](https://github.com/brunokamino/Portofolio/actions/runs/506251
 
 A diferença com três classes é pequena demais para concluir que houve melhora ou piora. O teste unitário do cache isola outro indicador. Alternando duas classes em dez mil acessos, há duas buscas completas. Um terceiro identificador pode expulsar um dos dois anteriores. Cada entrada passou a reservar dois pares opcionais em vez de um. Sem classes, a VM não reserva o vetor.
 
-## Segunda medição e testes
+## Segunda medição e ajuste final
 
-A segunda alteração combina a leitura de variável local com a consulta do atributo no caminho especializado. Para consultar a medição da revisão mais recente, abra [as verificações do PR](https://github.com/brunokamino/Portofolio/pull/20/checks) e selecione o trabalho `methods`. Cada execução compara a candidata com a base do PR. Os executores variam entre rodadas. Use os pares da mesma rodada ao interpretar as diferenças.
+A segunda alteração combina a leitura de variável local com a consulta do atributo no caminho especializado. A [segunda rodada](https://github.com/brunokamino/Portofolio/actions/runs/50625500039/job/156212406986) reduziu o tempo com duas classes em 15,2%, mas aumentou em 10,6% com três. A falha de cache fazia o despachante repetir a leitura da variável.
+
+A revisão final preserva a variável na pilha e retoma na instrução de acesso ao atributo. Usa três pares de índices por entrada, com um índice de classe reservado para indicar uma posição livre. Acrescentamos o caso de quatro classes para medir o comportamento além dessa capacidade. Cada entrada usa seis palavras de máquina. Em 64 bits, a tabela tem no máximo 48 KiB de dados, contra 24 KiB na base.
+
+Para consultar a medição da revisão mais recente, abra [as verificações do PR](https://github.com/brunokamino/Portofolio/pull/20/checks) e selecione o trabalho `methods`. Cada execução compara a candidata com a base do PR. Os executores variam entre rodadas. Use os pares da mesma rodada ao interpretar as diferenças.
 
 O [guia](../../docs/METODOS_E_JANELAS.md) contém os passos de reprodução. A integração gráfica usa janelas Tk reais em uma tela virtual Linux. A aparência, o foco e os atalhos em desktops físicos Windows e macOS precisam de validação manual. Os ZIPs anteriores não são modificados por esta revisão.

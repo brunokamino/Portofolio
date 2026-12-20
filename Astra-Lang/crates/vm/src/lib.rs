@@ -12,23 +12,29 @@ pub use heap::HeapStats;
 use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
-// Two classes can alternate at one name. Never cache the receiver or its fields.
-#[derive(Clone, Copy, Default)]
+// Cache function indices only. A class index into a Vec cannot be usize::MAX.
+#[derive(Clone, Copy)]
 struct MethodCache {
-    entries: [Option<(usize, usize)>; 2],
+    entries: [(usize, usize); 3],
 }
 
 impl MethodCache {
+    const EMPTY: Self = Self {
+        entries: [(usize::MAX, 0); 3],
+    };
+
     fn get(cache: &[Self], key: usize, class: usize) -> Option<usize> {
-        match cache.get(key)?.entries {
-            [Some((owner, id)), _] if owner == class => Some(id),
-            [_, Some((owner, id))] if owner == class => Some(id),
-            _ => None,
+        let entry = cache.get(key)?;
+        for &(owner, function) in &entry.entries {
+            if owner == class {
+                return Some(function);
+            }
         }
+        None
     }
 
     fn insert(&mut self, class: usize, function: usize) {
-        self.entries = [Some((class, function)), self.entries[0]];
+        self.entries = [(class, function), self.entries[0], self.entries[1]];
     }
 }
 
@@ -451,7 +457,7 @@ impl<'a> Vm<'a> {
         let mut method_cache = if self.program.classes.is_empty() {
             Vec::new()
         } else {
-            vec![MethodCache::default(); self.program.constants.len().min(1024)]
+            vec![MethodCache::EMPTY; self.program.constants.len().min(1024)]
         };
         loop {
             if self.heap.should_collect()
@@ -1626,7 +1632,7 @@ mod dispatch_tests {
 
     #[test]
     fn alternating_classes_need_only_two_resolutions() {
-        let mut cache = [MethodCache::default()];
+        let mut cache = [MethodCache::EMPTY];
         let mut misses = 0;
         for i in 0..10000 {
             let class = i % 2;
@@ -1639,6 +1645,8 @@ mod dispatch_tests {
         }
         assert_eq!(misses, 2);
         cache[0].insert(2, 42);
+        assert_eq!(MethodCache::get(&cache, 0, 0), Some(10));
+        cache[0].insert(3, 43);
         assert_eq!(MethodCache::get(&cache, 0, 0), None);
         assert_eq!(MethodCache::get(&cache, 0, 2), Some(42));
         assert_eq!(MethodCache::get(&cache, 1, 2), None);

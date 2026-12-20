@@ -20,6 +20,10 @@ class C(A):
     def value(self):
         return self.n + 2
 
+class D(A):
+    def value(self):
+        return self.n + 3
+
 def compute(items):
     total = 0
     for i in range(60000):
@@ -33,6 +37,7 @@ CASES = [
     ("uma classe", "A(1), A(2), A(1), A(2)", 6),
     ("duas classes", "A(1), B(2), A(1), B(2)", 8),
     ("três classes", "A(1), B(2), C(3), A(2)", 11),
+    ("quatro classes", "A(1), B(2), C(3), D(2)", 14),
 ]
 
 

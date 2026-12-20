@@ -251,6 +251,10 @@ impl Cache {
                         stack.push(v.clone());
                     } else if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
                         let Some(value) = read_attr(&vm.heap, *id, k) else {
+                            // Resume at GetAttr without repeating the variable load.
+                            stack.push(v.clone());
+                            ip += 1;
+                            cost += 1;
                             break;
                         };
                         stack.push(value);
@@ -265,6 +269,10 @@ impl Cache {
                     let Some(v) = &frame.locals[i] else { break };
                     if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
                         let Some(value) = read_attr(&vm.heap, *id, k) else {
+                            // Resume at GetAttr without repeating the variable load.
+                            stack.push(v.clone());
+                            ip += 1;
+                            cost += 1;
                             break;
                         };
                         stack.push(value);
