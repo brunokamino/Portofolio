@@ -6,10 +6,12 @@
 <p align="center">
   <a href="../README.md#baixar-astra">Baixar a Astra</a> ·
   <a href="docs/GUIA_PT_BR.md">Aprender a linguagem</a> ·
-  <a href="docs/BENCHMARKS.md">Ver testes de desempenho</a>
+  <a href="docs/DESEMPENHO_JIT.md">Ver testes de desempenho</a>
 </p>
 
-[Como a Astra reduziu o consumo de memória e acelerou laços de 100 milhões de iterações](docs/MEMORIA.md) · Resultados da versão em desenvolvimento. Os ZIPs continuam na edição do PR #20.
+**Na versão em desenvolvimento** · [Astra, Python e Rust lado a lado](docs/DESEMPENHO_JIT.md) · [Do objeto ao SQLite e à API](docs/APLICACOES.md) · [O que o JIT já compila](docs/PLANO_VM.md)
+
+Os ZIPs publicados continuam na edição do PR #20. Para experimentar o JIT, compile a branch com a opção `--features jit` e execute o programa com `--jit`.
 
 ## Qual é a diferença entre zero e um valor ausente?
 
@@ -76,26 +78,25 @@ Esse código funciona nas duas linguagens. A expressão `[0-9]+` encontra cada s
 
 No [teste original de processamento de texto](docs/BENCHMARKS.md#busca-em-texto), repetimos a busca 800 vezes. Entre as etapas F20 e F25 da Astra, a mediana caiu de **26,982 ms para 2,505 ms**. Essa redução de 90,7% mede a evolução da própria Astra.
 
-## E quando as duas executam o mesmo arquivo?
+## Quanto custa chamar uma função dez milhões de vezes?
 
-O [teste de funções](benchmarks/calls.astra) chama a mesma função 100 mil vezes. A Astra e o Python executam este arquivo sem mudar uma linha.
+O exemplo abaixo roda na Astra e no Python. O resultado é `150000055000000`.
 
 ```python
-def calculate(x):
-    return x * 3 + 7
+def ajustar(x, peso, adicional):
+    return x * peso + adicional
+
 total = 0
-for i in range(100000):
-    total = total + calculate(i)
+for i in range(10000000):
+    total = total + ajustar(i, 3, 7)
 print(total)
 ```
 
-Ambos imprimiram `15000550000`. Em Linux x64, a Astra levou **6,23 ms** e o CPython 3.12.16 levou **18,98 ms**. O gráfico mostra como a diferença variou conforme a tarefa.
+A VM começou interpretando o bytecode e incorporou a função ao laço nativo. Na rodada Linux com dez milhões de chamadas, o programa equivalente levou **17,25 ms na Astra com JIT**, 1.681,94 ms no CPython e 7,66 ms no Rust já compilado. O PR #23 levou 781,69 ms. Este caso usa apenas inteiros e uma função pura.
 
-![Tempos medianos em Linux para aritmética, funções, coleções, dicionários, objetos e inicialização](docs/benchmark-linux.svg)
+![Ganho em relação ao PR #23, por operação](docs/ganhos-jit.svg)
 
-Cada barra representa a mediana de 21 execuções, incluindo a abertura do processo. Esse custo pesa bastante em programas curtos. Em outro teste, com matrizes de 1.024 × 1.024 e paralelismo configurado para quatro threads, o NumPy terminou o cálculo em **18,49 ms** e a AstraNum em **56,79 ms**.
-
-[Ver os seis programas e suas saídas](docs/BENCHMARKS.md#programas-medidos) · [Comparar Linux, Windows e macOS](docs/BENCHMARKS.md) · [Consultar o teste de matrizes](validation/f28/REVISAO.md)
+[Ver medições de 1, 10 e 100 milhões](docs/DESEMPENHO_JIT.md) · [Executar o exemplo](examples/reducao_jit.astra) · [Consultar a série histórica](docs/BENCHMARKS.md) · [Entender o uso de memória](docs/MEMORIA.md)
 
 ## Como a Astra entende o que você escreveu?
 
