@@ -1,4 +1,5 @@
 //! Offline, content-addressed single-module installs. No install hooks.
+pub(crate) mod registry;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -95,6 +96,10 @@ pub fn restore() -> Result<(), String> {
         return Err("no locked modules".into());
     }
     for (name, (path, hash)) in entries {
+        if let Some(release) = path.strip_prefix("registry:") {
+            registry::restore(&name, release, &hash)?;
+            continue;
+        }
         let (key, text) = source(&path)?;
         if name != key {
             return Err("locked name mismatch".into());
@@ -145,6 +150,9 @@ pub fn change(name: &str, remove: bool) -> Result<(), String> {
     if remove {
         return save(&entries);
     }
+    if path.starts_with("registry:") {
+        return registry::install(name, true);
+    }
     if source(&path)?.0 != name {
         return Err("locked name mismatch".into());
     }
@@ -159,6 +167,10 @@ pub fn inspect(list: bool) -> Result<(), String> {
         } else {
             if Path::new(&format!("{name}.astra")).exists() || Path::new(&name).is_dir() {
                 return Err(format!("local module shadows locked package: {name}"));
+            }
+            if path.starts_with("registry:") {
+                load(base, &name)?;
+                continue;
             }
             let (key, text) = source(&path)?;
             if key != name || digest(text.as_bytes()) != hash {

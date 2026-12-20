@@ -58,6 +58,7 @@ dependencies = [
  "astra-vm",
  "serde_json",
  "sha2",
+ "ureq",
 ]
 
 [[package]]

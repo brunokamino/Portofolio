@@ -1,0 +1,40 @@
+# Eager iteration helpers for finite sequences.
+def batched(values, size):
+    if type_name(size) != "int" or size <= 0:
+        raise ValueError("expected a positive batch size")
+    result = []
+    group = []
+    for item in values:
+        append(group, item)
+        if len(group) == size:
+            append(result, group)
+            group = []
+    if len(group) > 0:
+        append(result, group)
+    return result
+
+def pairwise(values):
+    result = []
+    ready = False
+    previous = None
+    for item in values:
+        if ready:
+            append(result, [previous, item])
+        previous = item
+        ready = True
+    return result
+
+def accumulate(values, initial=0):
+    result = []
+    total = initial
+    for item in values:
+        total = total + item
+        append(result, total)
+    return result
+
+def chain(groups):
+    result = []
+    for group in groups:
+        for item in group:
+            append(result, item)
+    return result

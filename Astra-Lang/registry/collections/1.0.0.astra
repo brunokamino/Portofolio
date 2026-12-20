@@ -1,0 +1,24 @@
+# Group in encounter order, preserving the original rows.
+def counter(values):
+    result = {}
+    for item in values:
+        result[item] = result.get(item, 0) + 1
+    return result
+
+def group_by(rows, column):
+    result = {}
+    for row in rows:
+        key = row[column]
+        if key not in result:
+            result[key] = []
+        append(result[key], row)
+    return result
+
+def unique(values):
+    seen = {}
+    result = []
+    for value in values:
+        if value not in seen:
+            seen[value] = True
+            append(result, value)
+    return result

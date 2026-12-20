@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -56,7 +56,10 @@ fn launch() -> Result<(), String> {
         [cmd] if cmd == "repl" => return developer::repl(),
         [cmd] if cmd == "lsp" => return lsp::serve().map_err(|e| e.to_string()),
         [cmd] if cmd == "install" => return packages::restore(),
-        [cmd, file] if cmd == "install" => return packages::install(file),
+        [cmd, file] if cmd == "install" && file.ends_with(".astra") => {
+            return packages::install(file)
+        }
+        [cmd, spec] if cmd == "install" => return packages::registry::install(spec, false),
         [cmd, file] if cmd == "fmt" => return developer::format_file(file),
         [] => {
             println!("{HELP}");
