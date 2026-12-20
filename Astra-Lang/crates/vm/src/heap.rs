@@ -394,6 +394,22 @@ impl Heap {
             _ => Err("invalid instance handle".into()),
         }
     }
+    // Existing fields only. The caller must check descriptors before access.
+    #[inline]
+    pub(super) fn field_mut(&mut self, id: usize, key: usize) -> Option<&mut Value> {
+        let Object::Instance { fields, .. } = self.objects.get_mut(id)?.as_mut()? else {
+            return None;
+        };
+        match fields {
+            Fields::One(k, value) if *k == key => Some(value),
+            Fields::Small(entries) => entries
+                .iter_mut()
+                .find(|(k, _)| *k == key)
+                .map(|(_, value)| value),
+            Fields::Large(map) => map.get_mut(&key),
+            _ => None,
+        }
+    }
     pub fn set_instance_attr(
         &mut self,
         id: usize,

@@ -517,26 +517,24 @@ impl Cache {
                         break;
                     }
                     let key = vm.field_keys[k];
-                    let Ok((_, Some(field))) = vm.heap.instance_attr(receiver, key) else {
+                    let Some(field) = vm.heap.field_mut(receiver, key) else {
                         break;
                     };
                     let result = if let Some((op, update)) = action {
-                        let (Value::Int(a), Value::Int(b)) = (field, &stack[first + 1]) else {
+                        let (Value::Int(a), Value::Int(b)) = (&*field, &stack[first + 1]) else {
                             break;
                         };
-                        let Some(n) = calc(op, a, *b) else {
+                        let Some(n) = calc(op, *a, *b) else {
                             break;
                         };
                         // All guards have passed. A miss must never repeat a write.
                         if update {
-                            vm.heap
-                                .set_instance_attr(receiver, key, Value::Int(n))
-                                .expect("live instance");
+                            *field = Value::Int(n);
                         }
                         stack.pop();
                         Value::Int(n)
                     } else {
-                        field
+                        field.clone()
                     };
                     stack[first] = result;
                     cost += vm.program.functions[function].code.len() as u64;

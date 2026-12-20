@@ -90,3 +90,16 @@ fn direct_calls_check_arguments_and_bindings() {
     compare("def f(x):\n    return x + 1\nfor i in range(600):\n    t = f(i)\ni = 9223372036854775807\nprint(f(i))\n", true);
     compare("def f(x):\n    return x + 1\ndef g(x):\n    return x - 2\nh = f\nfor i in range(600):\n    if i == 300:\n        h = g\n    t = h(i)\nprint(t)\n", false);
 }
+
+#[test]
+fn method_updates_across_field_layouts() {
+    for fields in [0, 2, 8] {
+        let mut src = String::from("class C:\n    def __init__(self):\n        self.v = 1\n");
+        for k in 0..fields {
+            src.push_str(&format!("        self.f{k} = {k}\n"));
+        }
+        src.push_str("    def add(self, n):\n        self.v = self.v + n\n        return self.v\n    def read(self):\n        return self.v\n");
+        src.push_str("c = C()\nt = 0\nfor i in range(700):\n    t = t + c.add(i % 5)\nprint(c.read(), t)\n");
+        compare(&src, false);
+    }
+}
