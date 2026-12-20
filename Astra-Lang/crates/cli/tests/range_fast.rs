@@ -127,7 +127,9 @@ fn dense_arrays_and_recycled_zeros() {
 fn residue_boundaries_and_register_reuse() {
     for m in [1, 2, 127, 128, 129, 901, i64::MAX] {
         compare(
-            &format!("t = 1\nfor i in range(27, 913):\n    t = t - ((i % {m}) * 7 + 4)\nprint(i, t)\n"),
+            &format!(
+                "t = 1\nfor i in range(27, 913):\n    t = t - ((i % {m}) * 7 + 4)\nprint(i, t)\n"
+            ),
             false,
         );
     }
@@ -136,4 +138,19 @@ fn residue_boundaries_and_register_reuse() {
         true,
     );
     compare("def f(a,b,c,d,e,f,g,h):\n    return a*b+c*d+e*f+g*h\nfor i in range(600):\n    t = f(i,2,3,4,5,6,7,8)\nprint(t)\n", false);
+}
+
+#[test]
+fn paged_syntax_preserves_boundaries() {
+    let mut src = "x = 1\n".repeat(2050);
+    src.push_str("if x == 1:\n    print('ação')\n");
+    let pages = astra_syntax::parse_pages(&src).unwrap();
+    assert!(pages.len() > 1);
+    let flat = parse(&src).unwrap();
+    assert!(pages.iter().flatten().eq(&flat));
+    src.push_str("y = )\n");
+    assert_eq!(
+        astra_syntax::parse_pages(&src).unwrap_err(),
+        parse(&src).unwrap_err()
+    );
 }

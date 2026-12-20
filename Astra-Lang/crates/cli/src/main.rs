@@ -1,7 +1,6 @@
 mod developer;
 mod lsp;
 mod packages;
-use astra_compiler::compile_with_modules;
 use astra_syntax::{parse, Stmt, StmtKind};
 use astra_vm::Vm;
 use std::{
@@ -151,14 +150,10 @@ fn launch() -> Result<(), String> {
         astra_bytecode::decode(&bytes)?
     } else {
         let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let ast = parse(&source).map_err(|e| report(path, &source, e))?;
-        let modules = load_modules(Path::new(path), &ast)?;
-        if typed {
-            astra_compiler::compile_mode(&ast, &modules, true)
-        } else {
-            compile_with_modules(&ast, &modules)
-        }
-        .map_err(|e| format!("{path}:{e}"))?
+        let pages = astra_syntax::parse_pages(&source).map_err(|e| report(path, &source, e))?;
+        drop(source);
+        let modules = load_modules(Path::new(path), &pages)?;
+        astra_compiler::compile_pages(pages, &modules, typed).map_err(|e| format!("{path}:{e}"))?
     };
     if command != "run" {
         astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
@@ -242,11 +237,16 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
         }
     }
 }
-fn load_modules(entry: &Path, ast: &[Stmt]) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
+fn load_modules(
+    entry: &Path,
+    pages: &[Vec<Stmt>],
+) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
     let base = entry.parent().unwrap_or_else(|| Path::new("."));
     let mut pending = BTreeSet::new();
     let mut loaded = BTreeMap::new();
-    collect_imports(ast, &mut pending);
+    for page in pages {
+        collect_imports(page, &mut pending);
+    }
     while let Some(name) = pending.iter().next().cloned() {
         pending.remove(&name);
         if loaded.contains_key(&name) || astra_bytecode::NativeModule::from_name(&name).is_some() {
@@ -292,10 +292,10 @@ mod tests {
             .unwrap();
         let modules = load_modules(
             Path::new("missing_native_module_test_dir/entry.astra"),
-            &ast,
+            std::slice::from_ref(&ast),
         )
         .unwrap();
         assert!(modules.is_empty());
-        assert!(compile_with_modules(&ast, &modules).is_ok());
+        assert!(astra_compiler::compile_with_modules(&ast, &modules).is_ok());
     }
 }
