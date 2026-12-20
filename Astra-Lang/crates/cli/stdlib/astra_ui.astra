@@ -19,6 +19,8 @@ def local(control, caption=None, placeholder=None, hint_color=None, page_size=No
     result = {}
     for key in control.keys():
         result[key] = control[key]
+    if control["kind"] == "tab":
+        result["fields"] = [item for item in control["fields"]]
     changes = {"label": caption, "placeholder": placeholder, "hint_color": hint_color, "page_size": page_size, "visible": visible}
     for key in changes.keys():
         if changes[key] != None:

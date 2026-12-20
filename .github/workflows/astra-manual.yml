@@ -1,7 +1,7 @@
 name: Manual Astra
 on:
   pull_request:
-    paths: ['Astra-Manual/**', 'Astra-Lang/**', '.github/workflows/astra*.yml']
+    paths: ['README.md', 'Astra-Manual/**', 'Astra-Lang/**', '.github/workflows/astra*.yml']
   workflow_dispatch:
 permissions:
   contents: read

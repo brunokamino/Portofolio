@@ -43,12 +43,16 @@ proc tabs {} {
     update idletasks
     set w $book.p2.w3
     if {[$w.grid children {}] ne "0 1 2"} {exit 14}
+    $w.grid selection set 2
     $w.nav.next invoke
+    if {[$w.grid selection] ne ""} {exit 20}
     if {[$w.grid children {}] ne "3 4 5"} {exit 15}
     $w.nav.last invoke
     if {[$w.grid children {}] ne "9 10"} {exit 16}
+    if {[$w.nav.next cget -state] ne "disabled"} {exit 21}
     $w.search insert end "zzz"
     if {[$w.grid children {}] ne ""} {exit 17}
+    if {[$w.nav.info cget -text] eq ""} {exit 22}
     $w.search delete 0 end
     $w.search insert end "sUL"
     if {[$w.grid children {}] ne "1 3 5"} {exit 18}
@@ -77,6 +81,8 @@ print(ui.ask("Cancelar", "Texto"))
 ui.configure(width=690, page_size=8, placeholder="Dica", hint_color="#125599")
 base = ui.input("nome", "Nome")
 a = ui.tab("Dados", [ui.local(base, placeholder="Nome completo"), ui.password("senha", "Senha")])
+other = ui.local(a, caption="Clone")
+ui.add(other, ui.input("extra","Outro"))
 ui.add(a, ui.text("obs", "Notas"))
 ui.remove(a, "obs")
 ui.add(a, ui.local(ui.input("invisivel", "Oculto"), visible=False))

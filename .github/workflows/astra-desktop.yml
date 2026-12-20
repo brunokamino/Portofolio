@@ -18,6 +18,7 @@ jobs:
       - run: |
           target/debug/astra check examples/dialogos/cadastro.astra
           target/debug/astra check examples/dialogos/relatorio.astra
+          target/debug/astra check examples/dialogos/agenda.astra
           target/debug/astra build examples/dialogos/cadastro.astra
           if target/debug/astra run examples/dialogos/cadastro.astc 2>err; then exit 1; fi
           grep -F 'requires --gui' err

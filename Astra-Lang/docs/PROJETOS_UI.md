@@ -57,18 +57,18 @@ A primeira string de cada campo é a chave do resultado e a segunda é o rótulo
 | --- | --- |
 | `ui.form(title, fields, ok="OK", cancel="Cancelar")` | Abre a janela. Retorna dicionário ou `None`. |
 | `ui.label(caption)` | Texto de orientação, sem chave no resultado. |
-| `ui.input(key, caption, initial="")` | Texto de uma linha. Identificadores como "0012" mantêm os zeros. |
-| `ui.password(key, caption)` | Mascara a digitação. O resultado é texto simples em memória. Evite imprimir ou registrar o campo. |
-| `ui.text(key, caption, initial="")` | Texto com múltiplas linhas. |
+| `ui.input(key, caption, initial="", placeholder=None)` | Texto de uma linha. Identificadores como "0012" mantêm os zeros. |
+| `ui.password(key, caption, placeholder=None)` | Mascara a digitação. O resultado é texto simples em memória. Evite imprimir ou registrar o campo. |
+| `ui.text(key, caption, initial="", placeholder=None)` | Texto com múltiplas linhas. |
 | `ui.check(key, caption, checked=False)` | Retorna `True` ou `False`. |
 | `ui.select(key, caption, options, initial=None)` | Lista de 1 a 500 textos. Começa na primeira opção ou na opção inicial informada. |
-| `ui.table(key, caption, headers, rows)` | Tabela com filtro. Retorna índice da linha original a partir de zero ou `None`. |
-| `ui.choose(title, headers, rows)` | Devolve a linha completa selecionada ou `None`. |
+| `ui.table(key, caption, headers, rows, placeholder=None, page_size=None)` | Tabela com filtro. Retorna índice da linha original a partir de zero ou `None`. |
+| `ui.choose(title, headers, rows, page_size=None, placeholder=None)` | Devolve a linha completa selecionada ou `None`. |
 | `ui.ask(title, caption, initial="")` | Solicita uma resposta de uma linha. |
 | `ui.message(title, caption)` | Apresenta um aviso e aguarda o fechamento. |
 | `ui.confirm(title, caption)` | Devolve verdadeiro somente se a ação for confirmada. |
 
-Esc cancela. Ctrl+Enter confirma. Enter confirma em campos de uma linha. O X da janela cancela. Cada formulário aceita até 64 controles e cada chave precisa ser única. A especificação e a resposta em JSON têm limite individual de 1 MiB.
+Esc cancela. Ctrl+Enter confirma. Enter confirma em campos de uma linha. O X da janela cancela. Cada formulário aceita até 64 itens contando os títulos das abas e os controles visíveis e cada chave precisa ser única. A especificação e a resposta em JSON têm limite individual de 1 MiB.
 
 ## Pesquisa de dados em tabela
 
@@ -81,7 +81,7 @@ if item != None:
     ui.message(item[0], f"Atendidas: {item[2]}")
 ```
 
-Digite parte do nome de uma carteira, selecione uma linha e confirme. O filtro ignora maiúsculas e minúsculas. Duplo clique em uma linha confirma o formulário. Cada linha deve ter o mesmo número de células que o cabeçalho. Use texto, números, booleanos ou `None`. O limite é de 16 colunas e 2.000 linhas por tabela, dentro do limite total do formulário. Para grandes consultas, envie apenas a página visível.
+Digite parte do nome de uma carteira, selecione uma linha e confirme. O filtro ignora maiúsculas e minúsculas. Duplo clique em uma linha confirma o formulário. Cada linha deve ter o mesmo número de células que o cabeçalho. Use texto, números, booleanos ou `None`. O limite é de 16 colunas e 2.000 linhas por tabela, dentro do limite total do formulário. Para conjuntos maiores, consulte o banco em lotes com ordenação estável. O controle pagina os dados recebidos em memória.
 
 ## Módulos e dependências locais
 
@@ -158,6 +158,8 @@ Envie a pasta inteira. Para outro sistema ou arquitetura, gere o pacote com a VM
 
 ## Abas, personalização e paginação
 
+Use `ui.tab(título, campos)` para organizar dados relacionados sem abrir janelas sucessivas. Neste exemplo, preencha o nome em **Cadastro**, passe para **Consulta**, pesquise um cliente e volte à primeira aba. Ao clicar em **Salvar**, a aplicação recebe um único dicionário com os campos das duas abas.
+
 ```astra
 import astraui as ui
 
@@ -175,3 +177,42 @@ ui.reset()
 ```
 
 `ui.configure` define padrões da execução. A janela, a aba e o campo podem sobrescrever os padrões nessa ordem. `ui.local` retorna uma cópia do controle e `ui.reset()` restaura os padrões globais. O texto de orientação desaparece ao receber foco e nunca é salvo como valor. O filtro percorre todas as páginas e a seleção devolve o índice original.
+
+### Como controlar a aparência e a estrutura
+
+| Função | Efeito |
+| --- | --- |
+| `ui.configure(...)` | Muda os padrões das próximas janelas nesta execução. O que for omitido conserva o valor anterior. |
+| `ui.form(..., width=540, padding=12)` | Altera a largura desejada da área de conteúdo e a margem interna apenas nesta janela. |
+| `ui.local(campo, caption="Nome social", placeholder="Seu nome")` | Devolve uma cópia com rótulo e dica próprios. Ao copiar abas, a lista de campos é independente. Os objetos de cada campo continuam compartilhados. Guarde ou use o retorno. |
+| `ui.local(aba, page_size=15, hint_color="#516774")` | Aplica padrões aos campos dessa aba que ainda não têm valor próprio. |
+| `ui.local(campo, visible=False)` | Oculta o campo e o exclui do resultado. Também funciona em uma aba inteira. |
+| `ui.add(aba, campo)` | Acrescenta um controle à lista da aba existente. |
+| `ui.remove(aba, "email")` | Retira os campos com essa chave da aba existente. |
+| `ui.reset()` | Restaura os padrões globais. |
+
+Monte a estrutura antes de chamar `ui.form`. Use somente abas ou somente controles no primeiro nível. As abas não podem ser aninhadas. As chaves dos campos precisam ser únicas mesmo entre abas. As janelas são modais e bloqueiam o código chamador até a confirmação ou o cancelamento.
+
+### Valores aceitos
+
+| Opção | Padrão | Como usar |
+| --- | --- | --- |
+| `width` | 460 | 320 a 1.920 pixels. A largura é limitada pela tela. |
+| `padding` | 18 | 0 a 64 pixels. |
+| `placeholder` | Texto vazio | Dica para entrada, senha, texto multilinha e pesquisa em tabela. Use `""` para suprimir a dica herdada. Use `initial` para preencher dados de verdade. |
+| `hint_color` | `#637589` | Cor da dica em seis dígitos hexadecimais. |
+| `page_size` | 0 | Zero calcula de 4 a 20 linhas por página conforme a altura da tela. Um número de 1 a 200 fixa o tamanho da página. |
+
+### Como a tabela escolhe o resultado
+
+A tabela cria os itens gráficos apenas para a página atual. Os botões levam à primeira, anterior, próxima e última páginas. Os botões indisponíveis ficam desabilitados. O contador indica o intervalo de linhas, o total de correspondências e a posição entre as páginas.
+
+A pesquisa considera todas as colunas e ignora a diferença entre maiúsculas e minúsculas. Digitar ou apagar o filtro volta para a primeira página. A troca de página ou filtro limpa a seleção para evitar confirmar uma linha invisível. Voltar a outra aba conserva os dados. Sem correspondências, a tabela exibe **Nenhum resultado**. Ao confirmar sem seleção, a chave da tabela vale `None`.
+
+O índice começa em zero. No exemplo, pesquise `Cliente 105` e selecione a linha. O código exibido é 105 e o valor recebido em `dados["linha"]` é 104. A expressão `linhas[dados["linha"]]` recupera a linha original depois de conferir que o índice é diferente de `None`.
+
+## Como identificar a revisão do manual
+
+Cada PR da Astra deve registrar aqui ou no capítulo correspondente as mudanças nas funções, no uso e nos limites. O HTML acompanha o código do PR. Uma revisão de manual pode descrever recursos que ainda não chegaram aos instaladores públicos.
+
+O PR #26 inclui a nova biblioteca gráfica, o fluxo de projetos locais, a entrega em pasta, as abas, os placeholders e a paginação. Os instaladores públicos só serão atualizados em entregas críticas. Para reproduzir os exemplos, use um executável da mesma revisão do manual.

@@ -21,6 +21,13 @@ with tempfile.TemporaryDirectory() as root:
     cwd /= "Demo"
     run("test")
     for expr in ['ui.form("x", [ui.input("a","A"), ui.input("a","B")])',
+                 'ui.form("x", [ui.tab("A", []), ui.label("B")])',
+                 'ui.form("x", [ui.tab("A", [ui.tab("B", [])])])',
+                 'ui.form("x", [ui.tab("A", [ui.input("k","A")]), ui.tab("B", [ui.input("k","B")])])',
+                 'ui.form("x", [ui.input("a","A")], hint_color="#QQQQQQ")',
+                 'ui.form("x", [], width=319)',
+                 'ui.form("x", [], padding=65)',
+                 'ui.choose("x", ["A"], [[1]], page_size=201)',
                  'ui.choose("x", ["A"], [[1,2]])', 'ui.select("a","A",[])']:
         (cwd / "invalid.astra").write_text("import astraui as ui\n" + expr + "\n")
         run("run", "invalid.astra", "--gui", ok=False)
