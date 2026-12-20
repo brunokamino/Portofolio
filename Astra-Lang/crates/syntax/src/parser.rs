@@ -5,15 +5,39 @@ use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKi
 use std::mem::discriminant;
 
 pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {
-    Parser {
+    parser(source)?.program()
+}
+
+// The CLI can release complete top-level pages during compilation. Nested
+// statements stay together and no token slice outlives its parser.
+pub fn parse_pages(source: &str) -> Result<Vec<Vec<Stmt>>, Diagnostic> {
+    let mut parser = parser(source)?;
+    let mut pages = Vec::new();
+    while !parser.at(&Kind::Eof) {
+        let mut page = Vec::with_capacity((parser.tokens.len() / 5).clamp(1, 256));
+        while page.len() < 256 && !parser.at(&Kind::Eof) {
+            parser.append_statement(&mut page)?;
+        }
+        pages.push(page);
+        // Geometric compaction keeps the aggregate copy cost linear.
+        if parser.pos >= 4096 && parser.pos >= parser.tokens.len() / 2 {
+            parser.tokens.drain(..parser.pos);
+            parser.tokens.shrink_to_fit();
+            parser.pos = 0;
+        }
+    }
+    Ok(pages)
+}
+
+fn parser(source: &str) -> Result<Parser, Diagnostic> {
+    Ok(Parser {
         tokens: lex(source)?,
         pos: 0,
         expr_depth: 0,
         expr_nodes: 0,
         block_depth: 0,
         data_depth: None,
-    }
-    .program()
+    })
 }
 
 pub(super) const MAX_EXPRESSION_DEPTH: usize = 64;
@@ -74,7 +98,9 @@ impl Parser {
     }
     fn accept(&mut self, kind: &Kind) -> bool {
         if self.at(kind) {
-            self.advance();
+            if !self.at(&Kind::Eof) {
+                self.pos += 1;
+            }
             true
         } else {
             false
@@ -91,7 +117,7 @@ impl Parser {
         }
     }
     fn program(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
-        let mut body = Vec::new();
+        let mut body = Vec::with_capacity((self.tokens.len() / 5).min(64));
         while !self.at(&Kind::Eof) {
             self.append_statement(&mut body)?;
         }

@@ -2,7 +2,7 @@
 //! The stack below is used only while compiling, never per invocation.
 use astra_bytecode::{Function, Op, Program, Value};
 
-pub const SIZE: usize = 20;
+pub const SIZE: usize = 32;
 
 pub enum Step {
     Literal(i64),
@@ -17,12 +17,12 @@ pub struct Plan {
 
 impl Plan {
     pub fn lower(f: &Function, p: &Program) -> Option<Self> {
-        if !(2..=4).contains(&f.arity)
+        if !(2..=8).contains(&f.arity)
             || f.generator
             || !f.defaults.is_empty()
             || !f.parameter_types.is_empty()
             || f.result_type.is_some()
-            || f.code.len() > 16
+            || f.code.len() > 32
         {
             return None;
         }
@@ -30,13 +30,15 @@ impl Plan {
         if last.op != Op::Return {
             return None;
         }
-        let mut stack = Vec::new();
+        let mut stack = [0usize; SIZE];
+        let mut depth = 0usize;
         let mut steps = Vec::new();
         for ins in body {
             let next = f.arity + steps.len();
             match ins.op {
                 Op::LoadLocal(i) if i < f.arity => {
-                    stack.push(i);
+                    stack[depth] = i;
+                    depth += 1;
                     continue;
                 }
                 Op::Constant(k) => {
@@ -46,15 +48,16 @@ impl Plan {
                     steps.push(Step::Literal(n));
                 }
                 op @ (Op::Add | Op::Sub | Op::Mul | Op::Mod) => {
-                    let rhs = stack.pop()?;
-                    let lhs = stack.pop()?;
+                    depth = depth.checked_sub(2)?;
+                    let (lhs, rhs) = (stack[depth], stack[depth + 1]);
                     steps.push(Step::Binary(op, lhs, rhs));
                 }
                 _ => return None,
             }
-            stack.push(next);
+            stack[depth] = next;
+            depth += 1;
         }
-        if stack.len() != 1 || f.arity + steps.len() > SIZE {
+        if depth != 1 || f.arity + steps.len() > SIZE {
             return None;
         }
         Some(Self {

@@ -66,6 +66,7 @@ def main():
     p.add_argument("--runs", type=int, default=9)
     p.add_argument("--sizes", type=int, nargs="+", default=[1000000, 10000000])
     p.add_argument("--output", type=Path, default=ROOT / "target/native.json")
+    p.add_argument("--arithmetic-only", action="store_true")
     args = p.parse_args()
     if args.runs < 3 or min(args.sizes) <= 0 or max(args.sizes) > 100000000:
         p.error("use >=3 runs and 1..100000000 iterations")
@@ -77,7 +78,8 @@ def main():
         subprocess.run(["rustc", "--edition=2021", "-O", "-C", "overflow-checks=yes",
                         ROOT / "benchmarks/native.rs", "-o", native], check=True)
         for size in args.sizes:
-            for name in CASES:
+            cases = ("arithmetic", "local") if args.arithmetic_only else CASES
+            for name in cases:
                 program.write_text(source(name, size))
                 cmds = [[args.baseline, "run", program], [args.candidate, "run", program],
                         [native, name, str(size)]]

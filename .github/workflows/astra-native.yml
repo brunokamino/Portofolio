@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 5659c79b095d4f3c8c4c44ed9499fde199d16861
+          ref: 8f50e38a2fe3d8206d41894c82058c2e4b53d2d5
           path: previous
           persist-credentials: false
       - name: Build baseline and candidate
@@ -27,18 +27,22 @@ jobs:
           export CARGO_TARGET_DIR="$PWD/target"
           cargo build --locked --release -p astra --manifest-path ../previous/Astra-Lang/Cargo.toml
           cp target/release/astra target/baseline
-          cargo clean --release -p astra-vm -p astra
+          cargo clean --release -p astra-syntax -p astra-compiler -p astra-vm -p astra
           cargo build --locked --release -p astra
       - name: Compare results and measure
         run: |
-          python3 tools/native_bench.py target/baseline target/release/astra
+          python3 tools/memory_bench.py target/baseline target/release/astra
+          python3 tools/native_bench.py target/baseline target/release/astra --runs 7
           cargo build --locked --release --manifest-path experiments/jit/Cargo.toml
           rustc -O --edition=2021 -C overflow-checks=yes benchmarks/native.rs -o target/native
           python3 tools/register_bench.py target/baseline target/release/astra target/native experiments/jit/target/release/astra-jit-lab
+          python3 tools/native_bench.py target/baseline target/release/astra --runs 3 --sizes 100000000 --arithmetic-only --output target/stress.json
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples
-          path: Astra-Lang/target/native.json
+          path: |
+            Astra-Lang/target/native.json
+            Astra-Lang/target/memory.json
+            Astra-Lang/target/stress.json
       - name: Workspace tests
-        if: always()
         run: cargo test --locked --workspace --release

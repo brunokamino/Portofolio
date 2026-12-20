@@ -26,6 +26,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("expected one function".into());
     };
     let plan = Plan::lower(f, &p).ok_or("unsupported function")?;
+    if plan.arity > 4 {
+        return Err("unsupported arity".into());
+    }
     let start = Instant::now();
     let mut module = JITModule::new(JITBuilder::new(default_libcall_names())?);
     let mut ctx = module.make_context();
@@ -42,8 +45,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     b.switch_to_block(block);
     b.seal_block(block);
     let out = b.block_params(block)[4];
+    let args = b.block_params(block).to_vec();
+    let body = b.create_block();
+    let done = b.create_block();
+    for ty in [types::I64, types::I64] {
+        b.append_block_param(body, ty);
+    }
+    b.append_block_param(done, types::I64);
+    b.append_block_param(done, types::I8);
+    let zero = b.ins().iconst(types::I64, 0);
+    b.ins().jump(body, &[zero, zero]);
+    b.switch_to_block(body);
+    let index = b.block_params(body)[0];
+    let sum = b.block_params(body)[1];
     let mut regs = Vec::with_capacity(registers::SIZE);
-    regs.extend_from_slice(&b.block_params(block)[..plan.arity]);
+    regs.push(index);
+    regs.extend_from_slice(&args[1..plan.arity]);
     let mut failed = b.ins().iconst(types::I8, 0);
     for step in plan.steps {
         let value = match step {
@@ -62,7 +79,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         regs.push(value);
     }
-    b.ins().store(MemFlags::new(), regs[plan.result], out, 0);
+    let (total, overflow) = b.ins().sadd_overflow(sum, regs[plan.result]);
+    let error = b.ins().bor(failed, overflow);
+    let next = b.ins().iadd_imm(index, 1);
+    let end = b.ins().icmp(IntCC::Equal, next, args[0]);
+    let stop = b.ins().bor(error, end);
+    b.ins().brif(stop, done, &[total, error], body, &[next, total]);
+    b.seal_block(body);
+    b.switch_to_block(done);
+    b.seal_block(done);
+    let result = b.block_params(done)[0];
+    let failed = b.block_params(done)[1];
+    b.ins().store(MemFlags::new(), result, out, 0);
     let status = b.ins().uextend(types::I64, failed);
     b.ins().return_(&[status]);
     b.finalize();
@@ -76,13 +104,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         unsafe { std::mem::transmute(module.get_finalized_function(id)) };
     eprintln!("compile_us={}", start.elapsed().as_micros());
     let mut total = 0i64;
-    for i in 0..n {
-        let mut result = 0;
-        // SAFETY: same ABI and lifetime contract as above.
-        if unsafe { eval(i, 3, 7, 1, &mut result) } != 0 {
-            return Err("integer overflow".into());
-        }
-        total = total.checked_add(result).ok_or("sum overflow")?;
+    // SAFETY: same ABI and lifetime contract as above. The loop bound is
+    // positive and at most 100 million, checked before code generation.
+    if unsafe { eval(n, 3, 7, 1, &mut total) } != 0 {
+        return Err("integer overflow".into());
     }
     println!("{total}");
     Ok(())

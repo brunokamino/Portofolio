@@ -107,36 +107,52 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
     let mut query = false;
     let mut projection = false;
     let mut tokens = Vec::with_capacity((source.len() / 4).min(4096));
-    let mut chars = Vec::new();
+    let mut unicode = Vec::new();
     let mut end_line = 1;
     let mut levels = vec![0usize];
     for (li, line) in source.lines().enumerate() {
         let line_num = li + 1;
         end_line = line_num + 1;
-        chars.clear();
-        chars.extend(line.chars());
         let ascii = line.is_ascii();
+        if !ascii {
+            unicode.clear();
+            unicode.extend(line.chars());
+        }
+        let at = |i: usize| {
+            if ascii {
+                line.as_bytes()[i] as char
+            } else {
+                unicode[i]
+            }
+        };
+        let get = |i: usize| {
+            if ascii {
+                line.as_bytes().get(i).copied().map(char::from)
+            } else {
+                unicode.get(i).copied()
+            }
+        };
         // Token positions count Unicode scalar values, not UTF-8 bytes.
         let word = |start: usize, end: usize| -> std::borrow::Cow<'_, str> {
             if ascii {
                 line[start..end].into()
             } else {
-                std::borrow::Cow::Owned(chars[start..end].iter().collect())
+                std::borrow::Cow::Owned(unicode[start..end].iter().collect())
             }
         };
-        let len = chars.len();
+        let len = if ascii { line.len() } else { unicode.len() };
         let mut i = 0;
-        while i < len && chars[i] == ' ' {
+        while i < len && at(i) == ' ' {
             i += 1;
         }
         let make = |column| Span {
             line: line_num,
             column,
         };
-        if i == len || chars[i] == '#' {
+        if i == len || at(i) == '#' {
             continue;
         }
-        if chars[i] == '\t' {
+        if at(i) == '\t' {
             return Err(Diagnostic::new(
                 make(i + 1),
                 "tabs are not supported; use spaces",
@@ -192,34 +208,33 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
         while i < len {
             let start = i;
             let span = make(start + 1);
-            let ch = chars[i];
+            let ch = at(i);
             i += 1;
             let kind = match ch {
                 ' ' => continue,
                 '#' => break,
                 '\t' => return Err(Diagnostic::new(span, "tabs are not supported")),
                 '0'..='9' => {
-                    while i < len && chars[i].is_ascii_digit() {
+                    while i < len && at(i).is_ascii_digit() {
                         i += 1;
                     }
-                    let mut is_float =
-                        i + 1 < len && chars[i] == '.' && chars[i + 1].is_ascii_digit();
+                    let mut is_float = i + 1 < len && at(i) == '.' && at(i + 1).is_ascii_digit();
                     if is_float {
                         i += 1;
-                        while i < len && chars[i].is_ascii_digit() {
+                        while i < len && at(i).is_ascii_digit() {
                             i += 1;
                         }
                     }
-                    if matches!(chars.get(i), Some('e' | 'E')) {
+                    if matches!(get(i), Some('e' | 'E')) {
                         is_float = true;
                         i += 1;
-                        if matches!(chars.get(i), Some('+' | '-')) {
+                        if matches!(get(i), Some('+' | '-')) {
                             i += 1;
                         }
-                        if !chars.get(i).is_some_and(char::is_ascii_digit) {
+                        if !get(i).is_some_and(|c| c.is_ascii_digit()) {
                             return Err(Diagnostic::new(span, "missing exponent digits"));
                         }
-                        while i < len && chars[i].is_ascii_digit() {
+                        while i < len && at(i).is_ascii_digit() {
                             i += 1;
                         }
                     }
@@ -241,7 +256,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     }
                 }
                 'a'..='z' | 'A'..='Z' | '_' => {
-                    while i < len && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                    while i < len && (at(i).is_ascii_alphanumeric() || at(i) == '_') {
                         i += 1;
                     }
                     let text = word(start, i);
@@ -282,7 +297,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     let mut value = String::new();
                     let mut closed = false;
                     while i < len {
-                        let c = chars[i];
+                        let c = at(i);
                         i += 1;
                         if c == ch {
                             closed = true;
@@ -292,7 +307,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                             if i == len {
                                 break;
                             }
-                            let escaped = chars[i];
+                            let escaped = at(i);
                             i += 1;
                             value.push(match escaped {
                                 'n' => '\n',
@@ -313,7 +328,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         return Err(Diagnostic::new(span, "unterminated string"));
                     }
                     if start > 0
-                        && chars[start - 1] == 'f'
+                        && at(start - 1) == 'f'
                         && matches!(tokens.last().map(|t|&t.kind),Some(Kind::Name(prefix)) if prefix=="f")
                     {
                         tokens.pop();
@@ -322,34 +337,34 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                         Kind::Str(value)
                     }
                 }
-                '|' if chars.get(i) == Some(&'>') => {
+                '|' if get(i) == Some('>') => {
                     i += 1;
                     Kind::Pipe
                 }
-                '?' if chars.get(i) == Some(&'?') => {
+                '?' if get(i) == Some('?') => {
                     i += 1;
                     Kind::Coalesce
                 }
                 '@' => Kind::At,
-                '+' if chars.get(i) == Some(&'=') => {
+                '+' if get(i) == Some('=') => {
                     i += 1;
                     Kind::PlusEq
                 }
-                '-' if chars.get(i) == Some(&'=') => {
+                '-' if get(i) == Some('=') => {
                     i += 1;
                     Kind::MinusEq
                 }
-                '*' if chars.get(i) == Some(&'=') => {
+                '*' if get(i) == Some('=') => {
                     i += 1;
                     Kind::StarEq
                 }
-                '-' if chars.get(i) == Some(&'>') => {
+                '-' if get(i) == Some('>') => {
                     i += 1;
                     Kind::Arrow
                 }
                 '+' => Kind::Plus,
                 '-' => Kind::Minus,
-                '*' if chars.get(i) == Some(&'*') => {
+                '*' if get(i) == Some('*') => {
                     i += 1;
                     Kind::Power
                 }
@@ -359,9 +374,9 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 ')' => Kind::RParen,
                 ',' => Kind::Comma,
                 ':' => Kind::Colon,
-                '.' if matches!(chars.get(i), Some('+' | '-' | '*' | '/')) => {
+                '.' if matches!(get(i), Some('+' | '-' | '*' | '/')) => {
                     i += 1;
-                    match chars[i - 1] {
+                    match at(i - 1) {
                         '+' => Kind::VectorAdd,
                         '-' => Kind::VectorSub,
                         '*' => Kind::VectorMul,
@@ -373,26 +388,26 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                 ']' => Kind::RBracket,
                 '{' => Kind::LBrace,
                 '}' => Kind::RBrace,
-                '/' if chars.get(i) == Some(&'/') => {
+                '/' if get(i) == Some('/') => {
                     i += 1;
                     Kind::FloorDiv
                 }
                 '/' => Kind::Slash,
-                '=' if chars.get(i) == Some(&'=') => {
+                '=' if get(i) == Some('=') => {
                     i += 1;
                     Kind::EqEq
                 }
                 '=' => Kind::Equal,
-                '!' if chars.get(i) == Some(&'=') => {
+                '!' if get(i) == Some('=') => {
                     i += 1;
                     Kind::Ne
                 }
-                '<' if chars.get(i) == Some(&'=') => {
+                '<' if get(i) == Some('=') => {
                     i += 1;
                     Kind::Le
                 }
                 '<' => Kind::Lt,
-                '>' if chars.get(i) == Some(&'=') => {
+                '>' if get(i) == Some('=') => {
                     i += 1;
                     Kind::Ge
                 }

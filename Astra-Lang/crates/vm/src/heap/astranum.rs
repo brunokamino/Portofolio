@@ -40,6 +40,12 @@ pub(super) struct Array {
     data: Data,
 }
 impl Array {
+    pub(super) fn capacity_bytes(&self) -> usize {
+        match &self.data {
+            Data::Int(v) => v.capacity() * 8,
+            Data::Float(v) => v.capacity() * 8,
+        }
+    }
     pub(super) fn bytes(&self) -> usize {
         self.shape.len() * 8
     }
@@ -98,6 +104,12 @@ fn buffer<T: Default + Clone>(n: usize) -> Result<Vec<T>> {
 }
 // Separate dispatch from the dense loop so LLVM can vectorize independent
 // lanes. Keep reduction order, signed zeros and overflow checks unchanged.
+#[inline]
+fn all_finite(values: &[f64]) -> bool {
+    // A reduction with no early exit lets LLVM check several lanes at once.
+    values.iter().fold(true, |ok, x| ok & x.is_finite())
+}
+
 #[inline(never)]
 fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
     let pairs = dst.iter_mut().zip(a).zip(b);
@@ -107,7 +119,7 @@ fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
         Op::Mul => pairs.for_each(|((d, x), y)| *d = x * y),
         _ => unreachable!(),
     }
-    if dst.iter().any(|x| !x.is_finite()) {
+    if !all_finite(dst) {
         return Err("non-finite floating-point result".into());
     }
     Ok(())
@@ -154,10 +166,19 @@ impl Heap {
         // Reuse only a matching, fully cleared allocation. The reservation
         // and step checks above also apply on a cache hit.
         if let Some(mut spare) = self.spare_array.lock().expect("private heap").take() {
-            if spare.shape.len() == s.len() && matches!(spare.data, Data::Float(_)) == float {
+            if spare.capacity_bytes() >= s.len() * 8
+                && spare.capacity_bytes() <= s.len() * 16
+                && matches!(spare.data, Data::Float(_)) == float
+            {
                 match &mut spare.data {
-                    Data::Float(v) => v.fill(0.0),
-                    Data::Int(v) => v.fill(0),
+                    Data::Float(v) => {
+                        v.clear();
+                        v.resize(s.len(), 0.0);
+                    }
+                    Data::Int(v) => {
+                        v.clear();
+                        v.resize(s.len(), 0);
+                    }
                 }
                 spare.shape = s;
                 return Ok(spare);
@@ -299,6 +320,23 @@ impl Heap {
             matrix: l.matrix || r.matrix,
         };
         let mut out = self.reserve_array(shape, f || g || op == Op::Div, budget)?;
+        if let (Some(view), None, V::Float(k)) = (x, y, b) {
+            if contiguous(view, shape) && matches!(op, Op::Add | Op::Sub | Op::Mul) {
+                if let (Data::Float(src), Data::Float(dst)) = (view.data, &mut out.data) {
+                    let pairs = dst.iter_mut().zip(src);
+                    match op {
+                        Op::Add => pairs.for_each(|(d, v)| *d = v + k),
+                        Op::Sub => pairs.for_each(|(d, v)| *d = v - k),
+                        Op::Mul => pairs.for_each(|(d, v)| *d = v * k),
+                        _ => unreachable!(),
+                    }
+                    if !all_finite(dst) {
+                        return Err("non-finite floating-point result".into());
+                    }
+                    return Ok(self.store_array(out));
+                }
+            }
+        }
         if let (Some(left), Some(right)) = (x, y) {
             if matches!(op, Op::Add | Op::Sub | Op::Mul)
                 && contiguous(left, shape)
@@ -523,6 +561,24 @@ mod dense_tests {
         };
         assert_eq!(data.as_ptr(), ptr);
         assert_eq!(data, &[0.0; 4]);
+        heap.store_array(b);
+        heap.collect(std::iter::empty());
+        let smaller = Shape { cols: 2, ..shape };
+        let mut c = heap.reserve_array(smaller, true, &mut None).unwrap();
+        c.put(1, V::Float(7.0)).unwrap();
+        let Data::Float(short) = &c.data else {
+            unreachable!()
+        };
+        assert_eq!(short.as_ptr(), ptr);
+        assert_eq!(short.len(), 2);
+        heap.store_array(c);
+        heap.collect(std::iter::empty());
+        let d = heap.reserve_array(shape, true, &mut None).unwrap();
+        let Data::Float(full) = &d.data else {
+            unreachable!()
+        };
+        assert_eq!(full.as_ptr(), ptr);
+        assert_eq!(full, &[0.0; 4]);
     }
 
     #[test]
@@ -537,6 +593,13 @@ mod dense_tests {
                     assert_eq!(V::Float(y), expected);
                 }
             }
+        }
+        for pos in [0, 1, 7, 8, 1024] {
+            let mut v = vec![1.0; 1025];
+            v[pos] = f64::NAN;
+            assert!(!all_finite(&v));
+            v[pos] = f64::NEG_INFINITY;
+            assert!(!all_finite(&v));
         }
         assert!(dense_float(Op::Mul, &[f64::MAX], &[2.0], &mut [0.0]).is_err());
     }

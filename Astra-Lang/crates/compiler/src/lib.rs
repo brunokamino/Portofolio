@@ -23,6 +23,14 @@ pub fn compile_mode(
     sources: &BTreeMap<String, Vec<Stmt>>,
     typed: bool,
 ) -> Result<Program, Diagnostic> {
+    compile_pages([statements], sources, typed)
+}
+
+pub fn compile_pages<B: AsRef<[Stmt]>>(
+    pages: impl IntoIterator<Item = B>,
+    sources: &BTreeMap<String, Vec<Stmt>>,
+    typed: bool,
+) -> Result<Program, Diagnostic> {
     let mut compiler = Compiler {
         typed,
         types: Default::default(),
@@ -79,13 +87,13 @@ pub fn compile_mode(
     }
     compiler.types = Default::default();
     compiler.imported_types.clear();
-    for stmt in statements {
-        compiler.statement(stmt, true)?;
+    let mut end = Span { line: 1, column: 1 };
+    for page in pages {
+        for stmt in page.as_ref() {
+            compiler.statement(stmt, true)?;
+            end = stmt.span;
+        }
     }
-    let end = statements
-        .last()
-        .map(|s| s.span)
-        .unwrap_or(Span { line: 1, column: 1 });
     compiler.emit(Op::Halt, end);
     Ok(compiler.program)
 }

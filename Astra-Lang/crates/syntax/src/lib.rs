@@ -2,7 +2,7 @@ mod lexer;
 mod parser;
 
 pub use lexer::{lex, needs_more_input, Kind, Token};
-pub use parser::parse;
+pub use parser::{parse, parse_pages};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
