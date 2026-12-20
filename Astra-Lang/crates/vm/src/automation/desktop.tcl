@@ -5,6 +5,53 @@ proc unpack {data} {
 proc encodeField {s} {
     return :[binary encode base64 -maxlen 0 [encoding convertto utf-8 $s]]
 }
+proc filterRows {w} {
+    global searchRows
+    set needle [string tolower [$w.search get]]
+    set ids {}
+    set id 0
+    foreach row $searchRows($w) {
+        if {$needle eq "" || [string first $needle $row] >= 0} {lappend ids $id}
+        incr id
+    }
+    $w.grid selection set {}
+    $w.grid children {} $ids
+}
+proc buildTable {w record} {
+    global searchRows
+    ttk::frame $w
+    set count [lindex $record 3]
+    set ids {}
+    for {set i 0} {$i < $count} {incr i} {lappend ids c$i}
+    ttk::entry $w.search
+    ttk::treeview $w.grid -show headings -columns $ids -height 7 -selectmode browse
+    ttk::scrollbar $w.sy -orient vertical -command [list $w.grid yview]
+    ttk::scrollbar $w.sx -orient horizontal -command [list $w.grid xview]
+    $w.grid configure -yscrollcommand [list $w.sy set] -xscrollcommand [list $w.sx set]
+    grid $w.search -row 0 -column 0 -columnspan 2 -sticky ew -pady 4
+    grid $w.grid -row 1 -column 0 -sticky nsew
+    grid $w.sy -row 1 -column 1 -sticky ns
+    grid $w.sx -row 2 -column 0 -sticky ew
+    grid columnconfigure $w 0 -weight 1
+    foreach id $ids header [lrange $record 4 [expr {3+$count}]] {
+        $w.grid heading $id -text [unpack $header]
+        $w.grid column $id -width 130 -minwidth 95
+    }
+    set searchRows($w) {}
+    set row {}
+    set i 0
+    foreach x [lrange $record [expr {4+$count}] end] {
+        lappend row [unpack $x]
+        if {[llength $row] == $count} {
+            $w.grid insert {} end -id $i -values $row
+            lappend searchRows($w) [string tolower [join $row " "]]
+            incr i
+            set row {}
+        }
+    }
+    bind $w.search <KeyRelease> [list filterRows $w]
+    bind $w.grid <Double-Button-1> {if {[llength [%W selection]]} {set ::answer ok}}
+}
 proc dialog {header} {
     global answer values
     unset -nocomplain values
@@ -54,6 +101,7 @@ proc dialog {header} {
                 set choices [lmap item [lrange $record 3 end] {unpack $item}]
                 ttk::combobox $w -state readonly -values $choices -textvariable ::values($index)
             }
+            table {buildTable $w $record}
             check {ttk::checkbutton $w -text $caption -variable ::values($index)}
             default {error "invalid field"}
         }
@@ -68,18 +116,24 @@ proc dialog {header} {
     .body.c configure -height [expr {min($height,$limit)}]
     wm geometry . {}
     wm deiconify .
-    if {[llength $inputs]} {focus [lindex $inputs 0 1]} else {focus .body.actions.ok}
+    if {[llength $inputs]} {
+        set first [lindex $inputs 0 1]
+        if {[winfo exists $first.search]} {set first $first.search}
+        focus $first
+    } else {focus .body.actions.ok}
     vwait ::answer
     set reply [list $answer]
     if {$answer eq "ok"} {
         foreach control $inputs {
             lassign $control kind w id
+            if {$kind eq "table"} {set values($id) [$w.grid selection]}
             if {$kind eq "text"} {set values($id) [$w get 1.0 end-1c]}
             lappend reply [encodeField $values($id)]
         }
     }
     wm withdraw .
     destroy .body
+    unset -nocomplain ::searchRows
     unset -nocomplain values
     puts [join $reply " "]
     flush stdout

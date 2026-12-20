@@ -19,17 +19,24 @@ pub fn new(name: &str, gui: bool) -> Result<(), String> {
         "print(\"Olá, Astra!\")\n"
     };
     fs::write(root.join("main.astra"), code).map_err(err)?;
-    fs::write(root.join("test_main.astra"), "if 2 + 2 != 4:\n    raise ValueError(\"sum\")\n").map_err(err)?;
+    fs::write(
+        root.join("test_main.astra"),
+        "if 2 + 2 != 4:\n    raise ValueError(\"sum\")\n",
+    )
+    .map_err(err)?;
     println!("cd {name}\nastra run");
     Ok(())
 }
 
 pub fn gui() -> Result<bool, String> {
-    let spec: serde_json::Value = serde_json::from_slice(&fs::read("astra.json").map_err(err)?).map_err(err)?;
+    let spec: serde_json::Value =
+        serde_json::from_slice(&fs::read("astra.json").map_err(err)?).map_err(err)?;
     if spec["format"] != 1 {
         return Err("unsupported astra.json format".into());
     }
-    spec["gui"].as_bool().ok_or_else(|| "expected boolean gui in astra.json".into())
+    spec["gui"]
+        .as_bool()
+        .ok_or_else(|| "expected boolean gui in astra.json".into())
 }
 
 pub fn test() -> Result<(), String> {
@@ -38,7 +45,10 @@ pub fn test() -> Result<(), String> {
         let file = entry.map_err(err)?;
         let name = file.file_name();
         let text = name.to_string_lossy();
-        if text.starts_with("test_") && text.ends_with(".astra") && file.file_type().map_err(err)?.is_file() {
+        if text.starts_with("test_")
+            && text.ends_with(".astra")
+            && file.file_type().map_err(err)?.is_file()
+        {
             paths.push(file.path());
         }
     }
@@ -49,7 +59,12 @@ pub fn test() -> Result<(), String> {
     let exe = env::current_exe().map_err(err)?;
     let mut failed = 0;
     for path in &paths {
-        let ok = Command::new(&exe).arg("run").arg(path).status().map_err(err)?.success();
+        let ok = Command::new(&exe)
+            .arg("run")
+            .arg(path)
+            .status()
+            .map_err(err)?
+            .success();
         println!("{} {}", if ok { "PASS" } else { "FAIL" }, path.display());
         if !ok {
             failed += 1;
@@ -94,6 +109,10 @@ pub fn package(destination: &str) -> Result<(), String> {
     fs::write(dest.join("main.astc"), bytes).map_err(err)?;
     let licenses = base.join("licenses");
     if licenses.is_dir() {
+        let path = dest.canonicalize().map_err(err)?;
+        if path.starts_with(licenses.canonicalize().map_err(err)?) {
+            return Err("destination inside notices".into());
+        }
         notices(&licenses, &dest.join("licenses"))?;
     } else {
         eprintln!("Development runtime: include third-party notices before distribution");

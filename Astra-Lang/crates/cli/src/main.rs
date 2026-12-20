@@ -36,7 +36,9 @@ fn launch() -> Result<(), String> {
         [cmd, name] if cmd == "new" => return project::new(name, false),
         [cmd, name, flag] if cmd == "new" && flag == "--gui" => return project::new(name, true),
         [cmd, path] if cmd == "add" => return packages::add(path),
-        [cmd, name] if cmd == "remove" || cmd == "update" => return packages::change(name, cmd == "remove"),
+        [cmd, name] if cmd == "remove" || cmd == "update" => {
+            return packages::change(name, cmd == "remove")
+        }
         [cmd] if cmd == "list" || cmd == "verify" => return packages::inspect(cmd == "list"),
         [cmd] if cmd == "test" => return project::test(),
         [cmd, destination] if cmd == "package" => return project::package(destination),

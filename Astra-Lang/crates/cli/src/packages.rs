@@ -118,7 +118,11 @@ pub fn load(base: &Path, name: &str) -> Result<String, String> {
 fn save(entries: &Lock) -> Result<(), String> {
     let data = serde_json::to_vec_pretty(entries).map_err(err)?;
     let tmp = format!("astra.lock.{}.tmp", std::process::id());
-    let mut f = fs::OpenOptions::new().create_new(true).write(true).open(&tmp).map_err(err)?;
+    let mut f = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&tmp)
+        .map_err(err)?;
     let result = f.write_all(&data).and_then(|_| f.sync_all());
     drop(f);
     result.and_then(|_| fs::rename(&tmp, LOCK)).map_err(|e| {

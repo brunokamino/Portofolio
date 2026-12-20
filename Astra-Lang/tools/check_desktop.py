@@ -19,6 +19,10 @@ proc submit {} {
     .body.c.f.w2 insert end { [literal] $name}
     .body.c.f.w4 current 1
     .body.c.f.w5 invoke
+    .body.c.f.w7.search insert end "sul"
+    filterRows .body.c.f.w7
+    if {[.body.c.f.w7.grid children {}] ne "1"} {exit 9}
+    .body.c.f.w7.grid selection set 1
     .body.actions.ok invoke
     after 100 cancel
 }
@@ -36,14 +40,16 @@ v = ui.form("Teste", [
     ui.text("obs", "Notas", "a\nb"),
     ui.select("tipo", "Tipo", ["A", "B"]),
     ui.check("ativo", "Ativo"),
-    ui.password("pwd", "Senha")
+    ui.password("pwd", "Senha"),
+    ui.table("linha", "Tabela", ["Região", "Valor"], [["Norte", 10], ["Sul", 20]])
 ])
+print(v["linha"])
 print(v["nome"], v["tipo"], v["ativo"], len(v["pwd"]), len(v["obs"]))
 print(ui.ask("Cancelar", "Texto"))
 ''', encoding="utf-8")
     env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"])
     run = subprocess.run([exe, "run", "main.astra", "--gui"], cwd=work, env=env,
                          stdout=subprocess.PIPE, timeout=15, check=True)
-    assert run.stdout.decode() == "Ação [literal] $name B True 0 3\nNone\n", run.stdout
+    assert run.stdout.decode() == "1\nAção [literal] $name B True 0 3\nNone\n", run.stdout
     assert (work / "starts").read_text() == "start\n"
     print("PASS Tk: controls, Unicode, literal input, cancel and session reuse")

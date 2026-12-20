@@ -33,6 +33,8 @@ def main():
 
         run("cargo", "fetch", "--locked")
         run("cargo", "build", "--locked", "--release", "--workspace")
+        exe = "astra.exe" if host.startswith("win") else "astra"
+        run(sys.executable, "tools/check_projects.py", ROOT / "target/release" / exe)
         run(sys.executable, "tools/package_release.py", "--out", tmp)
         run(sys.executable, "installer/build.py", "--targets", target, "--input", tmp, "--out", tmp)
         run(sys.executable, "installer/test_install.py", "-v")

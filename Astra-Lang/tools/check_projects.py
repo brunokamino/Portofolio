@@ -39,6 +39,9 @@ with tempfile.TemporaryDirectory() as root:
     run("verify", ok=False)
     run("package", "dist", ok=False)
     run("update", "taxas")
+    (cwd / "taxas.astra").write_text("print(0)")
+    run("verify", ok=False)
+    (cwd / "taxas.astra").unlink()
     run("verify")
     assert run("run") == "43"
     run("package", "dist")

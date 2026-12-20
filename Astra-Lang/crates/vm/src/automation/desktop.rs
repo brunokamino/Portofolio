@@ -82,7 +82,7 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
         let kind = string(&field["kind"])?;
         if !matches!(
             kind,
-            "label" | "input" | "text" | "check" | "select" | "password"
+            "label" | "input" | "text" | "check" | "select" | "password" | "table"
         ) {
             return Err("unknown UI control".into());
         }
@@ -99,6 +99,34 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
             encode(string(&field["label"])?),
             encode(string(&field["value"])?)
         ));
+        if kind == "table" {
+            let headers = field["headers"].as_array().ok_or("expected headers")?;
+            let rows = field["rows"].as_array().ok_or("expected rows")?;
+            if headers.is_empty() || headers.len() > 16 || rows.len() > 2000 {
+                return Err("table expects 1..16 columns and up to 2000 rows".into());
+            }
+            request.push_str(&format!(" {}", headers.len()));
+            for header in headers {
+                request.push(' ');
+                request.push_str(&encode(string(header)?));
+            }
+            for row in rows {
+                let cells = row.as_array().ok_or("expected row")?;
+                if cells.len() != headers.len() {
+                    return Err("row width differs from header".into());
+                }
+                for cell in cells {
+                    request.push(' ');
+                    if cell.is_string() {
+                        request.push_str(&encode(string(cell)?));
+                    } else if cell.is_number() || cell.is_boolean() || cell.is_null() {
+                        request.push_str(&encode(&cell.to_string()));
+                    } else {
+                        return Err("expected scalar table cell".into());
+                    }
+                }
+            }
+        }
         if kind == "select" {
             let options = field["options"].as_array().ok_or("expected choices")?;
             if options.is_empty() || options.len() > 500 || !options.contains(&field["value"]) {
@@ -129,6 +157,8 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
                     key.to_owned(),
                     if kind == "check" {
                         json!(v == "1")
+                    } else if kind == "table" {
+                        json!(v.parse::<usize>().ok())
                     } else {
                         Value::String(v)
                     },

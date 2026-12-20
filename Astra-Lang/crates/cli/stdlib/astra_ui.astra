@@ -41,3 +41,12 @@ def ask(title, caption, initial=""):
     if result == None:
         return None
     return result["value"]
+
+def table(key, caption, headers, rows):
+    return {"kind": "table", "key": key, "label": caption, "value": "", "headers": headers, "rows": rows}
+
+def choose(title, headers, rows):
+    result = form(title, [table("index", "Filtrar", headers, rows)], "Selecionar")
+    if result == None or result["index"] == None:
+        return None
+    return rows[result["index"]]
