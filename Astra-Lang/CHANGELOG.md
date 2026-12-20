@@ -2,6 +2,12 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Métodos e janelas · 20/12/2026
+
+- A VM memoriza duas resoluções por entrada de método e dispensa essa tabela em programas sem classes.
+- `tkinter.button` aceita uma segunda ação e uma mensagem opcional. A chamada original de três argumentos continua disponível. [Guia e exemplos](docs/METODOS_E_JANELAS.md).
+- Sem alteração do formato ASTC. As novas chamadas de cinco e seis argumentos precisam da VM atualizada.
+
 ### Integração F32/F35 · 19/12/2026
 
 - super cooperativo, genéricos de classe com até oito parâmetros, métodos de

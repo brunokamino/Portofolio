@@ -2,6 +2,8 @@
 
 Este recorte da Astra 0.12.0 gera ASTC 9. Recompile o fonte de aplicações novas e use a VM da mesma branch. O leitor continua aceitando ASTC 1 a 8. As anotações de tipos, inclusive T, exigem `--types` para checagem na execução.
 
+[Exemplos de herança, troca de métodos e ações em janelas](METODOS_E_JANELAS.md)
+
 ## Do objeto ao SQLite
 
 Execute `astra run examples/contas32.astra --types --allow-db` com a CLI da branch. O exemplo usa um banco em memória. A aplicação define o esquema, controla as transações e fecha a conexão.

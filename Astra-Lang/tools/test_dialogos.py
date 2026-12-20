@@ -35,6 +35,17 @@ def main():
         check(example, ".go invoke", "aprovado\naprovado\n")
         check(example, ".other invoke", "em revisão\nem revisão\n")
         check(example, "destroy .", "sem ação\npendente\n")
+        check(example, "focus -force .go; update; event generate .go <Return>", "aprovado\naprovado\n")
+        check(example, "focus -force .go; update; event generate .go <Escape>", "sem ação\npendente\n")
+        simple = Path(tmp) / "simple.astra"
+        simple.write_text("""import tkinter as tk
+def ok():
+    return 1
+def back():
+    return 2
+print(tk.button("Astra", "Sim", ok, "Voltar", back))
+""", encoding="utf-8")
+        check(simple, ".other invoke", "2\n")
         check(ROOT / "examples/button.astra", ".go invoke", "Astra\n")
         check(ROOT / "examples/button.astra", "destroy .", "")
 
