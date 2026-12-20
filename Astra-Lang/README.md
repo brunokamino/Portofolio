@@ -114,7 +114,7 @@ A primeira versão já fazia essa conta. Hoje a máquina virtual também gerenci
 
 ## Para onde seguir?
 
-- **Criar uma janela** · [Ligar dois botões aos métodos de um pedido](docs/METODOS_E_JANELAS.md) e acompanhar como a máquina virtual seleciona a função de cada classe. Requer a compilação do PR #20 ou posterior.
+- **Criar uma janela** · [Ligar dois botões aos métodos de um pedido](docs/METODOS_E_JANELAS.md) e acompanhar como a máquina virtual seleciona a função de cada classe. Os exemplos estão na [edição completa do PR #20](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-pr20).
 - **Trabalhar com dados** · [Agrupar pagamentos por carteira](docs/GUIA_PT_BR.md#relatorio), [consultar SQLite](docs/OBJETOS32.md) ou [multiplicar matrizes](docs/ASTRANUM.md).
 - **Aprender a sintaxe** · [Ler o guia em português](docs/GUIA_PT_BR.md) e [explorar programas completos](examples/).
 - **Acompanhar o projeto** · [Consultar as mudanças por versão](CHANGELOG.md) e [ver os planos para a versão 1.0](docs/ROADMAP.md).

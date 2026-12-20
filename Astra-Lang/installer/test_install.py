@@ -54,6 +54,11 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
             command(temp, *args)
             command(temp, *args, "--verify")
             self.assertEqual((path / "docs/GUIA_PT_BR.md").exists(), name == "Language")
+            if name == "Language":
+                exe = path / ("astra.exe" if os.name == "nt" else "astra")
+                self.assertTrue((path / "docs/METODOS_E_JANELAS.md").is_file())
+                self.assertEqual(command(path, exe, "run", "examples/metodos.astra").stdout, "55\n")
+                command(path, exe, "check", "examples/dialogos/decisao.astra")
             self.bridge(path)
             sample = path / "examples/total.astra"
             sample.write_text("personal", encoding="utf-8")

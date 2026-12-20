@@ -25,13 +25,24 @@ jobs:
           python-version: '3.12'
       - run: rustup component add rust-docs
       - run: python Astra-Lang/installer/distribute.py
+      - name: Conferir os ZIPs e os links de download
+        shell: bash
+        run: |
+          cd Astra-Lang/target/packages
+          test "$(ls -1 *.zip | wc -l)" -eq 3
+          for file in *.zip; do
+            python -m zipfile -t "$file"
+            if [[ "$GITHUB_HEAD_REF" == "astra-release/astra-0.12.0-dev-pr20" ]]; then
+              grep -Fq "/releases/download/astra-0.12.0-dev-pr20/$file)" ../../../README.md
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: astra-${{ matrix.os }}
           path: Astra-Lang/target/packages/*.zip
           if-no-files-found: error
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged && github.event.pull_request.number == 17))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'astra-release/astra-0.12.0-dev-pr20'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -48,4 +59,19 @@ jobs:
         run: |
           test "$(ls -1 *.zip | wc -l)" -eq 9
           sha256sum *.zip > SHA256SUMS
-          gh release create "astra-dev-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Astra experimental · ${GITHUB_SHA:0:8}" --notes "Instaladores Language e Runtime e pacote Python. Builds experimentais sem assinatura." *.zip SHA256SUMS
+          tag="astra-dev-$GITHUB_RUN_ID"
+          title="Astra experimental · ${GITHUB_SHA:0:8}"
+          notes="Instaladores Language e Runtime e pacote Python. Prévia sem assinatura."
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            tag="astra-0.12.0-dev-pr20"
+            title="Astra 0.12.0-dev · Métodos e janelas do PR #20"
+            notes="Métodos polimórficos otimizados e diálogos Tk com duas ações. Language inclui os exemplos. Se já usa a prévia do PR #17, instale em outra pasta. Pacotes experimentais sem assinatura."
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "$notes" *.zip SHA256SUMS
+          mkdir verify
+          for file in *.zip SHA256SUMS; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file" -o "verify/$file"
+          done
+          cmp SHA256SUMS verify/SHA256SUMS
+          cd verify
+          sha256sum --check SHA256SUMS
