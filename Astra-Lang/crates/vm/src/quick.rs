@@ -241,6 +241,9 @@ impl Cache {
         };
         let mut ip = frame.ip;
         let mut cost = 0u64;
+        // A failed shape need only be tried once per batch. This is a hint,
+        // not an assumption about later types or values.
+        let mut miss = usize::MAX;
         for _ in 0..512 {
             let len = stack.len();
             let op = code[ip].op;
@@ -271,6 +274,29 @@ impl Cache {
                         }
                         cost += (ip - start) as u64;
                         stack.push(Value::Int(acc));
+                    } else if let Value::Function(id) = v {
+                        // Reuse the existing verified unary plan for f(global).
+                        // On failure, keep the ordinary call and its diagnostics.
+                        if can_call {
+                            if let [arg, call, ..] = &code[ip + 1..] {
+                                if let (Op::LoadGlobal(j), Op::Call(1)) = (arg.op, call.op) {
+                                    if let (Some(Value::Int(x)), Some(Some(ops))) =
+                                        (&vm.globals[j], self.functions.get(*id))
+                                    {
+                                        if let Some(n) = ops
+                                            .iter()
+                                            .try_fold(*x, |v, &(op, b)| calc(op, v, b))
+                                        {
+                                            stack.push(Value::Int(n));
+                                            cost += 3 + vm.program.functions[*id].code.len() as u64;
+                                            ip += 3;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        stack.push(v.clone());
                     } else if let Value::List(id) = v {
                         if let [Instruction {
                             op: Op::LoadGlobal(b),
@@ -535,16 +561,19 @@ impl Cache {
                     let Some(Value::Iterator(IteratorValue::Range(it))) = stack.last_mut() else {
                         break;
                     };
-                    let slots = if matches!(op, Op::ForGlobal(..)) {
-                        &mut vm.globals
-                    } else {
-                        &mut frame.locals
-                    };
-                    let consumed = reduce_range(code, ip, &vm.program.constants, slots, it);
-                    if consumed != 0 {
-                        cost += consumed;
-                        // Return to the VM safe point with ip still at For.
-                        break;
+                    if miss != ip {
+                        let slots = if matches!(op, Op::ForGlobal(..)) {
+                            &mut vm.globals
+                        } else {
+                            &mut frame.locals
+                        };
+                        let consumed = reduce_range(code, ip, &vm.program.constants, slots, it);
+                        if consumed != 0 {
+                            cost += consumed;
+                            // Return to the VM safe point with ip still at For.
+                            break;
+                        }
+                        miss = ip;
                     }
                     if let Some(v) = it.next_item() {
                         if matches!(op, Op::ForGlobal(..)) {
