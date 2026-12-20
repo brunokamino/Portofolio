@@ -8,6 +8,7 @@ fn compare(src: &str, native: bool, fails: bool) {
     let run = |jit| {
         let mut out = Vec::new();
         let res = Vm::new(&p)
+            .with_specialization(jit)
             .with_jit(jit)
             .run_with_stats(&mut out)
             .map(|s| (s.instructions, s.jit_iterations))
@@ -54,4 +55,19 @@ fn steps_disable_jit() {
 #[test]
 fn local_reductions_recheck_site_and_callee() {
     compare("def f(x, y):\n    return x * y\ndef g(x, y):\n    return x + y\nh = f\ndef a(n):\n    t = 0\n    for i in range(n):\n        t = t + h(i, 4)\n    return t\ndef b(n):\n    t = 0\n    for i in range(n):\n        t = t + h(i, 9)\n    return t\nh = f\nprint(a(17000), b(17000))\nh = g\nprint(a(17000))\n", true, false);
+}
+
+#[test]
+fn checked_intermediates_and_float_order() {
+    compare("def f(x, y):\n    a = x * y\n    b = a - 2\n    return a + b * 3\nt = 0\nw = 4\nfor i in range(70000):\n    t = t - f(i, w)\nprint(t,i)\n",true,false);
+    compare("def f(x, y):\n    a = x * y\n    return a + 0.125\nt = 0.0\nfor i in range(-100, 71000):\n    t = t + f(i, 0.5)\nprint(t,i)\n", true,false);
+    compare("def f(x,y):\n    return x * y\nt = 0.0\nfor i in range(9000):\n    t = t + f(i, 1e303)\n",false,true);
+    compare("def f(x,y):\n    return x*y\nt = 1\nfor i in range(6000):\n    t = t + f(i,t)\n",false,true);
+}
+
+#[test]
+fn snapshots_are_checked_on_reentry() {
+    compare("def f(x):\n    return x * x\na = [1,2,3]\nt = 0\nfor j in range(3):\n    a[1] = j\n    for i in range(17000):\n        t = t + f(a[i % 3])\nprint(t, i, a)\n",true,false);
+    compare("class C:\n    def __init__(self, w):\n        self.w = w\n    def apply(self, n):\n        return self.w * n + 1\nc = C(2)\nt = 0\nfor j in range(3):\n    c.w = j\n    for i in range(17000):\n        t = t + c.apply(i)\nprint(t, c.w)\n",true,false);
+    compare("def f(x):\n    return x + 1\na = [1,2.5]\nt = 0.0\nfor i in range(7000):\n    t = t + f(a[i % 2])\nprint(t)\n",false,false);
 }

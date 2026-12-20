@@ -149,7 +149,10 @@ impl Access<'_> {
             return None;
         }
         let function = MethodCache::get(self.methods, method, class)?;
-        if !matches!(p.classes[class].bind(class, id, function), Value::BoundMethod { .. }) {
+        if !matches!(
+            p.classes[class].bind(class, id, function),
+            Value::BoundMethod { .. }
+        ) {
             return None;
         }
         let Some(Method::Arithmetic(field, op, true)) = *self.plans.get(function)? else {

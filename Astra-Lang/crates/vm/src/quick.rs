@@ -341,8 +341,13 @@ impl Cache {
             .iter()
             .take(1024)
             .map(|f| {
-                if f.generator || f.arity != 1 || f.code.len() > 16
-                    || !f.parameter_types.is_empty() || f.result_type.is_some() || !f.defaults.is_empty() {
+                if f.generator
+                    || f.arity != 1
+                    || f.code.len() > 16
+                    || !f.parameter_types.is_empty()
+                    || f.result_type.is_some()
+                    || !f.defaults.is_empty()
+                {
                     return None;
                 }
                 let [Instruction {
@@ -864,7 +869,8 @@ impl Cache {
                 Op::ForGlobal(slot, exit) | Op::ForLocal(slot, exit) => {
                     // Keep list iteration in the dispatcher batch, re-reading the
                     // current length and item after every possible mutation.
-                    if let Some(Value::Iterator(it @ IteratorValue::List { .. })) = stack.last_mut() {
+                    if let Some(Value::Iterator(it @ IteratorValue::List { .. })) = stack.last_mut()
+                    {
                         match vm.heap.next_item(it) {
                             Ok(Some(v)) => {
                                 if matches!(op, Op::ForGlobal(..)) {
@@ -915,12 +921,12 @@ impl Cache {
                             && can_call
                             && matches!(
                                 code.get(ip + 3).map(|ins| ins.op),
-                                Some(Op::LoadGlobal(_) | Op::LoadLocal(_))
+                                Some(Op::LoadGlobal(_) | Op::LoadLocal(_) | Op::GetAttr(_))
                             )
                         {
                             if let Some(n) =
                                 self.engine
-                                    .reduce(vm.program, ip, &mut vm.globals, frame, it)
+                                    .reduce(vm.program, ip, &mut vm.globals, frame, it,jit::Context { heap: &vm.heap, fields:&vm.field_keys, guards:&vm.guarded_writes,methods })
                             {
                                 cost += n;
                                 break;
