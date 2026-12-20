@@ -1,8 +1,6 @@
 name: Astra native comparison
 on:
   workflow_dispatch:
-  push:
-    branches: [astra/rust-native-stress]
 permissions:
   contents: read
 jobs:
@@ -33,7 +31,6 @@ jobs:
       - name: Compare results and measure
         run: |
           python3 tools/native_bench.py target/baseline target/release/astra
-          echo "SAMPLES $(gzip -nc target/native.json | base64 -w0)"
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples

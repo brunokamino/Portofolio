@@ -23,7 +23,9 @@ fn compare(source: &str, error: bool) {
 fn range_boundaries_and_locals() {
     for n in [0, 1, 127, 128, 129, 257, 1025] {
         compare(
-            &format!("i = 45\nt = 7\nfor i in range({n}):\n    t = t + (i % 97) * 3\nprint(t, i)\n"),
+            &format!(
+                "i = 45\nt = 7\nfor i in range({n}):\n    t = t + (i % 97) * 3\nprint(t, i)\n"
+            ),
             false,
         );
     }
@@ -36,10 +38,22 @@ fn range_boundaries_and_locals() {
 
 #[test]
 fn failed_guards_preserve_location_and_partial_results() {
-    compare("t = 9223372036854770000\nfor i in range(900):\n    t = t + i\n", true);
-    compare("t = 0\nfor i in range(500):\n    t = t + (i - 350) % 7\nprint(t)\n", false);
-    compare("a = [9223372036854775600]\nj = 0\nfor i in range(500):\n    a[j] = a[j] + 1\n", true);
-    compare("a = [1]\nj = 0\nfor i in range(500):\n    a[j] = a[j] + 1\nprint(a[j])\na[j] = a[j] % 0\n", true);
+    compare(
+        "t = 9223372036854770000\nfor i in range(900):\n    t = t + i\n",
+        true,
+    );
+    compare(
+        "t = 0\nfor i in range(500):\n    t = t + (i - 350) % 7\nprint(t)\n",
+        false,
+    );
+    compare(
+        "a = [9223372036854775600]\nj = 0\nfor i in range(500):\n    a[j] = a[j] + 1\n",
+        true,
+    );
+    compare(
+        "a = [1]\nj = 0\nfor i in range(500):\n    a[j] = a[j] + 1\nprint(a[j])\na[j] = a[j] % 0\n",
+        true,
+    );
 }
 
 #[test]

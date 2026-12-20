@@ -283,9 +283,8 @@ impl Cache {
                                     if let (Some(Value::Int(x)), Some(Some(ops))) =
                                         (&vm.globals[j], self.functions.get(*id))
                                     {
-                                        if let Some(n) = ops
-                                            .iter()
-                                            .try_fold(*x, |v, &(op, b)| calc(op, v, b))
+                                        if let Some(n) =
+                                            ops.iter().try_fold(*x, |v, &(op, b)| calc(op, v, b))
                                         {
                                             stack.push(Value::Int(n));
                                             cost += 3 + vm.program.functions[*id].code.len() as u64;
