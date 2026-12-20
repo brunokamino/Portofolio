@@ -140,12 +140,7 @@ impl Cache {
     // No heap allocation, frame transfer or observable host work inside a batch.
     // A bounded batch returns regularly to the ordinary VM safe point.
     #[inline(never)]
-    pub fn batch(
-        &mut self,
-        vm: &mut Vm<'_>,
-        instructions: &mut u64,
-        methods: &[MethodCache],
-    ) {
+    pub fn batch(&mut self, vm: &mut Vm<'_>, instructions: &mut u64, methods: &[MethodCache]) {
         let can_call = vm.frames.len() <= vm.call_limit;
         let frame = vm.frames.last_mut().unwrap();
         let code = frame

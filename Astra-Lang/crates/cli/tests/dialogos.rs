@@ -1,9 +1,10 @@
 use astra_compiler::compile_with_modules;
 use astra_syntax::parse;
 use astra_vm::Vm;
+use std::collections::BTreeMap;
 
 fn execute(source: &str, gui: bool, specialized: bool) -> Result<String, String> {
-    let program = compile_with_modules(&parse(source).unwrap(), &Default::default()).unwrap();
+    let program = compile_with_modules(&parse(source).unwrap(), &BTreeMap::new()).unwrap();
     let mut output = Vec::new();
     Vm::new(&program)
         .with_host(false, gui, Vec::new())
