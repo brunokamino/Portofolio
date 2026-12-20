@@ -29,8 +29,16 @@ impl Heap {
         } else {
             None
         };
+        let mut contributors = 0;
         for &id in ids {
             let item = self.field(id, key)?;
+            if matches!(item, Value::None) {
+                continue;
+            }
+            contributors += 1;
+            if kind == "count_nonnull" {
+                continue;
+            }
             acc = Some(match (kind, acc) {
                 ("sum" | "avg", Some(total)) => operations::binary(Op::Add, total, item.clone())?,
                 ("min" | "max", Some(best)) => {
@@ -52,11 +60,14 @@ impl Heap {
                 _ => return Err("invalid aggregate".into()),
             });
         }
+        if kind == "count_nonnull" {
+            return Ok(Value::Int(contributors));
+        }
         if kind == "avg" {
-            if ids.is_empty() {
+            if contributors == 0 {
                 return Ok(Value::None);
             }
-            return operations::binary(Op::Div, acc.unwrap(), Value::Int(ids.len() as i64));
+            return operations::binary(Op::Div, acc.unwrap(), Value::Int(contributors));
         }
         Ok(acc.unwrap_or(Value::None))
     }
@@ -74,7 +85,11 @@ impl Heap {
         }
         let group = text(group)?;
         let order = text(order)?;
-        let desc = text(direction)? == "desc";
+        let desc = match text(direction)? {
+            "asc" => false,
+            "desc" => true,
+            _ => return Err("invalid query sort direction".into()),
+        };
         let field = |s: &str| Key::Str(s.into());
         let group_key = field(group);
         let order_key = field(order);
@@ -92,10 +107,17 @@ impl Heap {
         let mut specs = vec![];
         for triple in columns.chunks_exact(3) {
             let kind = text(&triple[0])?;
-            if !matches!(kind, "" | "sum" | "count" | "avg" | "min" | "max") {
+            if !matches!(
+                kind,
+                "" | "sum" | "count" | "count_nonnull" | "avg" | "min" | "max"
+            ) {
                 return Err("invalid aggregate".into());
             }
-            specs.push((kind, field(text(&triple[1])?), field(text(&triple[2])?)));
+            let name = text(&triple[1])?;
+            if (kind == "count") != name.is_empty() {
+                return Err("invalid aggregate field".into());
+            }
+            specs.push((kind, field(name), field(text(&triple[2])?)));
         }
         let grouped = !group.is_empty() || specs.iter().any(|(op, _, _)| !op.is_empty());
         if grouped
@@ -123,7 +145,18 @@ impl Heap {
             };
             if let Some(op) = op {
                 let v = self.field(*id, &filter_key)?;
-                if operations::binary(op, v.clone(), rhs.clone())? != Value::Bool(true) {
+                let matches = if matches!(rhs, Value::None) {
+                    match op {
+                        Op::Eq => matches!(v, Value::None),
+                        Op::Ne => !matches!(v, Value::None),
+                        _ => false,
+                    }
+                } else if matches!(v, Value::None) {
+                    false
+                } else {
+                    operations::binary(op, v.clone(), rhs.clone())? == Value::Bool(true)
+                };
+                if !matches {
                     continue;
                 }
             }
@@ -180,7 +213,7 @@ impl Heap {
             ordered.push((sort, self.allocate(Object::Dict(row))));
         }
         if !order.is_empty() {
-            sort_by_value(&mut ordered, |r| &r.0, desc, budget)?;
+            sort_by_value(&mut ordered, |r| &r.0, desc, true, budget)?;
             result.extend(ordered.into_iter().map(|(_, id)| Value::Dict(id)));
         }
         Ok(self.new_list(result))

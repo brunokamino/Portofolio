@@ -95,25 +95,31 @@ print(pathlib.listdir(destino))
   se encontrar nome inválido em UTF-8, mais de 65.536 entradas ou mais
   de 1 MiB somando os nomes. A leitura não é um instantâneo atômico.
 
-## SQLite
+## AstraDB e SQLite
 
-Veja também o [guia de MVC, DAO e consultas híbridas](MVC_DAO.md).
+Veja o [guia de AstraData e AstraDB](DADOS_BANCOS.md) e o
+[guia de MVC, DAO e consultas híbridas](MVC_DAO.md). `astradb` é um alias
+nativo de `sqlite3`; ambos usam a mesma ponte Rust e o motor SQLite incorporado.
 
 Execute com `--allow-db --types`. Para persistir, troque `:memory:` por um caminho e acrescente `--allow-io`. Use parâmetros para os valores.
 
 ```astra
-import sqlite3 as db
+import astradb as db
 import decimal
 
 c: connection = db.connect(":memory:")
 db.execute(c, "CREATE TABLE vendas (id INTEGER PRIMARY KEY, valor TEXT)")
 db.begin(c)
 try:
-    db.execute(c, "INSERT INTO vendas(valor) VALUES (?)", [decimal.Decimal("19.90")])
+    db.executemany(c, "INSERT INTO vendas(valor) VALUES (?)", [
+        [decimal.Decimal("19.90")], [decimal.Decimal("20.10")]
+    ])
     db.commit(c)
 except DatabaseError:
-    db.rollback(c)
-print(db.query(c, "SELECT valor FROM vendas WHERE id = ?", [1]))
+    if db.in_transaction(c):
+        db.rollback(c)
+    raise DatabaseError("lote de vendas falhou")
+print(db.query_limited(c, "SELECT valor FROM vendas WHERE id = ?", [1], 1))
 db.close(c)
 ```
 
@@ -121,9 +127,12 @@ Saída esperada `[["19.90"]]`. A coluna TEXT preserva a representação decimal.
 
 - `connect(path)` abre ou cria. `close(c)` encerra. `version()` informa a versão do motor sem abrir conexão. Caminhos URI, ATTACH, DETACH e PRAGMAs solicitados pelo programa ficam bloqueados.
 - `execute(c, sql, params)` aceita uma instrução sem linhas de retorno e devolve a contagem informada pelo SQLite. `query(c, sql, params)` aceita leitura e devolve lista de listas. Ambas admitem omitir a lista de parâmetros. `changes(c)` e `last_insert_id(c)` expõem a contagem da última alteração e o último identificador inserido.
-- `begin(c)`, `commit(c)` e `rollback(c)` controlam a transação. Para múltiplas escritas, trate erros antes de confirmar.
+- `executemany(c, sql, batches)` prepara uma única instrução DML e executa uma vez por lista de parâmetros. Valida todo o lote antes de escrever e usa savepoint. Retorna a soma das alterações diretas; `changes()` continua referente à última execução. Até 10.000 conjuntos, 100.000 células e 8 MiB de texto, Decimal textual e BLOB somados. SELECT, RETURNING, DDL, múltiplas instruções e controle de transação não são aceitos. Um lote vazio valida a instrução e retorna zero.
+- `query_limited(c, sql, params, max_rows)` retorna até 1–10.000 linhas e para antes de solicitar outra. Lista de parâmetros e limite são obrigatórios. Materializa somente a página devolvida; operadores SQL como ordenação e agregação ainda podem exigir trabalho sobre mais linhas antes de produzir a primeira. Não mantém cursor aberto entre chamadas.
+- `begin(c)`, `commit(c)` e `rollback(c)` controlam a transação. `in_transaction(c)` informa se ela está ativa. O lote participa de uma transação externa sem confirmá-la. Erros comuns de parâmetros e constraints desfazem apenas o lote. `ON CONFLICT ROLLBACK`, triggers com ROLLBACK e certos erros/interrupções do SQLite podem desfazer toda a transação; nesse caso o erro informa o estado perdido. Consulte `in_transaction` antes da recuperação.
 - `None` corresponde a NULL, bool a 0 ou 1, int a INTEGER, float finito a REAL, str e Decimal a TEXT, bytes a BLOB. Na leitura, TEXT volta como str e INTEGER como int. Converta explicitamente quando necessário.
 - Por consulta, até 10.000 linhas, 100.000 células, 100.000 bytes de BLOB retornados e 8 MiB para texto e parâmetros binários somados. O SQLite também limita a linha a 8 MiB. Use paginação com ordenação estável. Espera de bloqueio de 2 s e interrupção cooperativa após 10 s, verificada a cada mil instruções SQLite. Não é um limite rígido de CPU ou memória.
+- Conversão e instruções SQLite compartilham o orçamento da VM. O saldo é atualizado antes de escrever, corrigindo a cobrança tardia que podia falhar após uma escrita já persistida. `changes()` e `last_insert_id()` não comprovam commit e podem refletir tentativas revertidas. As APIs novas exigem a VM atualizada; o formato ASTC permanece 9.
 
 ## Rede
 

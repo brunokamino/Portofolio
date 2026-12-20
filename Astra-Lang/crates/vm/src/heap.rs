@@ -69,6 +69,7 @@ impl Dictionary {
         self.position(key).map(|i| &self.entries[i].1)
     }
 }
+mod astradata;
 pub(super) mod astranum;
 mod extras;
 mod query;

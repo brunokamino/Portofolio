@@ -1,0 +1,64 @@
+# F35/F36: valores monetarios em centavos, SQLite em memoria.
+import astradb as db
+from astra.dao import SQLiteDAO
+from astra.orm import Table
+from astra.data import join
+
+@dataclass
+class Pagamento:
+    id: int
+    Data: str
+    IdTitulo: int
+    IdDevedor: int
+    carteira: str
+    valor: Optional[int]
+
+c = db.connect(":memory:")
+db.execute(c, "CREATE TABLE pagamentos (id INTEGER PRIMARY KEY, Data TEXT, IdTitulo INTEGER, IdDevedor INTEGER, carteira TEXT, valor INTEGER)")
+pagamentos = Table(c, Pagamento, "pagamentos", "id")
+dao = SQLiteDAO(c)
+db.begin(c)
+print("Inseridos:", pagamentos.insert_many([
+    Pagamento(1, "2026-12-20", 100, 10, "ADM", 15000),
+    Pagamento(2, "2026-12-20", 101, 11, "ADM", None),
+    Pagamento(3, "2026-12-20", 200, 20, "BPG", 8000),
+    Pagamento(4, "2026-12-20", 100, 10, "ADM", 5000),
+]))
+
+linhas = dao.records("SELECT id, Data, IdTitulo, IdDevedor, carteira, valor FROM pagamentos ORDER BY id", [], ["id", "Data", "IdTitulo", "IdDevedor", "carteira", "valor"])
+resumo =
+    from linhas
+    group by carteira
+    order by carteira
+    select carteira, sum(valor) as total, count() as registros, count(valor) as pagos
+
+sql = dao.rows("SELECT carteira, COALESCE(SUM(valor), 0), COUNT(*), COUNT(valor) FROM pagamentos GROUP BY carteira ORDER BY carteira", [])
+for i in range(len(resumo)):
+    r = resumo[i]
+    if [r["carteira"], r["total"], r["registros"], r["pagos"]] != sql[i]:
+        raise ValueError("SQL e AstraData divergiram")
+    print(r["carteira"], r["total"], r["registros"], r["pagos"])
+print("SQL confere:", True)
+
+primeira = pagamentos.page_after(None, 2)
+segunda = pagamentos.page_after(primeira[-1].id, 2)
+print("Paginas:", len(primeira), len(segunda), primeira[0].id, segunda[-1].id)
+
+acordos = [
+    {"Data": "2026-12-20", "IdTitulo": 100, "IdDevedor": 10, "canal": "Digital"},
+    {"Data": "2026-12-20", "IdTitulo": 200, "IdDevedor": 20, "canal": "Manual"},
+]
+chaves = ["Data", "IdTitulo", "IdDevedor"]
+pares = join(linhas, acordos, chaves, chaves, how="left")
+print("Juncoes:", len(pares), pares[0]["right"]["canal"], pares[1]["right"] == None)
+
+try:
+    pagamentos.insert_many([
+        Pagamento(5, "2026-12-20", 300, 30, "BPG", 900),
+        Pagamento(1, "2026-12-20", 301, 31, "BPG", 700),
+    ])
+except DatabaseError:
+    print("Lote rejeitado")
+print("Transacao preservada:", dao.in_transaction(), dao.one("SELECT COUNT(*) FROM pagamentos", [])[0])
+db.commit(c)
+db.close(c)

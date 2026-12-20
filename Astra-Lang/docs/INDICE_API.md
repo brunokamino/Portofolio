@@ -10,6 +10,18 @@ As funções abaixo seguem a tabela de símbolos da VM desta revisão. Use `impo
 
 `astranum.add` · `astranum.array` · `astranum.divide` · `astranum.dot` · `astranum.dtype` · `astranum.get` · `astranum.matmul` · `astranum.multiply` · `astranum.nbytes` · `astranum.shape` · `astranum.subtract` · `astranum.sum` · `astranum.tolist` · `astranum.transpose` · `astranum.zeros`
 
+## astradata
+
+`astradata.join`
+
+O wrapper `astra.data.join` preserva argumentos nomeados. [Contrato e limites](DADOS_BANCOS.md).
+
+## astradb
+
+Alias nativo de `sqlite3`, com as mesmas funções e conexões.
+
+`astradb.begin` · `astradb.changes` · `astradb.close` · `astradb.commit` · `astradb.connect` · `astradb.execute` · `astradb.executemany` · `astradb.in_transaction` · `astradb.last_insert_id` · `astradb.query` · `astradb.query_limited` · `astradb.rollback` · `astradb.version`
+
 ## base64
 
 `base64.decode` · `base64.encode`
@@ -84,7 +96,7 @@ As funções abaixo seguem a tabela de símbolos da VM desta revisão. Use `impo
 
 ## sqlite3
 
-`sqlite3.begin` · `sqlite3.changes` · `sqlite3.close` · `sqlite3.commit` · `sqlite3.connect` · `sqlite3.execute` · `sqlite3.last_insert_id` · `sqlite3.query` · `sqlite3.rollback` · `sqlite3.version`
+`sqlite3.begin` · `sqlite3.changes` · `sqlite3.close` · `sqlite3.commit` · `sqlite3.connect` · `sqlite3.execute` · `sqlite3.executemany` · `sqlite3.in_transaction` · `sqlite3.last_insert_id` · `sqlite3.query` · `sqlite3.query_limited` · `sqlite3.rollback` · `sqlite3.version`
 
 ## statistics
 

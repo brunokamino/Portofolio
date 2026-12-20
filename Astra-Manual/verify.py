@@ -7,7 +7,7 @@ with sync_playwright() as playwright:
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.goto(Path("Astra-Manual-PT-BR.html").resolve().as_uri())
-    assert page.locator("article").count() == 10
+    assert page.locator("article").count() == 11
     missing = page.evaluate("""() => [...document.links].filter(a =>
         a.getAttribute('href').startsWith('#') &&
         !document.getElementById(decodeURIComponent(a.hash.slice(1)))).map(a => a.hash)""")

@@ -39,6 +39,22 @@ class Table(SQLiteDAO):
         sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
         return self.execute(sql, values)
 
+    def insert_many(self, objects):
+        if type_name(objects) != "list" or len(objects) > 10000:
+            raise ValueError("expected a list of at most 10000 entities")
+        marks = []
+        for field in self.__fields:
+            append(marks, "?")
+        batches = []
+        for obj in objects:
+            row = self.__check(obj)
+            values = []
+            for field in self.__fields:
+                append(values, row[field])
+            append(batches, values)
+        sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
+        return self.executemany(sql, batches)
+
     def update(self, obj):
         row = self.__check(obj)
         terms = []
@@ -67,6 +83,14 @@ class Table(SQLiteDAO):
 
     def where(self, field, op, value, limit=100):
         return self.select([[field, op, value]], limit)
+
+    def page_after(self, after, limit=100):
+        if after != None and type_name(after) not in ["int", "str"]:
+            raise ValueError("page key must be an integer, string or None")
+        filters = [[self.__key, "!=", None]]
+        if after != None:
+            append(filters, [self.__key, ">", after])
+        return self.select(filters, limit)
 
     def select(self, filters, limit=100):
         query = self.plan(filters, limit)
@@ -123,7 +147,10 @@ def migrate(c, version, statements):
     if type_name(version) != "int" or version < 1 or len(statements) == 0:
         raise ValueError("expected positive migration and nonempty statements")
     for sql in statements:
-        if type_name(sql) != "str" or sql.strip().upper().split(" ")[0] not in ["CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"]:
+        if type_name(sql) != "str":
+            raise ValueError("unsupported migration statement")
+        words = sql.split()
+        if len(words) == 0 or words[0].upper() not in ["CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"]:
             raise ValueError("unsupported migration statement")
     db.begin(c)
     try:

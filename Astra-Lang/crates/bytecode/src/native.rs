@@ -28,6 +28,7 @@ pub enum NativeModule {
     Ipaddress,
     Uuid,
     Calendar,
+    AstraData,
 }
 
 macro_rules! native_functions {
@@ -162,6 +163,10 @@ Sqrt => (Math, "sqrt"), Exp => (Math, "exp"), Log => (Math, "log"),
     PathlibMkdir => (Pathlib, "mkdir"),
     PathlibMakedirs => (Pathlib, "makedirs"),
     TkinterForm => (Tkinter, "form"),
+    Sqlite3ExecuteMany => (Sqlite3, "executemany"),
+    Sqlite3InTransaction => (Sqlite3, "in_transaction"),
+    Sqlite3QueryLimited => (Sqlite3, "query_limited"),
+    DataJoin => (AstraData, "join"),
 }
 
 impl NativeModule {
@@ -177,6 +182,8 @@ impl NativeModule {
             "re" => Some(Self::Re),
             "tkinter" => Some(Self::Tkinter),
             "sqlite3" => Some(Self::Sqlite3),
+            "astradb" => Some(Self::Sqlite3),
+            "astradata" => Some(Self::AstraData),
             "http" => Some(Self::Http),
             "decimal" => Some(Self::Decimal),
             "hashlib" => Some(Self::Hashlib),
@@ -207,6 +214,7 @@ impl NativeModule {
             Self::Re => "re",
             Self::Tkinter => "tkinter",
             Self::Sqlite3 => "sqlite3",
+            Self::AstraData => "astradata",
             Self::Http => "http",
             Self::Decimal => "decimal",
             Self::Hashlib => "hashlib",

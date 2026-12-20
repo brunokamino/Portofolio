@@ -1,7 +1,7 @@
 from pathlib import Path
 import subprocess, re, html, os
 from urllib.parse import urljoin
-chapters={"GUIA_PT_BR":"Linguagem e funções","PROJETOS_UI":"AstraUI e projetos","NATIVAS":"Arquivos, rede e SQLite","ASTRA_09":"Coleções e consultas","OBJETOS32":"Objetos e dados","MVC_DAO":"MVC e DAO","APLICACOES":"Do pedido à API","ASTRANUM":"Matrizes e vetores","METODOS_E_JANELAS":"Métodos e diálogos","INDICE_API":"Índice de funções"}
+chapters={"GUIA_PT_BR":"Linguagem e funções","PROJETOS_UI":"AstraUI e projetos","NATIVAS":"Arquivos, rede e SQLite","ASTRA_09":"Coleções e consultas","OBJETOS32":"Objetos e dados","MVC_DAO":"MVC e DAO","DADOS_BANCOS":"AstraData e AstraDB","APLICACOES":"Do pedido à API","ASTRANUM":"Matrizes e vetores","METODOS_E_JANELAS":"Métodos e diálogos","INDICE_API":"Índice de funções"}
 base="https://github.com/brunokamino/Portofolio/blob/"+os.getenv("GITHUB_SHA", "main")+"/Astra-Lang/docs/"
 out=[]
 links=[]

@@ -2,6 +2,14 @@
 
 ## 0.12.0 em desenvolvimento
 
+### AstraData e AstraDB · F35/F36 · 20/12/2026 · 20h05 de Brasília
+
+- `astradb` identifica a ponte SQLite existente. Incluídos `executemany` nativo com savepoint, `in_transaction` e `query_limited`. DAO.one lê até duas linhas; o ORM oferece `insert_many` e paginação `page_after` por chave estável.
+- Corrigida uma escrita SQLite que podia persistir antes de falhar na cobrança do orçamento. Lotes validam parâmetros antes de escrever e retiram callbacks antes de rollback. Limitações de rollback da transação externa pelo próprio SQLite estão documentadas.
+- `astra.data.join` delega a um kernel Rust, com chaves simples ou compostas, ordem e identidade preservadas, nulos, duplicatas e limites explícitos de entrada, saída, bytes e trabalho.
+- Consultas em memória ignoram nulos nas agregações, oferecem `count(campo)` e ordenam None de modo estável. Mistura incompatível de Decimal/float gera ValueError em vez de panic. A migração SQLite aceita quebras de linha entre palavras.
+- Mantido ASTC 9; novas APIs e `count(campo)` exigem a VM atualizada. Sem mudança dos instaladores. [Guia e exemplo](docs/DADOS_BANCOS.md) · [Testes, medições e pendências](validation/data-db-batches/REVISAO.md).
+
 ### Catálogo de pacotes · PR #27 · 20/12/2026 · 19h42 de Brasília
 
 - Instalação por nome e versão de `itertools` e `collections`, com restauração local, atualização compatível e retorno a uma versão exata. Atualizações de módulos Astra compatíveis preservam o executável da linguagem.

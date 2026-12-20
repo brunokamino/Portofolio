@@ -186,13 +186,20 @@ impl Parser {
                 if !matches!(name.as_str(), "sum" | "avg" | "count" | "min" | "max") {
                     return Err(Diagnostic::new(span, "unknown aggregate"));
                 }
-                let field = if name == "count" {
+                let field = if name == "count" && self.at(&Kind::RParen) {
                     String::new()
                 } else {
                     self.identifier("aggregate field")?
                 };
                 self.expect(&Kind::RParen, ")")?;
-                (name, field)
+                // Older runtimes reject an unknown aggregate instead of silently
+                // treating count(field) as count() and counting null values.
+                let op = if name == "count" && !field.is_empty() {
+                    "count_nonnull".into()
+                } else {
+                    name
+                };
+                (op, field)
             } else {
                 (String::new(), name)
             };
@@ -200,6 +207,8 @@ impl Parser {
                 self.identifier("alias")?
             } else if op.is_empty() {
                 field.clone()
+            } else if op == "count_nonnull" {
+                "count".into()
             } else {
                 op.clone()
             };

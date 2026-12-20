@@ -35,7 +35,23 @@ for nome, valor in totais.items():
 print(sorted(totais.values()) .* 2)
 ```
 
-A saída começa com `ADM 20000 2` e `BPG 8000 1`. O filtro exclui o pagamento zero antes da contagem. A consulta lê uma lista de dicionários, aceita uma comparação em `where`, uma chave de agrupamento e uma ordenação estável por coluna projetada ou apelido (`asc` ou `desc`). Agregações disponíveis incluem `count()`, `sum`, `avg`, `min` e `max`. Não há conexão SQL, joins ou predicados compostos. Limites de 100 mil linhas, 256 campos e um milhão de células de saída.
+A saída começa com `ADM 20000 2` e `BPG 8000 1`. O filtro exclui o pagamento zero antes da contagem. A consulta lê uma lista de dicionários, aceita uma comparação em `where`, uma chave de agrupamento e uma ordenação estável por coluna projetada ou apelido (`asc` ou `desc`). Agregações disponíveis incluem `count()`, `count(campo)`, `sum`, `avg`, `min` e `max`. Essa sintaxe não conecta ao banco nem inclui joins ou predicados compostos. Use [AstraDB e astra.data.join](DADOS_BANCOS.md) para essas operações. Limites de 100 mil linhas, 256 campos e um milhão de células de saída.
+
+Na revisão F35/F36, `count()` conta linhas e `count(campo)` conta valores não
+nulos. As demais agregações ignoram `None`. Sem contribuições, `sum` retorna
+zero e `avg`, `min` e `max` retornam `None`. Para confrontar a soma com SQLite,
+use `COALESCE(SUM(campo), 0)`. Campos ausentes continuam sendo erros.
+
+`where campo == None` e `!= None` testam nulo e não nulo. Comparações com um
+valor não nulo excluem linhas com `None`, inclusive em `!=`. Na ordenação,
+nulos ficam primeiro em `asc` e por último em `desc`; empates mantêm a ordem
+original. `sorted()` continua rejeitando `None`. Misturar Decimal e float na
+ordenação gera `ValueError`, sem panic, e a comparação exata entre inteiros e
+floats acima de `2^53` é preservada. Erros de dados de consulta e ordenação são
+recuperáveis como `ValueError`; limite de passos da VM continua fatal.
+
+`count(campo)` requer a VM atualizada e usa o tipo interno `count_nonnull` no
+plano ASTC 9, para uma VM antiga rejeitá-lo em vez de confundi-lo com `count()`.
 
 Os operadores `.+`, `.-`, `.*` e `./` calculam elemento a elemento em listas numéricas do mesmo tamanho. Um escalar pode ocupar qualquer lado. Por exemplo, `10 .- [1, 3]` produz `[9, 7]`. Essas operações não exigem SIMD.
 
