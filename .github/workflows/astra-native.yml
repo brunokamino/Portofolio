@@ -34,11 +34,15 @@ jobs:
           cargo build --locked --release -p astra
       - name: Compare results and measure
         run: |
+          python3 tools/memory_bench.py target/baseline target/release/astra || echo "memory failed"
+          echo "MEMDATA $(gzip -nc target/memory.json | base64 -w0)"
           python3 tools/native_bench.py target/baseline target/release/astra --runs 5
           echo "SAMPLES $(gzip -nc target/native.json | base64 -w0)"
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples
-          path: Astra-Lang/target/native.json
+          path: |
+            Astra-Lang/target/native.json
+            Astra-Lang/target/memory.json
       - name: Workspace tests
         run: cargo test --locked --workspace --release

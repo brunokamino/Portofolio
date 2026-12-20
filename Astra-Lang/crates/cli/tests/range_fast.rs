@@ -122,3 +122,18 @@ fn dense_arrays_and_recycled_zeros() {
     Vm::new(&program).run_with_stats(&mut out).unwrap();
     assert_eq!(out, b"14\n20.0 10.0\n0.0\n");
 }
+
+#[test]
+fn residue_boundaries_and_register_reuse() {
+    for m in [1, 2, 127, 128, 129, 901, i64::MAX] {
+        compare(
+            &format!("t = 1\nfor i in range(27, 913):\n    t = t - ((i % {m}) * 7 + 4)\nprint(i, t)\n"),
+            false,
+        );
+    }
+    compare(
+        "t = 9223372036854775000\nfor i in range(900):\n    t = t + (i % 3) * 4\n",
+        true,
+    );
+    compare("def f(a,b,c,d,e,f,g,h):\n    return a*b+c*d+e*f+g*h\nfor i in range(600):\n    t = f(i,2,3,4,5,6,7,8)\nprint(t)\n", false);
+}

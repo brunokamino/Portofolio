@@ -1,6 +1,8 @@
 name: Astra JIT lab
 on:
   workflow_dispatch:
+  push:
+    branches: [astra/memoria-e-kernels]
 permissions:
   contents: read
 jobs:
@@ -22,4 +24,6 @@ jobs:
           printf 'def bad(x, y):\n    return x + 9223372036854775807\n' > /tmp/test.astra
           if target/release/astra-jit-lab /tmp/test.astra 2; then exit 1; fi
           printf 'def bad(x, y):\n    return x %% y\n' > /tmp/test.astra
+          if target/release/astra-jit-lab /tmp/test.astra 2; then exit 1; fi
+          printf 'def bad(x, y):\n    return 9223372036854775807 - x\n' > /tmp/test.astra
           if target/release/astra-jit-lab /tmp/test.astra 2; then exit 1; fi

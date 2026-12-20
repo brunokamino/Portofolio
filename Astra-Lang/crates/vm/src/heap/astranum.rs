@@ -160,10 +160,19 @@ impl Heap {
         // Reuse only a matching, fully cleared allocation. The reservation
         // and step checks above also apply on a cache hit.
         if let Some(mut spare) = self.spare_array.lock().expect("private heap").take() {
-            if spare.capacity_bytes() >= s.len() * 8 && spare.capacity_bytes() <= s.len() * 16 && matches!(spare.data, Data::Float(_)) == float {
+            if spare.capacity_bytes() >= s.len() * 8
+                && spare.capacity_bytes() <= s.len() * 16
+                && matches!(spare.data, Data::Float(_)) == float
+            {
                 match &mut spare.data {
-                    Data::Float(v) => { v.clear(); v.resize(s.len(), 0.0); },
-                    Data::Int(v) => { v.clear(); v.resize(s.len(), 0); },
+                    Data::Float(v) => {
+                        v.clear();
+                        v.resize(s.len(), 0.0);
+                    }
+                    Data::Int(v) => {
+                        v.clear();
+                        v.resize(s.len(), 0);
+                    }
                 }
                 spare.shape = s;
                 return Ok(spare);

@@ -2,7 +2,7 @@
 //! The stack below is used only while compiling, never per invocation.
 use astra_bytecode::{Function, Op, Program, Value};
 
-pub const SIZE: usize = 40;
+pub const SIZE: usize = 32;
 
 pub enum Step {
     Literal(i64),

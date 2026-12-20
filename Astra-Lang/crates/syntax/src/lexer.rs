@@ -118,8 +118,20 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
             unicode.clear();
             unicode.extend(line.chars());
         }
-        let at = |i: usize| if ascii { line.as_bytes()[i] as char } else { unicode[i] };
-        let get = |i: usize| if ascii { line.as_bytes().get(i).copied().map(char::from) } else { unicode.get(i).copied() };
+        let at = |i: usize| {
+            if ascii {
+                line.as_bytes()[i] as char
+            } else {
+                unicode[i]
+            }
+        };
+        let get = |i: usize| {
+            if ascii {
+                line.as_bytes().get(i).copied().map(char::from)
+            } else {
+                unicode.get(i).copied()
+            }
+        };
         // Token positions count Unicode scalar values, not UTF-8 bytes.
         let word = |start: usize, end: usize| -> std::borrow::Cow<'_, str> {
             if ascii {
@@ -206,8 +218,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
                     while i < len && at(i).is_ascii_digit() {
                         i += 1;
                     }
-                    let mut is_float =
-                        i + 1 < len && at(i) == '.' && at(i + 1).is_ascii_digit();
+                    let mut is_float = i + 1 < len && at(i) == '.' && at(i + 1).is_ascii_digit();
                     if is_float {
                         i += 1;
                         while i < len && at(i).is_ascii_digit() {

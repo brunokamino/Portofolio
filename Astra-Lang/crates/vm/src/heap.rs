@@ -262,7 +262,8 @@ impl Heap {
         self.next_threshold = self.min_threshold;
     }
     pub fn should_collect(&self) -> bool {
-        self.since_collection >= self.next_threshold || self.payload_growth >= self.payload_threshold
+        self.since_collection >= self.next_threshold
+            || self.payload_growth >= self.payload_threshold
     }
     pub fn stats(&self) -> HeapStats {
         self.stats
@@ -325,7 +326,11 @@ impl Heap {
         marked.clear();
         marked.resize(self.objects.len(), false);
         let pending = &mut self.work;
-        fn enqueue(marked: &mut [bool], pending: &mut Vec<usize>, ids: impl IntoIterator<Item = usize>) {
+        fn enqueue(
+            marked: &mut [bool],
+            pending: &mut Vec<usize>,
+            ids: impl IntoIterator<Item = usize>,
+        ) {
             for id in ids {
                 if id < marked.len() && !marked[id] {
                     marked[id] = true;
@@ -337,24 +342,34 @@ impl Heap {
         while let Some(id) = pending.pop() {
             if let Some(object) = &self.objects[id] {
                 match object {
-                    Object::Generator(State::Ready(s)) => enqueue(marked, pending, 
+                    Object::Generator(State::Ready(s)) => enqueue(
+                        marked,
+                        pending,
                         s.stack
                             .iter()
                             .chain(s.locals.iter().flatten())
                             .filter_map(handle),
                     ),
                     Object::Array(_) | Object::Generator(_) => {}
-                    Object::List(items) => enqueue(marked, pending, items.iter().filter_map(handle)),
-                    Object::Dict(dict) => {
-                        enqueue(marked, pending, dict.entries.iter().filter_map(|(_, v)| handle(v)))
+                    Object::List(items) => {
+                        enqueue(marked, pending, items.iter().filter_map(handle))
                     }
+                    Object::Dict(dict) => enqueue(
+                        marked,
+                        pending,
+                        dict.entries.iter().filter_map(|(_, v)| handle(v)),
+                    ),
                     Object::Instance { fields, .. } => match fields {
                         Fields::Empty => {}
                         Fields::One(_, v) => enqueue(marked, pending, handle(v)),
-                        Fields::Small(entries) => {
-                            enqueue(marked, pending, entries.iter().filter_map(|(_, v)| handle(v)))
+                        Fields::Small(entries) => enqueue(
+                            marked,
+                            pending,
+                            entries.iter().filter_map(|(_, v)| handle(v)),
+                        ),
+                        Fields::Large(map) => {
+                            enqueue(marked, pending, map.values().filter_map(handle))
                         }
-                        Fields::Large(map) => enqueue(marked, pending, map.values().filter_map(handle)),
                     },
                 }
             }
@@ -370,7 +385,7 @@ impl Heap {
             if let Some(object) = slot.take() {
                 if let Object::Array(a) = object {
                     self.stats.array_bytes -= a.bytes();
-                    if a.bytes() > 0 && a.bytes() <= 512 * 1024 {
+                    if a.bytes() > 0 && a.capacity_bytes() <= 512 * 1024 {
                         *self.spare_array.get_mut().expect("private heap") = Some(a);
                     }
                 }
@@ -602,7 +617,11 @@ impl Heap {
     pub fn append(&mut self, args: &[Value]) -> Result<Value, String> {
         match args {
             [Value::List(id), value] => {
-                self.list_mut(*id)?.push(value.clone());
+                let items = self.list_mut(*id)?;
+                let old = items.capacity();
+                items.push(value.clone());
+                let extra = (items.capacity() - old) * std::mem::size_of::<Value>();
+                self.payload_growth = self.payload_growth.saturating_add(extra);
                 Ok(Value::None)
             }
             [_, _] => Err("append expects a list as its first argument".into()),
@@ -908,6 +927,34 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reclaim_peak_and_deduplicate_shared_edges() {
+        let mut heap = Heap::default();
+        let child = heap.new_list(vec![]);
+        let root = heap.new_list(vec![child; 8192]);
+        for _ in 0..5000 {
+            heap.new_list(vec![]);
+        }
+        heap.collect([&root]);
+        assert_eq!(heap.stats().live_objects, 2);
+        assert_eq!(heap.stats().arena_slots, 2);
+        assert!(heap.work.capacity() < 100);
+        assert!(heap.free.is_empty());
+        heap.new_list(vec![]);
+        heap.collect([&root]);
+        assert_eq!(heap.stats().live_objects, 2);
+    }
+
+    #[test]
+    fn large_list_triggers_early_collection() {
+        let mut heap = Heap::default();
+        let count = (4 << 20) / std::mem::size_of::<Value>() + 1;
+        heap.new_list(Vec::with_capacity(count));
+        assert!(heap.should_collect());
+        heap.collect(std::iter::empty());
+        assert!(!heap.should_collect());
+    }
+
     #[test]
     fn field_cache_rechecks_order_and_collisions() {
         let mut heap = Heap::default();

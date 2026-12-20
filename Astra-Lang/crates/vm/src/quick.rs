@@ -143,7 +143,13 @@ fn lower_range(code: &[Instruction], ip: usize, constants: &[Value]) -> Option<R
     if !matches!(combine.op, Add | Sub) || store.op != target || jump.op != Jump(ip) {
         return None;
     }
-    Some(RangePlan { index, dst, combine: combine.op, terms, count })
+    Some(RangePlan {
+        index,
+        dst,
+        combine: combine.op,
+        terms,
+        count,
+    })
 }
 
 // For consecutive nonnegative inputs compute one remainder per batch.
@@ -192,7 +198,13 @@ fn reduce_range(
     slots: &mut [Option<Value>],
     iter: &mut astra_bytecode::RangeIterator,
 ) -> u64 {
-    let &RangePlan { index, dst, combine, ref terms, count } = plan;
+    let &RangePlan {
+        index,
+        dst,
+        combine,
+        ref terms,
+        count,
+    } = plan;
     let Some(Value::Int(mut total)) = slots[dst] else {
         return 0;
     };
@@ -633,7 +645,9 @@ impl Cache {
                     let Some(entry) = self.registers.get(id) else {
                         break;
                     };
-                    let Some(plan) = entry.get_or_init(|| registers::Plan::lower(&vm.program.functions[id], vm.program)) else {
+                    let Some(plan) = entry.get_or_init(|| {
+                        registers::Plan::lower(&vm.program.functions[id], vm.program)
+                    }) else {
                         break;
                     };
                     let Some(value) = evaluate(plan, &stack[first + 1..], &mut self.scratch) else {
@@ -668,8 +682,13 @@ impl Cache {
                         } else {
                             &mut frame.locals
                         };
-                        if !matches!(&self.site, Some((func, pos, _)) if *func == frame.function && *pos == ip) {
-                            self.site = Some((frame.function, ip, lower_range(code, ip, &vm.program.constants)));
+                        if !matches!(&self.site, Some((func, pos, _)) if *func == frame.function && *pos == ip)
+                        {
+                            self.site = Some((
+                                frame.function,
+                                ip,
+                                lower_range(code, ip, &vm.program.constants),
+                            ));
                         }
                         let consumed = match &self.site {
                             Some((_, _, Some(plan))) => reduce_range(plan, slots, it),
