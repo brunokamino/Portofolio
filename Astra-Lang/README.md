@@ -1,14 +1,21 @@
-# Astra Language
+<h1 align="center">Astra</h1>
+<p align="center">
+  Uma linguagem para automatizar tarefas e transformar dados.<br>
+  <strong>0.12.0-dev · Versão experimental</strong>
+</p>
+<p align="center">
+  <a href="../README.md#baixar-astra">Baixar a Astra</a> ·
+  <a href="docs/GUIA_PT_BR.md">Aprender a linguagem</a> ·
+  <a href="docs/BENCHMARKS.md">Ver testes de desempenho</a>
+</p>
 
-**0.12.0-dev · Experimental** · [Downloads](https://github.com/brunokamino/Portofolio/releases) · [Instalação](docs/INSTALACAO.md) · [Guia em português](docs/GUIA_PT_BR.md) · [Arquitetura](docs/ARCHITECTURE.md) · [Histórico](CHANGELOG.md)
+## Qual é a diferença entre zero e um valor ausente?
 
-Astra é uma linguagem para escrever scripts de automação e trabalhar com dados. A sintaxe usa indentação e se inspira em Python. O compilador e a máquina virtual são escritos em Rust. O mesmo executável verifica, compila e roda arquivos `.astra` sem precisar do CPython.
+Você recebe três registros. O primeiro vale 150, o segundo está sem valor e o terceiro vale zero. A regra é preencher com 100 apenas o valor ausente. O total deve ser **250**. Se você substituir o zero também, chega a 350.
 
-[Como funciona](#do-texto-ao-resultado) · [Evolução](#o-que-mudou-nas-últimas-versões) · [Desempenho](docs/BENCHMARKS.md)
+É um bom jeito de conhecer a Astra. Quem já usa Python reconhece a lista, a função e o laço. Dois operadores mudam a forma de ler a transformação.
 
-## Experimente com três pagamentos
-
-Em [total.astra](examples/total.astra), o segundo pagamento está ausente. A regra atribui 100 a esse registro e preserva o zero do terceiro pagamento.
+**Em Astra** · [Abrir o exemplo](examples/total.astra)
 
 ```python
 import math
@@ -18,79 +25,113 @@ total = [x ?? 100 for x in pagamentos] |> math.fsum
 print(total)
 ```
 
-O operador `??` substitui apenas `None`. A lista resultante é `[150, 100, 0]`. O operador `|>` envia essa lista para `math.fsum`, que devolve **250.0**.
+**Em Python**
 
-## Escolha o ZIP
+```python
+import math
 
-Na [lista de versões](https://github.com/brunokamino/Portofolio/releases), procure os arquivos da prévia da Astra em **Assets**. O sufixo identifica o sistema operacional. Os arquivos automáticos *Source code* contêm os fontes e exigem compilação.
+pagamentos = [150, None, 0]
+total = math.fsum([100 if x is None else x for x in pagamentos])
+print(total)
+```
 
-| Edição | Quando usar | Conteúdo |
+Os dois programas imprimem `250.0`. Para ler a linha central da Astra, siga os dados da esquerda para a direita.
+
+| Trecho | O que acontece | Resultado |
 | --- | --- | --- |
-| **Language** | Para começar ou desenvolver | Motor, console, manual, exemplos e fontes da extensão para VS Code |
-| **Runtime** | Para executar scripts | Mesmo motor e console, com um exemplo e os lançadores |
-| **Python** | Para chamar a Astra pelo Python | Pacote portátil com o motor nativo e o módulo `astra_runtime.py` |
+| `x ?? 100` | Usa 100 somente quando `x` é `None` | O zero continua valendo zero |
+| `[x ?? 100 for x in pagamentos]` | Aplica a regra a cada pagamento | `[150, 100, 0]` |
+| `\|> math.fsum` | Envia a lista para a função de soma | `250.0` |
 
-Extraia o ZIP inteiro. Para Language ou Runtime, abra o instalador `.exe` no Windows ou execute o `.run` no Linux e macOS. Veja os [comandos por sistema e a atualização com backup](docs/INSTALACAO.md). Os binários experimentais não têm assinatura de distribuidor.
+<details>
+<summary><strong>Executar o exemplo no meu computador</strong></summary>
 
-Na pasta instalada, execute o exemplo acima.
+Escolha a [edição completa](../README.md#baixar-astra), extraia o ZIP e siga o [guia de instalação](docs/INSTALACAO.md). Na pasta instalada, execute o comando do seu sistema.
 
-| Sistema | Comando |
+| Ambiente | Comando |
 | --- | --- |
-| Windows x64 · PowerShell | `.\astra.exe run examples/total.astra` |
-| Linux x64 ou macOS Apple Silicon | `./astra run examples/total.astra` |
-| Pacote Python extraído | `python astra_runtime.py examples/total.astra` |
+| Windows · PowerShell | `.\astra.exe run examples/total.astra` |
+| Linux ou macOS · Terminal | `./astra run examples/total.astra` |
+| Pacote portátil para Python | `python astra_runtime.py examples/total.astra` |
 
-## Do texto ao resultado
+O executável da Astra já inclui o compilador e a máquina virtual, ambos escritos em Rust. Para rodar arquivos `.astra` diretamente, não é preciso instalar o Python. Os instaladores experimentais ainda não têm assinatura de distribuidor.
+
+</details>
+
+## O que funciona igual em Python?
+
+Imagine que um sistema envie o pedido, o lote e a quantidade em um único campo de texto. Como recuperar o lote sem depender da posição exata de cada caractere?
+
+```python
+import re
+
+texto = "pedido125 lote227 e 98"
+numeros = re.findall("[0-9]+", texto)
+print(numeros[1])
+```
+
+Esse código funciona nas duas linguagens. A expressão `[0-9]+` encontra cada sequência de algarismos. O resultado é `["125", "227", "98"]`. Como a contagem começa em zero, `numeros[1]` devolve o segundo grupo, **227**.
+
+No [teste original de processamento de texto](docs/BENCHMARKS.md#busca-em-texto), repetimos a busca 800 vezes. Entre as etapas F20 e F25 da Astra, a mediana caiu de **26,982 ms para 2,505 ms**. Essa redução de 90,7% mede a evolução da própria Astra.
+
+## E quando as duas executam o mesmo arquivo?
+
+O [teste de funções](benchmarks/calls.astra) chama a mesma função 100 mil vezes. A Astra e o Python executam este arquivo sem mudar uma linha.
+
+```python
+def calculate(x):
+    return x * 3 + 7
+total = 0
+for i in range(100000):
+    total = total + calculate(i)
+print(total)
+```
+
+Ambos imprimiram `15000550000`. Em Linux x64, a Astra levou **6,23 ms** e o CPython 3.12.16 levou **18,98 ms**. O gráfico mostra como a diferença variou conforme a tarefa.
+
+![Tempos medianos em Linux para aritmética, funções, coleções, dicionários, objetos e inicialização](docs/benchmark-linux.svg)
+
+Cada barra representa a mediana de 21 execuções, incluindo a abertura do processo. Esse custo pesa bastante em programas curtos. Em outro teste, com matrizes de 1.024 × 1.024 e paralelismo configurado para quatro threads, o NumPy terminou o cálculo em **18,49 ms** e a AstraNum em **56,79 ms**.
+
+[Ver os seis programas e suas saídas](docs/BENCHMARKS.md#programas-medidos) · [Comparar Linux, Windows e macOS](docs/BENCHMARKS.md) · [Consultar o teste de matrizes](validation/f28/REVISAO.md)
+
+## Como a Astra entende o que você escreveu?
+
+Em `total = 2 + 3 * 4`, a multiplicação aparece por último e precisa acontecer primeiro. Quem toma essa decisão é o **analisador sintático**. Ele organiza a expressão em uma árvore antes de o compilador gerar as instruções.
 
 ```mermaid
 flowchart TD
-    A["Fonte · total = 2 + 3 * 4"] --> B["Lexer · identifica nomes, números e operadores"]
-    B --> C["Parser · organiza a expressão"]
-    C --> D["Compilador · gera bytecode"]
-    D --> E["Verificador · confere as instruções"]
-    F["Arquivo ASTC compilado"] --> E
-    E --> G["VM · executa e guarda 14 em total"]
-    G --> H["Bibliotecas nativas quando chamadas"]
+    A["Guardar em total"] --> B["Somar"]
+    B --> C["2"]
+    B --> D["Multiplicar"]
+    D --> E["3"]
+    D --> F["4"]
 ```
 
-| Componente | Fundação 0.1 | Atual 0.12-dev |
-| --- | --- | --- |
-| **Lexer** | Lia uma linha por vez e marcava a entrada e saída de blocos | Reconhece expressões em várias linhas, interpolação, `??` e `|>` |
-| **Parser** | Usava precedência para decidir, por exemplo, que a multiplicação vem antes da soma | Aplica o mesmo princípio a expressões mais ricas e reconhece classes, tipos, consultas e exceções |
-| **Máquina virtual** | Executava instruções com pilha, variáveis globais e saltos | Gerencia chamadas, objetos e coleta de lixo, especializa operações frequentes e chama bibliotecas Rust |
+O analisador léxico identifica os nomes, números e operadores. O analisador sintático define a relação entre eles. O compilador traduz essa estrutura em instruções, e a máquina virtual executa o programa. Ao final, `total` vale **14**.
 
-[**Veja a árvore da expressão, acompanhe a pilha e compare o Rust das duas versões**](docs/ARCHITECTURE.md)
+A primeira versão já fazia essa conta. Hoje a máquina virtual também gerencia chamadas, reaproveita memória e escolhe caminhos de execução mais rápidos para operações frequentes. [Acompanhe o cálculo na pilha e compare o código em Rust da 0.1 com o da 0.12](docs/ARCHITECTURE.md).
 
-## O que mudou nas últimas versões
+## Para onde seguir?
 
-| Versão | O que você pode fazer |
+- **Trabalhar com dados** · [Agrupar pagamentos por carteira](docs/GUIA_PT_BR.md#relatorio), [consultar SQLite](docs/OBJETOS32.md) ou [multiplicar matrizes](docs/ASTRANUM.md).
+- **Aprender a sintaxe** · [Ler o guia em português](docs/GUIA_PT_BR.md) e [explorar programas completos](examples/).
+- **Acompanhar o projeto** · [Consultar as mudanças por versão](CHANGELOG.md) e [ver os planos para a versão 1.0](docs/ROADMAP.md).
+
+<details>
+<summary><strong>Como a linguagem evoluiu da 0.9 até a 0.12?</strong></summary>
+
+| Versão | Novidades |
 | --- | --- |
-| **0.12-dev** | [Multiplicar matrizes com AstraNum](docs/ASTRANUM.md), [consultar SQLite usando objetos](docs/OBJETOS32.md), verificar tipos e [processar dados em lotes](docs/NATIVAS.md) |
-| **0.11** | [Verificar, atualizar e reverter uma instalação](docs/INSTALACAO.md) e usar métodos de classe em laços paralelos |
-| **0.10** | Criar [fábricas herdadas com `@classmethod`](docs/F15.md) e usar objetos com armazenamento compacto de campos |
-| **0.9** | [Filtrar e projetar dados](docs/ASTRA_09.md), usar operações vetoriais e distribuir iterações independentes |
+| **0.12** | [AstraNum](docs/ASTRANUM.md), [objetos e consultas SQLite](docs/OBJETOS32.md), verificação de tipos e [leitura em lotes](docs/NATIVAS.md) |
+| **0.11** | [Atualização e restauração de instalações](docs/INSTALACAO.md) e métodos de classe em laços paralelos |
+| **0.10** | [Métodos de classe, herança e armazenamento compacto de campos](docs/F15.md) |
+| **0.9** | [Consultas, operações vetoriais e laços paralelos](docs/ASTRA_09.md) |
 
-## Quanto tempo a Astra levou em relação ao Python?
+</details>
 
-Em Linux x64, o CPython 3.12.16 levou **2,77 a 3,89 vezes o tempo da Astra** nos cinco programas de trabalho. A maior diferença entre eles apareceu em dicionários, com 3,94 ms na Astra e 15,32 ms no CPython. O teste isolado de inicialização teve uma razão de 7,03×.
-
-![Tempos da Astra e do CPython para seis programas curtos, em milissegundos](docs/benchmark-linux.svg)
-
-Cada medição inclui a abertura do processo. Em um serviço que permanece em execução, esse custo se dilui. Em multiplicação de matrizes 1024 × 1024 com quatro threads solicitadas, o **NumPy** fez o cálculo em **18,49 ms** e a **AstraNum** em **56,79 ms**. A escolha da biblioteca e o tamanho da tarefa mudam o resultado.
-
-[**Ver tempos por sistema, dados brutos e reprodução**](docs/BENCHMARKS.md) · [Matrizes e uso de memória](validation/f28/REVISAO.md)
-
-## Explore a documentação
-
-| Quero explorar | Onde começar |
-| --- | --- |
-| Sintaxe, funções e coleções | [Manual](docs/GUIA_PT_BR.md) e [programas completos](examples/) |
-| Objetos, herança e SQLite | [Guia de objetos](docs/OBJETOS32.md) e [contas32.astra](examples/contas32.astra) |
-| Arquivos, rede e permissões | [Bibliotecas nativas](docs/NATIVAS.md) |
-| Matrizes e desempenho | [AstraNum](docs/ASTRANUM.md) e [medições](validation/f28/REVISAO.md) |
-| Ferramentas e próximos passos | [CLI](docs/TOOLS.md), [roteiro até 1.0](docs/ROADMAP.md) e [registro de versões](CHANGELOG.md) |
-
-## Compilar a partir do código-fonte
+<details>
+<summary><strong>Compilar a Astra e encontrar os arquivos do projeto</strong></summary>
 
 Com Rust estável e Cargo, execute na raiz do repositório.
 
@@ -101,17 +142,8 @@ cargo run --locked --release -p astra -- run examples/total.astra
 cargo test --locked --workspace
 ```
 
-O executável fica em `target/release/`. Para construir os ZIPs, consulte [compilação e distribuição](docs/RELEASE.md).
+O executável fica em `target/release/`. A pasta [crates](crates/) reúne a implementação em Rust. Consulte [ferramentas](tools/), [instaladores](installer/), [extensão para VS Code](editors/vscode/) e [instruções para gerar os ZIPs](docs/RELEASE.md).
 
-## Mapa do projeto
+O compilador gera instruções no formato ASTC 9. A máquina virtual lê versões de 1 a 9. Recompile seus programas para usar as regras atuais de `super` e genéricos. Use `--types` para verificar as anotações durante a execução. Execute apenas código confiável. A opção `--max-steps` limita instruções e não isola o processo.
 
-| Diretório | Conteúdo |
-| --- | --- |
-| [crates](crates/) | Sintaxe, compilador, bytecode, VM, biblioteca padrão e CLI |
-| [installer](installer/) | Instalador em Rust, integração Python e testes de instalação |
-| [tools](tools/) | Validação, medições e empacotamento |
-| [docs](docs/) e [examples](examples/) | Referência e exemplos executáveis |
-| [benchmarks](benchmarks/) e [validation](validation/) | Programas de medição e resultados por etapa |
-| [editors/vscode](editors/vscode/) | Fontes da extensão para o editor |
-
-**Compatibilidade.** O compilador desta revisão gera ASTC 9. A VM lê imagens de 1 a 9. Recompile os fontes ao atualizar para obter as regras atuais de `super` e genéricos. Use `--types` para verificar anotações em execução. Execute apenas programas confiáveis. O limite `--max-steps` restringe instruções e não isola o processo.
+</details>
