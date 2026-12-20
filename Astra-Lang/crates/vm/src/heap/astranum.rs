@@ -316,7 +316,8 @@ impl Heap {
                                 Op::Sub => x.checked_sub(*y),
                                 Op::Mul => x.checked_mul(*y),
                                 _ => unreachable!(),
-                            }.ok_or(OVERFLOW)?;
+                            }
+                            .ok_or(OVERFLOW)?;
                         }
                         return Ok(self.store_array(out));
                     }
@@ -451,8 +452,11 @@ impl Heap {
                 charge(budget, x.shape.len() + x.shape.rows)?;
                 if contiguous(x, x.shape) {
                     return match x.data {
-                        Data::Int(v) => v.iter().try_fold(0i64, |a, &b| a.checked_add(b))
-                            .map(V::Int).ok_or_else(|| OVERFLOW.into()),
+                        Data::Int(v) => v
+                            .iter()
+                            .try_fold(0i64, |a, &b| a.checked_add(b))
+                            .map(V::Int)
+                            .ok_or_else(|| OVERFLOW.into()),
                         Data::Float(v) => {
                             let total = v.iter().fold(0.0, |a, b| a + b);
                             if !total.is_finite() {
@@ -486,5 +490,54 @@ impl Heap {
             ),
             _ => Err(format!("invalid arguments for {}", f.name())),
         }
+    }
+}
+
+#[cfg(test)]
+mod dense_tests {
+    use super::*;
+
+    #[test]
+    fn recycled_storage_is_cleared_and_charged() {
+        let mut heap = Heap::default();
+        let shape = Shape {
+            rows: 1,
+            cols: 4,
+            matrix: true,
+        };
+        let mut a = heap.reserve_array(shape, true, &mut None).unwrap();
+        a.put(2, V::Float(42.0)).unwrap();
+        let Data::Float(old) = &a.data else {
+            unreachable!()
+        };
+        let ptr = old.as_ptr();
+        heap.store_array(a);
+        heap.collect(std::iter::empty());
+        assert_eq!(heap.stats().array_bytes, 0);
+        assert!(heap.reserve_array(shape, true, &mut Some(3)).is_err());
+        let mut budget = Some(4);
+        let b = heap.reserve_array(shape, true, &mut budget).unwrap();
+        assert_eq!(budget, Some(0));
+        let Data::Float(data) = &b.data else {
+            unreachable!()
+        };
+        assert_eq!(data.as_ptr(), ptr);
+        assert_eq!(data, &[0.0; 4]);
+    }
+
+    #[test]
+    fn dense_float_checks_tail_and_non_finite_results() {
+        for op in [Op::Add, Op::Sub, Op::Mul] {
+            for n in [0, 1, 3, 17, 1025] {
+                let mut dst = vec![0.0; n];
+                let a: Vec<_> = (0..n).map(|i| i as f64 - 2.5).collect();
+                dense_float(op, &a, &vec![2.0; n], &mut dst).unwrap();
+                for (x, y) in a.into_iter().zip(dst) {
+                    let expected = operations::binary(op, V::Float(x), V::Float(2.0)).unwrap();
+                    assert_eq!(V::Float(y), expected);
+                }
+            }
+        }
+        assert!(dense_float(Op::Mul, &[f64::MAX], &[2.0], &mut [0.0]).is_err());
     }
 }

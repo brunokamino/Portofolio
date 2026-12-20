@@ -1,4 +1,4 @@
-name: Astra native comparison
+name: Astra register and JIT comparison
 on:
   workflow_dispatch:
   push:
@@ -35,12 +35,9 @@ jobs:
       - name: Compare results and measure
         run: |
           objdump -Cd target/release/astra | sed -n '/<astra_vm::heap::astranum::dense_float>:/,/^$/p' | grep -E '(addpd|subpd|mulpd)' | head -6 || true
-          python3 tools/native_bench.py target/baseline target/release/astra
-          echo "SAMPLES $(gzip -nc target/native.json | base64 -w0)"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: native-samples
-          path: Astra-Lang/target/native.json
+          cargo build --locked --release --manifest-path experiments/jit/Cargo.toml
+          rustc -O --edition=2021 -C overflow-checks=yes benchmarks/native.rs -o target/native
+          python3 tools/register_bench.py target/baseline target/release/astra target/native experiments/jit/target/release/astra-jit-lab
       - name: Workspace tests
         if: always()
         run: cargo test --locked --workspace --release

@@ -221,7 +221,12 @@ impl Cache {
         Self {
             fields: vec![None; p.constants.len().min(2048)],
             functions,
-            registers: p.functions.iter().take(1024).map(|f| registers::Plan::lower(f, p)).collect(),
+            registers: p
+                .functions
+                .iter()
+                .take(1024)
+                .map(|f| registers::Plan::lower(f, p))
+                .collect(),
             plans: if p.classes.is_empty() {
                 vec![]
             } else {
@@ -561,9 +566,15 @@ impl Cache {
                 }
                 Op::Call(argc @ 2..=4) if can_call => {
                     let first = len - argc - 1;
-                    let Value::Function(id) = stack[first] else { break };
-                    let Some(Some(plan)) = self.registers.get(id) else { break };
-                    let Some(value) = evaluate(plan, &stack[first + 1..]) else { break };
+                    let Value::Function(id) = stack[first] else {
+                        break;
+                    };
+                    let Some(Some(plan)) = self.registers.get(id) else {
+                        break;
+                    };
+                    let Some(value) = evaluate(plan, &stack[first + 1..]) else {
+                        break;
+                    };
                     cost += vm.program.functions[id].code.len() as u64;
                     stack.truncate(first);
                     stack.push(Value::Int(value));
