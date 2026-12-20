@@ -63,7 +63,22 @@ O primeiro exemplo imprime `55`. O segundo abre uma janela com as ações **Apro
 
 ## Desempenho da Astra, CPython e Rust
 
-As medições comparam revisões da **0.12.0-dev**. Cada linha usa 10 milhões de iterações no mesmo computador. Os tempos são medianas em milissegundos e incluem a inicialização do processo. Quanto menor, melhor.
+### Compilação padrão dos instaladores · #24 → #25
+
+Nas duas rodadas, atualizar uma lista ficou **2,75× a 2,88×** mais rápido. Somar o retorno de um método de contador ficou **2,56× a 2,87×** mais rápido. A VM agora identifica as duas adições uma vez por lote de até 256 iterações e verifica cada soma antes de gravar o lote.
+
+Cada linha compara 10 milhões de iterações no mesmo computador. Os tempos são medianas em milissegundos e incluem a inicialização do processo. Quanto menor, melhor.
+
+| Operação · CPU AMD EPYC | Astra #24 | Astra #25 | CPython 3.14.4 | Rust 1.100.1 | Ganho sobre #24 | Python / Astra #25 | Astra #25 / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Atualização de lista · 7763 | 54,329 | 19,776 | 1769,868 | 15,966 | 2,75× | 89,50× | 1,24× |
+| Método de contador · 7763 | 50,591 | 19,795 | 1321,254 | 10,483 | 2,56× | 66,75× | 1,89× |
+| Atualização de lista · 9V74 | 47,395 | 16,468 | 1415,539 | 12,461 | 2,88× | 85,96× | 1,32× |
+| Método de contador · 9V74 | 44,381 | 15,489 | 1104,156 | 9,331 | 2,87× | 71,29× | 1,66× |
+
+Em Linux x64, cada programa passou por uma rodada de aquecimento e sete medições em ordem alternada. A saída foi idêntica nos quatro executáveis. Rust foi compilado com otimizações e verificação de estouro. Os resultados descrevem estes dois laços de inteiros. Compare os tempos dentro de cada linha.
+
+[Rodada 1](https://github.com/brunokamino/Portofolio/actions/runs/50681571809) · [Rodada 2](https://github.com/brunokamino/Portofolio/actions/runs/50681765847) · [Amostras em JSON](Astra-Lang/docs/desempenho-lotes.json) · [Código da lista](Astra-Lang/benchmarks/collections.astra) · [Código do contador](Astra-Lang/benchmarks/objects.astra)
 
 Os [ZIPs](#baixar-astra) usam a compilação padrão sem JIT. O [comparador](Astra-Lang/tools/performance.py) aceita `--batches` para medir listas e métodos com essa configuração.
 
@@ -84,6 +99,10 @@ cargo build --release --locked -p astra --features jit
 ```
 
 [Resultados, limites e metodologia do JIT](Astra-Lang/docs/DESEMPENHO_JIT.md) · [Memória e desempenho da VM](Astra-Lang/docs/MEMORIA.md)
+
+### Da 0.11 à 0.12
+
+O comando `check` levou **21,0% menos tempo** para verificar 3.000 atualizações de atributo, de 5,591 para 4,416 ms. A redução foi de 15,2% com 4.000 identificadores e de 13,2% com 2.500 alterações de uma chave textual. Essas [31 medições por cenário](Astra-Lang/docs/F17_F19.md) avaliam a verificação do código antes da execução.
 
 ## Documentação da Astra
 
