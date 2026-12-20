@@ -2,7 +2,7 @@
 
 Um pedido de R$ 250,00 precisa de uma decisão. O operador pode aprová-lo, mandá-lo para revisão ou fechar a janela e deixar tudo como está. A classe guarda o estado do pedido. A janela só decide qual método chamar.
 
-Use uma compilação que inclua o [PR #20](https://github.com/brunokamino/Portofolio/pull/20). Os ZIPs publicados no PR #17 oferecem apenas a chamada de três argumentos. Na pasta `Astra-Lang`, compile com `cargo build --locked --release`. Nos comandos abaixo, substitua `./target/release/astra` por `.\target\release\astra.exe` no Windows.
+Baixe a [edição Language com as melhorias do PR #20](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-pr20) ou compile com `cargo build --locked --release` na pasta `Astra-Lang`. Na pasta instalada, substitua `./target/release/astra` por `./astra` no Linux e macOS ou `.\astra.exe` no Windows.
 
 ## Um pedido, duas ações
 

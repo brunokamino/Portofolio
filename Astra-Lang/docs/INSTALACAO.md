@@ -1,6 +1,6 @@
 # Astra 0.12.0-dev · Instalação e uso com Python
 
-Procure a prévia da Astra em [GitHub Releases](https://github.com/brunokamino/Portofolio/releases). Em **Assets**, escolha o ZIP pelo nome da edição e pelo sufixo do sistema.
+Abra a [prévia com as melhorias do PR #20](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-pr20). Escolha o ZIP pelo nome da edição e pelo sufixo do sistema.
 
 | Sistema | Sufixo do ZIP |
 | --- | --- |
@@ -41,6 +41,20 @@ cd ~/.local/opt/Astra-Language-0.12.0-dev
 ```
 
 Para macOS o sufixo é darwin-arm64.run. Para o interpretador troque Language por Runtime também no nome da pasta. A build para macOS não foi notarizada. No console digite :quit para sair.
+
+## Instalar ao lado da prévia anterior
+
+Se já instalou a 0.12.0-dev do PR #17, use uma pasta nova. A opção `--upgrade` exige uma versão mais recente e o número desta prévia continua o mesmo. Para a edição Language no Windows, extraia o ZIP e abra o PowerShell na pasta do instalador.
+
+```powershell
+$dest = "$env:LOCALAPPDATA\Programs\Astra-Language-PR20"
+.\Astra-Language-0.12.0-dev-win32-x86_64.exe --dest $dest
+.\Astra-Language-0.12.0-dev-win32-x86_64.exe --verify --dest $dest
+Set-Location $dest
+.\astra.exe run examples/metodos.astra
+```
+
+No Linux ou no macOS, use `--dest "$HOME/.local/opt/Astra-Language-PR20"` ao executar o instalador da sua plataforma. Para Runtime, troque Language por Runtime no arquivo e no destino. Os exemplos completos acompanham a edição Language. Extraia o pacote portátil Python em uma pasta vazia.
 
 ## Destino e remoção
 
