@@ -48,7 +48,9 @@ pub(super) struct Cache {
     fields: Vec<Option<usize>>,
     functions: Vec<Option<Vec<(Op, i64)>>>,
     plans: Vec<Option<Method>>,
-    registers: Vec<Option<registers::Plan>>,
+    site: Option<Site>,
+    registers: Vec<std::sync::OnceLock<Option<registers::Plan>>>,
+    scratch: [i64; registers::SIZE],
     pub hits: u64,
 }
 fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
@@ -89,17 +91,21 @@ fn writeback(
 // Reduce a verified, straight-line range loop without constructing stack
 // temporaries on every iteration. Never cross a call, branch or heap access.
 // Keep the current item unconsumed on overflow or an unsupported remainder.
-fn reduce_range(
-    code: &[Instruction],
-    ip: usize,
-    constants: &[Value],
-    slots: &mut [Option<Value>],
-    iter: &mut astra_bytecode::RangeIterator,
-) -> u64 {
+struct RangePlan {
+    index: usize,
+    dst: usize,
+    combine: Op,
+    terms: [(Op, i64); 4],
+    count: usize,
+}
+
+type Site = (Option<usize>, usize, Option<RangePlan>);
+
+fn lower_range(code: &[Instruction], ip: usize, constants: &[Value]) -> Option<RangePlan> {
     use Op::*;
     let local = matches!(code[ip].op, ForLocal(..));
     let (ForLocal(index, _) | ForGlobal(index, _)) = code[ip].op else {
-        return 0;
+        return None;
     };
     let load = |op| match op {
         LoadLocal(i) if local => Some(i),
@@ -107,32 +113,27 @@ fn reduce_range(
         _ => None,
     };
     let body = &code[ip + 1..];
-    let Some(dst) = body.first().and_then(|ins| load(ins.op)) else {
-        return 0;
-    };
+    let dst = body.first().and_then(|ins| load(ins.op))?;
     if dst == index || body.get(1).and_then(|ins| load(ins.op)) != Some(index) {
-        return 0;
+        return None;
     }
-    let Some(Value::Int(mut total)) = slots[dst] else {
-        return 0;
-    };
     let mut terms = [(Add, 0i64); 4];
     let mut count = 0;
     let mut tail = &body[2..];
     while let [value, op, rest @ ..] = tail {
         let Constant(k) = value.op else { break };
         let Value::Int(rhs) = constants[k] else {
-            return 0;
+            return None;
         };
         if count == terms.len() || !matches!(op.op, Add | Sub | Mul | Mod) {
-            return 0;
+            return None;
         }
         terms[count] = (op.op, rhs);
         count += 1;
         tail = rest;
     }
     let [combine, store, jump, ..] = tail else {
-        return 0;
+        return None;
     };
     let target = if local {
         StoreLocal(dst)
@@ -140,7 +141,66 @@ fn reduce_range(
         StoreGlobal(dst)
     };
     if !matches!(combine.op, Add | Sub) || store.op != target || jump.op != Jump(ip) {
+        return None;
+    }
+    Some(RangePlan { index, dst, combine: combine.op, terms, count })
+}
+
+// For consecutive nonnegative inputs compute one remainder per batch.
+// Any overflow discards the speculative batch and replays the checked path.
+fn consecutive(
+    iter: &mut astra_bytecode::RangeIterator,
+    mut total: i64,
+    terms: &[(Op, i64)],
+    combine: Op,
+) -> Option<(u64, i64, i64)> {
+    use Op::*;
+    let start = iter.next?;
+    if iter.range.step != 1 || start < 0 || start >= iter.range.stop {
+        return None;
+    }
+    let (m, scale, bias) = match terms {
+        [(Mod, m)] => (*m, 1, 0),
+        [(Mod, m), (Mul, k)] => (*m, *k, 0),
+        [(Mod, m), (Mul, k), (Add, b)] => (*m, *k, *b),
+        [(Mod, m), (Mul, k), (Sub, b)] => (*m, *k, b.checked_neg()?),
+        _ => return None,
+    };
+    if m <= 0 {
+        return None;
+    }
+    let n = (iter.range.stop - start).min(128);
+    let mut r = start % m;
+    for _ in 0..n {
+        let v = r.checked_mul(scale)?.checked_add(bias)?;
+        total = if combine == Add {
+            total.checked_add(v)?
+        } else {
+            total.checked_sub(v)?
+        };
+        r += 1;
+        if r == m {
+            r = 0;
+        }
+    }
+    iter.next = Some(start + n);
+    Some((n as u64, start + n - 1, total))
+}
+
+fn reduce_range(
+    plan: &RangePlan,
+    slots: &mut [Option<Value>],
+    iter: &mut astra_bytecode::RangeIterator,
+) -> u64 {
+    let &RangePlan { index, dst, combine, ref terms, count } = plan;
+    let Some(Value::Int(mut total)) = slots[dst] else {
         return 0;
+    };
+    let cost = 6 + 2 * count as u64;
+    if let Some((n, last, sum)) = consecutive(iter, total, &terms[..count], combine) {
+        slots[index] = Some(Value::Int(last));
+        slots[dst] = Some(Value::Int(sum));
+        return n * cost;
     }
     let mut completed = 0;
     let mut last = 0;
@@ -150,7 +210,7 @@ fn reduce_range(
         let Some(n) = terms[..count]
             .iter()
             .try_fold(i, |v, &(op, rhs)| calc(op, v, rhs))
-            .and_then(|v| calc(combine.op, total, v))
+            .and_then(|v| calc(combine, total, v))
         else {
             break;
         };
@@ -163,14 +223,13 @@ fn reduce_range(
         slots[index] = Some(Value::Int(last));
         slots[dst] = Some(Value::Int(total));
     }
-    completed * (6 + 2 * count as u64)
+    completed * cost
 }
 
-fn evaluate(plan: &registers::Plan, args: &[Value]) -> Option<i64> {
+fn evaluate(plan: &registers::Plan, args: &[Value], regs: &mut [i64]) -> Option<i64> {
     if plan.arity != args.len() {
         return None;
     }
-    let mut regs = [0i64; registers::SIZE];
     for (dst, arg) in regs.iter_mut().zip(args) {
         let Value::Int(n) = arg else { return None };
         *dst = *n;
@@ -221,11 +280,13 @@ impl Cache {
         Self {
             fields: vec![None; p.constants.len().min(2048)],
             functions,
+            site: None,
+            scratch: [0; registers::SIZE],
             registers: p
                 .functions
                 .iter()
                 .take(1024)
-                .map(|f| registers::Plan::lower(f, p))
+                .map(|_| std::sync::OnceLock::new())
                 .collect(),
             plans: if p.classes.is_empty() {
                 vec![]
@@ -564,15 +625,18 @@ impl Cache {
                     stack[first] = result;
                     cost += vm.program.functions[function].code.len() as u64;
                 }
-                Op::Call(argc @ 2..=4) if can_call => {
+                Op::Call(argc @ 2..=8) if can_call => {
                     let first = len - argc - 1;
                     let Value::Function(id) = stack[first] else {
                         break;
                     };
-                    let Some(Some(plan)) = self.registers.get(id) else {
+                    let Some(entry) = self.registers.get(id) else {
                         break;
                     };
-                    let Some(value) = evaluate(plan, &stack[first + 1..]) else {
+                    let Some(plan) = entry.get_or_init(|| registers::Plan::lower(&vm.program.functions[id], vm.program)) else {
+                        break;
+                    };
+                    let Some(value) = evaluate(plan, &stack[first + 1..], &mut self.scratch) else {
                         break;
                     };
                     cost += vm.program.functions[id].code.len() as u64;
@@ -604,7 +668,13 @@ impl Cache {
                         } else {
                             &mut frame.locals
                         };
-                        let consumed = reduce_range(code, ip, &vm.program.constants, slots, it);
+                        if !matches!(&self.site, Some((func, pos, _)) if *func == frame.function && *pos == ip) {
+                            self.site = Some((frame.function, ip, lower_range(code, ip, &vm.program.constants)));
+                        }
+                        let consumed = match &self.site {
+                            Some((_, _, Some(plan))) => reduce_range(plan, slots, it),
+                            _ => 0,
+                        };
                         if consumed != 0 {
                             cost += consumed;
                             // Return to the VM safe point with ip still at For.

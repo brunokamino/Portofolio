@@ -40,6 +40,12 @@ pub(super) struct Array {
     data: Data,
 }
 impl Array {
+    pub(super) fn capacity_bytes(&self) -> usize {
+        match &self.data {
+            Data::Int(v) => v.capacity() * 8,
+            Data::Float(v) => v.capacity() * 8,
+        }
+    }
     pub(super) fn bytes(&self) -> usize {
         self.shape.len() * 8
     }
@@ -154,10 +160,10 @@ impl Heap {
         // Reuse only a matching, fully cleared allocation. The reservation
         // and step checks above also apply on a cache hit.
         if let Some(mut spare) = self.spare_array.lock().expect("private heap").take() {
-            if spare.shape.len() == s.len() && matches!(spare.data, Data::Float(_)) == float {
+            if spare.capacity_bytes() >= s.len() * 8 && spare.capacity_bytes() <= s.len() * 16 && matches!(spare.data, Data::Float(_)) == float {
                 match &mut spare.data {
-                    Data::Float(v) => v.fill(0.0),
-                    Data::Int(v) => v.fill(0),
+                    Data::Float(v) => { v.clear(); v.resize(s.len(), 0.0); },
+                    Data::Int(v) => { v.clear(); v.resize(s.len(), 0); },
                 }
                 spare.shape = s;
                 return Ok(spare);
@@ -299,6 +305,23 @@ impl Heap {
             matrix: l.matrix || r.matrix,
         };
         let mut out = self.reserve_array(shape, f || g || op == Op::Div, budget)?;
+        if let (Some(view), None, V::Float(k)) = (x, y, b) {
+            if contiguous(view, shape) && matches!(op, Op::Add | Op::Sub | Op::Mul) {
+                if let (Data::Float(src), Data::Float(dst)) = (view.data, &mut out.data) {
+                    let pairs = dst.iter_mut().zip(src);
+                    match op {
+                        Op::Add => pairs.for_each(|(d, v)| *d = v + k),
+                        Op::Sub => pairs.for_each(|(d, v)| *d = v - k),
+                        Op::Mul => pairs.for_each(|(d, v)| *d = v * k),
+                        _ => unreachable!(),
+                    }
+                    if dst.iter().any(|x| !x.is_finite()) {
+                        return Err("non-finite floating-point result".into());
+                    }
+                    return Ok(self.store_array(out));
+                }
+            }
+        }
         if let (Some(left), Some(right)) = (x, y) {
             if matches!(op, Op::Add | Op::Sub | Op::Mul)
                 && contiguous(left, shape)

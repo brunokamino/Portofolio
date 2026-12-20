@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("expected one function".into());
     };
     let plan = Plan::lower(f, &p).ok_or("unsupported function")?;
+    if plan.arity > 4 { return Err("unsupported arity".into()); }
     let start = Instant::now();
     let mut module = JITModule::new(JITBuilder::new(default_libcall_names())?);
     let mut ctx = module.make_context();

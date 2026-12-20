@@ -74,7 +74,9 @@ impl Parser {
     }
     fn accept(&mut self, kind: &Kind) -> bool {
         if self.at(kind) {
-            self.advance();
+            if !self.at(&Kind::Eof) {
+                self.pos += 1;
+            }
             true
         } else {
             false
@@ -91,7 +93,7 @@ impl Parser {
         }
     }
     fn program(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
-        let mut body = Vec::new();
+        let mut body = Vec::with_capacity((self.tokens.len() / 5).min(64));
         while !self.at(&Kind::Eof) {
             self.append_statement(&mut body)?;
         }
