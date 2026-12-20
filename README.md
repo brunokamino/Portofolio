@@ -1,6 +1,6 @@
-# Bruno Kamino Yamamoto · Portfólio
+# Astra Language
 
-[Baixar Astra](#baixar-astra) · [Documentação](#documentação-da-astra) · [Outros projetos](#outros-projetos)
+[Baixar Astra](#baixar-astra) · [Documentação](#documentação-da-astra) · [Código-fonte](Astra-Lang/)
 
 ## Baixar Astra
 
@@ -45,7 +45,3 @@ Os instaladores são experimentais e não têm assinatura de distribuidor. Consu
 | Dados | [Objetos e SQLite](Astra-Lang/docs/OBJETOS32.md) · [Matrizes com AstraNum](Astra-Lang/docs/ASTRANUM.md) |
 | Desempenho | [Astra e CPython](Astra-Lang/docs/BENCHMARKS.md) · [AstraNum e NumPy](Astra-Lang/validation/f28/REVISAO.md) |
 | Desenvolvimento | [Histórico](Astra-Lang/CHANGELOG.md) · [Roadmap](Astra-Lang/docs/ROADMAP.md) · [Como gerar os ZIPs](Astra-Lang/docs/RELEASE.md) |
-
-## Outros projetos
-
-- [Receitas de Vó](Receitas-de-Vo/) reúne receitas em um caderno digital responsivo que funciona sem cadastro.
