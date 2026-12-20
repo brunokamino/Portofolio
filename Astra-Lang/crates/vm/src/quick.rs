@@ -85,6 +85,86 @@ fn writeback(
     calc(ops[1].op, *lhs, n)
 }
 
+// Reduce a verified, straight-line range loop without constructing stack
+// temporaries on every iteration. Never cross a call, branch or heap access.
+// Keep the current item unconsumed on overflow or an unsupported remainder.
+fn reduce_range(
+    code: &[Instruction],
+    ip: usize,
+    constants: &[Value],
+    slots: &mut [Option<Value>],
+    iter: &mut astra_bytecode::RangeIterator,
+) -> u64 {
+    use Op::*;
+    let local = matches!(code[ip].op, ForLocal(..));
+    let (ForLocal(index, _) | ForGlobal(index, _)) = code[ip].op else {
+        return 0;
+    };
+    let load = |op| match op {
+        LoadLocal(i) if local => Some(i),
+        LoadGlobal(i) if !local => Some(i),
+        _ => None,
+    };
+    let body = &code[ip + 1..];
+    let Some(dst) = body.first().and_then(|ins| load(ins.op)) else {
+        return 0;
+    };
+    if dst == index || body.get(1).and_then(|ins| load(ins.op)) != Some(index) {
+        return 0;
+    }
+    let Some(Value::Int(mut total)) = slots[dst] else {
+        return 0;
+    };
+    let mut terms = [(Add, 0i64); 4];
+    let mut count = 0;
+    let mut tail = &body[2..];
+    while let [value, op, rest @ ..] = tail {
+        let Constant(k) = value.op else { break };
+        let Value::Int(rhs) = constants[k] else {
+            return 0;
+        };
+        if count == terms.len() || !matches!(op.op, Add | Sub | Mul | Mod) {
+            return 0;
+        }
+        terms[count] = (op.op, rhs);
+        count += 1;
+        tail = rest;
+    }
+    let [combine, store, jump, ..] = tail else {
+        return 0;
+    };
+    let target = if local {
+        StoreLocal(dst)
+    } else {
+        StoreGlobal(dst)
+    };
+    if !matches!(combine.op, Add | Sub) || store.op != target || jump.op != Jump(ip) {
+        return 0;
+    }
+    let mut completed = 0;
+    let mut last = 0;
+    let mut cursor = *iter;
+    for _ in 0..128 {
+        let Some(i) = cursor.next_item() else { break };
+        let Some(n) = terms[..count]
+            .iter()
+            .try_fold(i, |v, &(op, rhs)| calc(op, v, rhs))
+            .and_then(|v| calc(combine.op, total, v))
+        else {
+            break;
+        };
+        total = n;
+        last = i;
+        *iter = cursor;
+        completed += 1;
+    }
+    if completed != 0 {
+        slots[index] = Some(Value::Int(last));
+        slots[dst] = Some(Value::Int(total));
+    }
+    completed * (6 + 2 * count as u64)
+}
+
 impl Cache {
     pub fn warm(p: &Program) -> Self {
         let functions = p
@@ -319,6 +399,29 @@ impl Cache {
                     else {
                         break;
                     };
+                    // Same list and index; no callback or effect between read and write.
+                    if let [rhs, arithmetic, dst, index, store, ..] = &code[ip + 1..] {
+                        if let Op::Constant(k) = rhs.op {
+                            if dst.op == Op::LoadGlobal(a)
+                                && index.op == Op::LoadGlobal(b)
+                                && store.op == Op::StoreIndex
+                            {
+                                if let (Value::Int(n), Some(Value::Int(slot))) = (
+                                    &vm.program.constants[k],
+                                    usize::try_from(*i)
+                                        .ok()
+                                        .and_then(|j| vm.heap.list_mut(*id).ok()?.get_mut(j)),
+                                ) {
+                                    if let Some(next) = calc(arithmetic.op, *slot, *n) {
+                                        *slot = next;
+                                        ip += 6;
+                                        cost += 6;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let Some(value) = vm
                         .heap
                         .list(*id)
@@ -432,6 +535,17 @@ impl Cache {
                     let Some(Value::Iterator(IteratorValue::Range(it))) = stack.last_mut() else {
                         break;
                     };
+                    let slots = if matches!(op, Op::ForGlobal(..)) {
+                        &mut vm.globals
+                    } else {
+                        &mut frame.locals
+                    };
+                    let consumed = reduce_range(code, ip, &vm.program.constants, slots, it);
+                    if consumed != 0 {
+                        cost += consumed;
+                        // Return to the VM safe point with ip still at For.
+                        break;
+                    }
                     if let Some(v) = it.next_item() {
                         if matches!(op, Op::ForGlobal(..)) {
                             vm.globals[slot] = Some(Value::Int(v))
