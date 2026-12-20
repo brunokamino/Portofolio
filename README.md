@@ -49,4 +49,3 @@ Os instaladores são experimentais e não têm assinatura de distribuidor. Consu
 ## Outros projetos
 
 - [Receitas de Vó](Receitas-de-Vo/) reúne receitas em um caderno digital responsivo que funciona sem cadastro.
-- [Currículo interativo](index.html) apresenta o perfil profissional de Bruno Kamino Yamamoto na área de MIS e dados.
