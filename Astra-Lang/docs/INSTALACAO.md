@@ -1,6 +1,6 @@
 # Astra 0.12.0-dev · Instalação e uso com Python
 
-Abra a [prévia com as melhorias do PR #20](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-pr20). Escolha o ZIP pelo nome da edição e pelo sufixo do sistema.
+Abra a [prévia com somas em lote](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-batches). Escolha o ZIP pelo nome da edição e pelo sufixo do sistema.
 
 | Sistema | Sufixo do ZIP |
 | --- | --- |

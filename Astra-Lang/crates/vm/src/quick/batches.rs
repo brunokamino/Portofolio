@@ -77,17 +77,30 @@ pub(super) fn list(
     }
     let mut pos = (start % divisor) as usize;
     let mut last = pos;
-    for _ in start..end {
-        let x = calc(code[7].op, packed[pos], *delta)?;
-        packed[pos] = x;
-        total = calc(code[13].op, total, x)?;
-        last = pos;
-        pos += 1;
-        if pos == len {
-            pos = 0;
+    if code[7].op == Add && code[13].op == Add {
+        for _ in start..end {
+            let x = packed[pos].checked_add(*delta)?;
+            packed[pos] = x;
+            total = total.checked_add(x)?;
+            last = pos;
+            pos += 1;
+            if pos == len {
+                pos = 0;
+            }
+        }
+    } else {
+        for _ in start..end {
+            let x = calc(code[7].op, packed[pos], *delta)?;
+            packed[pos] = x;
+            total = calc(code[13].op, total, x)?;
+            last = pos;
+            pos += 1;
+            if pos == len {
+                pos = 0;
+            }
         }
     }
-    for (item, x) in items.iter_mut().zip(packed) {
+    for (item, &x) in items.iter_mut().zip(&packed) {
         *item = Value::Int(x);
     }
     globals[t] = Some(Value::Int(total));
@@ -161,12 +174,23 @@ impl Access<'_> {
         };
         let mut x = *slot;
         let mut r = start % m;
-        for _ in start..end {
-            x = calc(op, x, r)?;
-            total = calc(code[8].op, total, x)?;
-            r += 1;
-            if r == m {
-                r = 0;
+        if op == Add && code[8].op == Add {
+            for _ in start..end {
+                x = x.checked_add(r)?;
+                total = total.checked_add(x)?;
+                r += 1;
+                if r == m {
+                    r = 0;
+                }
+            }
+        } else {
+            for _ in start..end {
+                x = calc(op, x, r)?;
+                total = calc(code[8].op, total, x)?;
+                r += 1;
+                if r == m {
+                    r = 0;
+                }
             }
         }
         *slot = x;

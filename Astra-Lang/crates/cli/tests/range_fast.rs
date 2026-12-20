@@ -197,3 +197,21 @@ fn nursery_matches_major_collection() {
     assert!(stats.heap.minor_collections > 0);
     assert_eq!(out, b"4999\n");
 }
+
+#[test]
+fn batch_boundaries_fallback_and_late_overflow() {
+    for n in [255, 256, 257, 513, 4099] {
+        for op in ["+", "-"] {
+            compare(
+                &format!("a = [1, 2, 3]\nt = 0\nfor i in range({n}):\n    j = i % 3\n    a[j] = a[j] {op} 2\n    t = t + a[j]\nprint(a, t, i, j)\n"),
+                false,
+            );
+            compare(
+                &format!("class C:\n    def __init__(self):\n        self.x = 1\n    def f(self, v):\n        self.x = self.x {op} v\n        return self.x\nc = C()\nt = 0\nfor i in range({n}):\n    t = t + c.f(i % 5)\nprint(c.x, t, i)\n"),
+                false,
+            );
+        }
+    }
+    compare("a = [0]\nt = 9223372036854700000\nfor i in range(1000):\n    j = i % 1\n    a[j] = a[j] + 1\n    t = t + a[j]\n", true);
+    compare("class C:\n    def __init__(self):\n        self.x = 0\n    def f(self, v):\n        self.x = self.x + v\n        return self.x\nc = C()\nt = 9223372036854700000\nfor i in range(1000):\n    t = t + c.f(i % 3)\n", true);
+}
