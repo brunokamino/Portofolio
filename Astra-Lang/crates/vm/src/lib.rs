@@ -12,6 +12,26 @@ pub use heap::HeapStats;
 use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
+// Two classes can alternate at one name. Never cache the receiver or its fields.
+#[derive(Clone, Copy, Default)]
+struct MethodCache {
+    entries: [Option<(usize, usize)>; 2],
+}
+
+impl MethodCache {
+    fn get(cache: &[Self], key: usize, class: usize) -> Option<usize> {
+        match cache.get(key)?.entries {
+            [Some((owner, id)), _] if owner == class => Some(id),
+            [_, Some((owner, id))] if owner == class => Some(id),
+            _ => None,
+        }
+    }
+
+    fn insert(&mut self, class: usize, function: usize) {
+        self.entries = [Some((class, function)), self.entries[0]];
+    }
+}
+
 const DEFAULT_CALL_LIMIT: usize = 256;
 // Bound retained memory; larger/deeper frames are freed normally.
 const LOCAL_POOL_LIMIT: usize = 32;
@@ -428,7 +448,11 @@ impl<'a> Vm<'a> {
         };
         let mut handlers = Vec::new();
         // Cache metadata only. Instance fields always take priority over a method.
-        let mut method_cache = vec![None; self.program.constants.len().min(1024)];
+        let mut method_cache = if self.program.classes.is_empty() {
+            Vec::new()
+        } else {
+            vec![MethodCache::default(); self.program.constants.len().min(1024)]
+        };
         loop {
             if self.heap.should_collect()
                 || self
@@ -1185,9 +1209,9 @@ impl<'a> Vm<'a> {
                             if let Some(value) = field {
                                 value
                             } else {
-                                let cached = method_cache.get(index).copied().flatten();
+                                let cached = MethodCache::get(&method_cache, index, class);
                                 let function = match cached {
-                                    Some((owner, id)) if owner == class => id,
+                                    Some(id) => id,
                                     _ => {
                                         let id = self.program.classes[class]
                                             .methods
@@ -1198,7 +1222,7 @@ impl<'a> Vm<'a> {
                                                 fail(&format!("unknown attribute '{name}'"))
                                             })?;
                                         if let Some(entry) = method_cache.get_mut(index) {
-                                            *entry = Some((class, id));
+                                            entry.insert(class, id);
                                         }
                                         id
                                     }
@@ -1594,4 +1618,29 @@ fn build_range(args: &[Value]) -> Result<Value, String> {
         return Err("range step must not be zero".to_owned());
     }
     Ok(Value::Range(RangeValue { start, stop, step }))
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::MethodCache;
+
+    #[test]
+    fn alternating_classes_need_only_two_resolutions() {
+        let mut cache = [MethodCache::default()];
+        let mut misses = 0;
+        for i in 0..10000 {
+            let class = i % 2;
+            let function = MethodCache::get(&cache, 0, class).unwrap_or_else(|| {
+                misses += 1;
+                cache[0].insert(class, class + 10);
+                class + 10
+            });
+            assert_eq!(function, class + 10);
+        }
+        assert_eq!(misses, 2);
+        cache[0].insert(2, 42);
+        assert_eq!(MethodCache::get(&cache, 0, 0), None);
+        assert_eq!(MethodCache::get(&cache, 0, 2), Some(42));
+        assert_eq!(MethodCache::get(&cache, 1, 2), None);
+    }
 }

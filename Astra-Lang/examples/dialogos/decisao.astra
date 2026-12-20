@@ -1,0 +1,21 @@
+import tkinter as tk
+
+class Pedido:
+    def __init__(self):
+        self.estado = "pendente"
+
+    def aprovar(self):
+        self.estado = "aprovado"
+        return self.estado
+
+    def revisar(self):
+        self.estado = "em revisão"
+        return self.estado
+
+pedido = Pedido()
+resposta = tk.button(
+    "Pedido 125", "Aprovar", pedido.aprovar,
+    "Revisar", pedido.revisar, "Total de R$ 250,00. Como deseja continuar?"
+)
+print(resposta ?? "sem ação")
+print(pedido.estado)

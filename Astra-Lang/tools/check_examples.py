@@ -30,6 +30,8 @@ def verify_examples(folder):
             continue
         permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32"} else []
         result = invoke(folder, "run", path.name, *flags, *permissions)
+        if path.stem == "metodos" and result != "55\n":
+            raise ValueError(f"unexpected method result: {result!r}")
         if path.stem == "pagamentos32" and result != "ADM 20000 2\nBPG 8000 1\n2\nADM 5000\n":
             raise ValueError(f"unexpected MVC result: {result!r}")
         if path.stem == "contas32" and not result.startswith("ADM\n"):

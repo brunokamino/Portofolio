@@ -144,7 +144,7 @@ impl Cache {
         &mut self,
         vm: &mut Vm<'_>,
         instructions: &mut u64,
-        methods: &[Option<(usize, usize)>],
+        methods: &[MethodCache],
     ) {
         let can_call = vm.frames.len() <= vm.call_limit;
         let frame = vm.frames.last_mut().unwrap();
@@ -254,13 +254,10 @@ impl Cache {
                         if let Some(value) = field {
                             stack.push(value);
                         } else {
-                            let Some(Some((owner, function))) = methods.get(k) else {
+                            let Some(function) = MethodCache::get(methods, k, class) else {
                                 break;
                             };
-                            if *owner != class {
-                                break;
-                            }
-                            stack.push(vm.program.classes[class].bind(class, *id, *function));
+                            stack.push(vm.program.classes[class].bind(class, *id, function));
                         }
                         ip += 2;
                         cost += 2;
@@ -357,13 +354,10 @@ impl Cache {
                     stack[len - 1] = if let Some(value) = field {
                         value
                     } else {
-                        let Some(Some((owner, function))) = methods.get(k) else {
+                        let Some(function) = MethodCache::get(methods, k, class) else {
                             break;
                         };
-                        if *owner != class {
-                            break;
-                        }
-                        vm.program.classes[class].bind(class, *id, *function)
+                        vm.program.classes[class].bind(class, *id, function)
                     };
                 }
                 Op::StoreAttr(k) => {

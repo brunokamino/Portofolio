@@ -244,14 +244,33 @@ impl Host {
         if !self.gui {
             return Err("desktop disabled (requires --gui)".into());
         }
-        let [Value::Str(title), Value::Str(label), cb @ (Value::Function(_) | Value::ClassMethod { .. } | Value::BoundMethod { .. })] =
-            args
-        else {
+        let [Value::Str(title), Value::Str(label), cb, rest @ ..] = args else {
             return Err("button expects title, label, callback".into());
         };
+        let (secondary, alternate, message) = match rest {
+            [] => ("", None, ""),
+            [Value::Str(text), action] => (text.as_str(), Some(action), ""),
+            [Value::Str(text), action, Value::Str(body)] => {
+                (text.as_str(), Some(action), body.as_str())
+            }
+            _ => return Err("button expects a second label and callback".into()),
+        };
+        if alternate.is_some() && secondary.trim().is_empty() {
+            return Err("button requires a nonempty second label".into());
+        }
+        for action in std::iter::once(cb).chain(alternate) {
+            if !matches!(
+                action,
+                Value::Function(_) | Value::ClassMethod { .. } | Value::BoundMethod { .. }
+            ) {
+                return Err("button expects title, label, callback".into());
+            }
+        }
         let mut child = std::process::Command::new("tclsh")
             .env("ASTRA_WINDOW_TITLE", title)
             .env("ASTRA_WINDOW_LABEL", label)
+            .env("ASTRA_WINDOW_SECONDARY", secondary)
+            .env("ASTRA_WINDOW_MESSAGE", message)
             .stdin(std::process::Stdio::piped())
             .spawn()
             .map_err(|e| format!("cannot start Tcl/Tk: {e}"))?;
@@ -265,6 +284,7 @@ impl Host {
         match status.code() {
             Some(0) => Ok(None),
             Some(10) => Ok(Some(cb.clone())),
+            Some(11) if alternate.is_some() => Ok(alternate.cloned()),
             _ => Err("Tk window failed".into()),
         }
     }

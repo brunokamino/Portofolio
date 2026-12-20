@@ -1,0 +1,18 @@
+class Tarifa:
+    def __init__(self, valor):
+        self.valor = valor
+
+    def calcular(self):
+        return self.valor
+
+class TarifaDupla(Tarifa):
+    def calcular(self):
+        return self.valor * 2
+
+def totalizar(tarifas):
+    total = 0
+    for tarifa in tarifas:
+        total = total + tarifa.calcular()
+    return total
+
+print(totalizar([Tarifa(10), TarifaDupla(20), Tarifa(5)]))
