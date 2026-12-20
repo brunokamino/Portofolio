@@ -118,6 +118,29 @@ foram verificados. O binário Chrome/Chromium não está instalado neste executo
 validados localmente. O workflow **Manual Astra** executa essa validação com
 Chrome na CI. Não se confunde esse limite local com uma falha observada no HTML.
 
+### Falha de limpeza observada no Windows
+
+A CI de catálogo do commit `24d963e` compilou e passou pelas assertions da
+distribuição isolada, mas falhou na saída de TemporaryDirectory ao excluir
+`Entrega isolada/astra.exe`, com **PermissionError / WinError 32**.
+[Execução e log da falha](https://github.com/brunokamino/Portofolio/actions/runs/50694403256/job/156428775969).
+O processo que manteve o arquivo em uso não foi identificado pelo teste.
+
+O ajuste limita-se ao teardown: após verificar código de saída e resultado
+do aplicativo isolado, o harness exclui o executável copiado com até 25
+tentativas espaçadas de 0,2 s, somente para erros Windows 32/33. Outras
+permissões e bloqueios persistentes continuam propagados. Assertions e
+operações de pacotes não são repetidas nem ignoradas. Quatro testes do helper
+cobrem sucesso imediato, erro transitório, erro persistente e outra permissão,
+com a espera simulada. A VM e o binário medido permanecem inalterados.
+
+Após o ajuste, passaram localmente `python3 tools/test_executable_cleanup.py`
+(quatro testes), `python3 tools/check_registry.py target/release/astra` e
+`python3 tools/check_registry_failures.py target/release/astra` (sete grupos).
+Os códigos Windows foram simulados nos testes unitários em Linux; a execução
+real no Windows é verificada pelos checks do commit publicado. O SHA do
+binário release permanece igual ao do relatório de desempenho.
+
 ## Método das medições
 
 O [relatório JSON](benchmark.json) preserva todas as amostras, medianas,

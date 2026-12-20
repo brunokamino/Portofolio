@@ -2,6 +2,10 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Validação Windows · PR #28 · 20/12/2026 · 20h28 de Brasília
+
+- O teste de distribuição isolada passa a remover explicitamente o executável temporário com tentativas limitadas para erros Windows de compartilhamento/bloqueio (32/33). Erros funcionais, outras permissões e bloqueios persistentes continuam falhando. Correção motivada por uma falha de limpeza observada na CI, sem alteração da VM ou dos instaladores.
+
 ### Continuação AstraData/AstraDB · PR #28 · 20/12/2026 · 20h18 de Brasília
 
 - ORM ampliado com `update_many`, `delete_many` e `upsert_many`, reutilizando os lotes transacionais. Upsert exige chave única e preserva colunas não mapeadas pela entidade.
