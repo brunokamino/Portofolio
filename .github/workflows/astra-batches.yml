@@ -1,0 +1,28 @@
+name: Astra batches
+on:
+  pull_request:
+    paths: ['Astra-Lang/crates/vm/src/quick/batches.rs', '.github/workflows/astra-batches.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: previous
+          persist-credentials: false
+      - working-directory: Astra-Lang
+        run: |
+          (cd ../previous/Astra-Lang && cargo build --locked --release -p astra)
+          cargo build --locked --release -p astra
+          python3 tools/performance.py ../previous/Astra-Lang/target/release/astra target/release/astra --batches
+      - uses: actions/upload-artifact@v4
+        with:
+          name: batches
+          path: Astra-Lang/target/performance.json

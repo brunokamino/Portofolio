@@ -11,7 +11,7 @@
 
 **Na versão em desenvolvimento** · [Astra, Python e Rust lado a lado](docs/DESEMPENHO_JIT.md) · [Do objeto ao SQLite e à API](docs/APLICACOES.md) · [O que o JIT já compila](docs/PLANO_VM.md)
 
-Os ZIPs publicados continuam na edição do PR #20. Para experimentar o JIT, compile a branch com a opção `--features jit` e execute o programa com `--jit`.
+Os ZIPs incluem a VM padrão com as somas em lote, sem Cranelift. Para experimentar o JIT, compile a Astra com a opção `--features jit` e execute o programa com `--jit`.
 
 ## Qual é a diferença entre zero e um valor ausente?
 
@@ -117,20 +117,21 @@ A primeira versão já fazia essa conta. Hoje a máquina virtual também gerenci
 
 ## Para onde seguir?
 
-- **Criar uma janela** · [Ligar dois botões aos métodos de um pedido](docs/METODOS_E_JANELAS.md) e acompanhar como a máquina virtual seleciona a função de cada classe. Os exemplos estão na [edição completa do PR #20](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-pr20).
+- **Criar uma janela** · [Ligar dois botões aos métodos de um pedido](docs/METODOS_E_JANELAS.md) e acompanhar como a máquina virtual seleciona a função de cada classe. Os exemplos estão na [edição completa](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-batches).
 - **Trabalhar com dados** · [Agrupar pagamentos por carteira](docs/GUIA_PT_BR.md#relatorio), [consultar SQLite](docs/OBJETOS32.md) ou [multiplicar matrizes](docs/ASTRANUM.md).
 - **Aprender a sintaxe** · [Ler o guia em português](docs/GUIA_PT_BR.md) e [explorar programas completos](examples/).
 - **Acompanhar o projeto** · [Consultar as mudanças por versão](CHANGELOG.md) e [ver os planos para a versão 1.0](docs/ROADMAP.md).
 
 <details>
-<summary><strong>Como a linguagem evoluiu da 0.9 até a 0.12?</strong></summary>
+<summary><strong>Como a linguagem evoluiu da 0.8 até a 0.12?</strong></summary>
 
 | Versão | Novidades |
 | --- | --- |
-| **0.12** | [AstraNum](docs/ASTRANUM.md), [objetos e consultas SQLite](docs/OBJETOS32.md), verificação de tipos e [leitura em lotes](docs/NATIVAS.md) |
+| **0.12** | Somas em lotes, JIT opcional, [AstraNum](docs/ASTRANUM.md), [objetos e consultas SQLite](docs/OBJETOS32.md), verificação de tipos e [leitura em lotes](docs/NATIVAS.md) |
 | **0.11** | [Atualização e restauração de instalações](docs/INSTALACAO.md) e métodos de classe em laços paralelos |
 | **0.10** | [Métodos de classe, herança e armazenamento compacto de campos](docs/F15.md) |
 | **0.9** | [Consultas, operações vetoriais e laços paralelos](docs/ASTRA_09.md) |
+| **0.8** | Declarações com `vars:`, valor padrão com `??` e encadeamento com `|>` |
 
 </details>
 

@@ -58,6 +58,9 @@ for src,keyword in [('print(1 + )','expected'),('while True:\\n    pass','step l
                 exe = path / ("astra.exe" if os.name == "nt" else "astra")
                 self.assertTrue((path / "docs/METODOS_E_JANELAS.md").is_file())
                 self.assertEqual(command(path, exe, "run", "examples/metodos.astra").stdout, "55\n")
+                self.assertTrue((path / "docs/ganhos-jit.svg").is_file())
+                self.assertEqual(command(path, exe, "run", "examples/reducao_jit.astra").stdout,
+                                 "150000055000000\n")
                 command(path, exe, "check", "examples/dialogos/decisao.astra")
             self.bridge(path)
             sample = path / "examples/total.astra"
