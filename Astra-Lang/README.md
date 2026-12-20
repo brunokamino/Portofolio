@@ -9,6 +9,8 @@
   <a href="docs/BENCHMARKS.md">Ver testes de desempenho</a>
 </p>
 
+[Como a Astra reduziu o consumo de memória e acelerou laços de 100 milhões de iterações](docs/MEMORIA.md) · Resultados da versão em desenvolvimento. Os ZIPs continuam na edição do PR #20.
+
 ## Qual é a diferença entre zero e um valor ausente?
 
 Você recebe três registros. O primeiro vale 150, o segundo está sem valor e o terceiro vale zero. A regra é preencher com 100 apenas o valor ausente. O total deve ser **250**. Se você substituir o zero também, chega a 350.
