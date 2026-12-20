@@ -95,7 +95,7 @@ Para resolver `tarifa.calcular()`, a VM procura a função correspondente à cla
 | `TarifaDupla(20)` | Localiza a implementação da subclasse | 40 |
 | `Tarifa(5)` | Reutiliza a primeira função com a nova instância | 5 |
 
-Se uma instância receber um atributo com o nome do método, o atributo continua tendo prioridade sobre o método armazenado. Ao encontrar uma quarta classe, a entrada substitui a associação inserida há mais tempo. A capacidade é limitada aos primeiros 1.024 índices de constantes. O restante segue a resolução comum. Programas sem classes deixam de reservar esse vetor.
+Se uma instância receber um atributo com o nome do método, o atributo continua tendo prioridade sobre o método armazenado. As duas primeiras classes permanecem na entrada durante a execução. A terceira posição recebe a classe mais recente entre as demais. Esse arranjo evita perder todas as correspondências quando quatro classes se alternam, mas pode favorecer classes pouco usadas se elas surgirem primeiro. A capacidade é limitada aos primeiros 1.024 índices de constantes. O restante segue a resolução comum. Programas sem classes deixam de reservar esse vetor.
 
 ### Verificar o comportamento
 

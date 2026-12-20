@@ -34,7 +34,16 @@ impl MethodCache {
     }
 
     fn insert(&mut self, class: usize, function: usize) {
-        self.entries = [(class, function), self.entries[0], self.entries[1]];
+        // Keep two stable slots and one rolling slot. FIFO would miss on every
+        // call when four classes alternate at the same site.
+        let slot = if self.entries[0].0 == usize::MAX {
+            0
+        } else if self.entries[1].0 == usize::MAX {
+            1
+        } else {
+            2
+        };
+        self.entries[slot] = (class, function);
     }
 }
 
@@ -1647,8 +1656,10 @@ mod dispatch_tests {
         cache[0].insert(2, 42);
         assert_eq!(MethodCache::get(&cache, 0, 0), Some(10));
         cache[0].insert(3, 43);
-        assert_eq!(MethodCache::get(&cache, 0, 0), None);
-        assert_eq!(MethodCache::get(&cache, 0, 2), Some(42));
+        assert_eq!(MethodCache::get(&cache, 0, 0), Some(10));
+        assert_eq!(MethodCache::get(&cache, 0, 1), Some(11));
+        assert_eq!(MethodCache::get(&cache, 0, 2), None);
+        assert_eq!(MethodCache::get(&cache, 0, 3), Some(43));
         assert_eq!(MethodCache::get(&cache, 1, 2), None);
     }
 }

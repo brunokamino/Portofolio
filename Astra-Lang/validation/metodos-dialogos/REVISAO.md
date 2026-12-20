@@ -18,7 +18,9 @@ A diferença com três classes é pequena demais para concluir que houve melhora
 
 A segunda alteração combina a leitura de variável local com a consulta do atributo no caminho especializado. A [segunda rodada](https://github.com/brunokamino/Portofolio/actions/runs/50625500039/job/156212406986) reduziu o tempo com duas classes em 15,2%, mas aumentou em 10,6% com três. A falha de cache fazia o despachante repetir a leitura da variável.
 
-A revisão final preserva a variável na pilha e retoma na instrução de acesso ao atributo. Usa três pares de índices por entrada, com um índice de classe reservado para indicar uma posição livre. Acrescentamos o caso de quatro classes para medir o comportamento além dessa capacidade. Cada entrada usa seis palavras de máquina. Em 64 bits, a tabela tem no máximo 48 KiB de dados, contra 24 KiB na base.
+A terceira revisão preserva a variável na pilha e retoma na instrução de acesso ao atributo. Usa três pares de índices por entrada, com um índice de classe reservado para indicar uma posição livre. Acrescentamos o caso de quatro classes para medir o comportamento além dessa capacidade. Cada entrada usa seis palavras de máquina. Em 64 bits, a tabela tem no máximo 48 KiB de dados, contra 24 KiB na base.
+
+Na [terceira rodada](https://github.com/brunokamino/Portofolio/actions/runs/50625921770/job/156213708449), a queda de 13,1% no tempo com três classes veio acompanhada de aumento de 6,4% com quatro. A substituição por ordem de chegada eliminava justamente a classe da chamada seguinte. A revisão final mantém as duas primeiras classes e substitui apenas a terceira associação, sem aumentar a tabela. Isso permite reaproveitar metade dos acessos após o aquecimento no padrão cíclico de quatro classes. Quando os tipos mais frequentes mudam, as duas posições fixas podem perder utilidade.
 
 Para consultar a medição da revisão mais recente, abra [as verificações do PR](https://github.com/brunokamino/Portofolio/pull/20/checks) e selecione o trabalho `methods`. Cada execução compara a candidata com a base do PR. Os executores variam entre rodadas. Use os pares da mesma rodada ao interpretar as diferenças.
 
