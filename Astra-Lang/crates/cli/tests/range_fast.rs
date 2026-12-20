@@ -175,3 +175,22 @@ fn packed_and_scalar_batches() {
         false,
     );
 }
+
+#[test]
+fn temporary_objects_do_not_escape() {
+    let src = "class Cell:\n    def __init__(self, x):\n        self.x = x\nt = 0\nfor i in range(2000):\n    t = t + Cell(i).x\nprint(t)\n";
+    compare(src,false);
+    let p = compile(&parse(src).unwrap()).unwrap();
+    let stats = Vm::new(&p).run_with_stats(&mut Vec::new()).unwrap();
+    assert!(stats.heap.allocations < 100);
+}
+
+#[test]
+fn nursery_matches_major_collection() {
+    let src = "a = [None]\nfor i in range(5000):\n    a[0] = [i]\nprint(a[0][0])\n";
+    let p = compile(&parse(src).unwrap()).unwrap();
+    let mut out = Vec::new();
+    let stats = Vm::new(&p).with_generational_gc().run_with_stats(&mut out).unwrap();
+    assert!(stats.heap.minor_collections > 0);
+    assert_eq!(out,b"4999\n");
+}

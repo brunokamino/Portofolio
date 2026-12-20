@@ -337,7 +337,10 @@ impl Heap {
         id
     }
     pub(super) fn enable_nursery(&mut self) {
-        self.nursery = Some(Nursery { rounds: 7, ..Nursery::default() });
+        self.nursery = Some(Nursery {
+            rounds: 7,
+            ..Nursery::default()
+        });
     }
 
     // A set mark between collections denotes an old slot. Re-scan the
@@ -426,8 +429,16 @@ impl Heap {
             }
         }
         let mut retained = 0usize;
-        let young = self.nursery.as_ref().map(|n| n.young.as_slice()).unwrap_or_default();
-        let count = if minor { young.len() } else { self.objects.len() };
+        let young = self
+            .nursery
+            .as_ref()
+            .map(|n| n.young.as_slice())
+            .unwrap_or_default();
+        let count = if minor {
+            young.len()
+        } else {
+            self.objects.len()
+        };
         for id in (0..count).map(|pos| if minor { young[pos] } else { pos }) {
             let slot = &mut self.objects[id];
             if marked[id] {

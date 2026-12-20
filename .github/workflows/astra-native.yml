@@ -32,6 +32,8 @@ jobs:
           PY
           python3 tools/check_workspace.py
           cargo clippy --workspace --locked --features astra/jit --all-targets -- -D warnings
+          cargo test --locked -p astra --features jit --test range_fast --test jit
+          cargo test --locked -p astra-vm --lib
           rustc -V
           lscpu | grep 'Model name'
           export CARGO_TARGET_DIR="$PWD/target"

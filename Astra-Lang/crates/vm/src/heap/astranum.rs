@@ -118,8 +118,16 @@ fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
             let width = dst.len().div_ceil(workers);
             return std::thread::scope(|scope| {
                 let mut jobs = Vec::new();
-                for ((part, x), y) in dst.chunks_mut(width).zip(a.chunks(width)).zip(b.chunks(width)) {
-                    jobs.push(std::thread::Builder::new().spawn_scoped(scope, move || lanes(op,x,y,part)).map_err(|_| "AstraNum worker unavailable")?);
+                for ((part, x), y) in dst
+                    .chunks_mut(width)
+                    .zip(a.chunks(width))
+                    .zip(b.chunks(width))
+                {
+                    jobs.push(
+                        std::thread::Builder::new()
+                            .spawn_scoped(scope, move || lanes(op, x, y, part))
+                            .map_err(|_| "AstraNum worker unavailable")?,
+                    );
                 }
                 for job in jobs {
                     job.join().map_err(|_| "AstraNum worker failed")??;
@@ -136,7 +144,9 @@ fn lanes(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
     let offset = if dst.len() >= 4096 && std::is_x86_feature_detected!("avx") {
         // SAFETY: AVX was detected at runtime. The slices are disjoint from dst.
         unsafe { vector(op, a, b, dst) }
-    } else { 0 };
+    } else {
+        0
+    };
     #[cfg(not(target_arch = "x86_64"))]
     let offset = 0;
     let pairs = dst[offset..].iter_mut().zip(&a[offset..]).zip(&b[offset..]);
@@ -163,9 +173,9 @@ unsafe fn vector(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> usize {
             let x = _mm256_loadu_pd(a.as_ptr().add(i));
             let y = _mm256_loadu_pd(b.as_ptr().add(i));
             let z = match op {
-                Op::Add => _mm256_add_pd(x,y),
-                Op::Sub => _mm256_sub_pd(x,y),
-                Op::Mul => _mm256_mul_pd(x,y),
+                Op::Add => _mm256_add_pd(x, y),
+                Op::Sub => _mm256_sub_pd(x, y),
+                Op::Mul => _mm256_mul_pd(x, y),
                 _ => unreachable!(),
             };
             _mm256_storeu_pd(dst.as_mut_ptr().add(i), z);

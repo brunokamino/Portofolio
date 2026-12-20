@@ -458,7 +458,11 @@ impl<'a> Vm<'a> {
                     .iter()
                     .flat_map(|frame| frame.locals.iter().flatten().chain(frame.exit.root())),
             );
-        if force { self.heap.collect(roots); } else { self.heap.collect_auto(roots); }
+        if force {
+            self.heap.collect(roots);
+        } else {
+            self.heap.collect_auto(roots);
+        }
     }
     fn execute(
         &mut self,
