@@ -102,6 +102,7 @@ fn compile(plan: Plan, literals: &[i64]) -> Result<Kernel, Box<dyn std::error::E
 }
 
 struct Site {
+    owner: Option<usize>,
     ip: usize,
     function: usize,
     kernel: Option<Kernel>,
@@ -119,6 +120,7 @@ impl Engine {
         p: &Program,
         ip: usize,
         globals: &mut [Option<V>],
+        frame: &mut super::Frame,
         it: &mut RangeIterator,
     ) -> Option<u64> {
         use Op::*;
@@ -127,29 +129,25 @@ impl Engine {
         if it.range.step != 1 || stop.saturating_sub(start) < 4096 {
             return None;
         }
-        let code = &p.code[ip..];
-        let (ForGlobal(index, _), LoadGlobal(dst), LoadGlobal(binding), LoadGlobal(arg)) = (
-            code[0].op,
-            code.get(1)?.op,
-            code.get(2)?.op,
-            code.get(3)?.op,
-        ) else {
-            return None;
+        let owner = frame.function;
+        let code = &owner.map_or(&p.code, |id| &p.functions[id].code)[ip..];
+        let LoadGlobal(binding) = code.get(2)?.op else { return None };
+        let Some(V::Function(function)) = globals[binding] else { return None };
+        let (index, dst, store, slots) = match (code[0].op, code[1].op, code.get(3)?.op) {
+            (ForGlobal(i,_), LoadGlobal(t), LoadGlobal(x))
+                if i == x && i != t && binding != i && binding != t => (i,t,StoreGlobal(t),globals),
+            (ForLocal(i,_), LoadLocal(t), LoadLocal(x))
+                if i == x && i != t => (i,t,StoreLocal(t),frame.locals.as_mut_slice()),
+            _ => return None,
         };
-        if index != arg || dst == index || binding == index || binding == dst {
-            return None;
-        }
-        let Some(V::Function(function)) = globals[binding] else {
-            return None;
-        };
-        let Some(V::Int(initial)) = globals[dst] else {
+        let Some(V::Int(initial)) = slots[dst] else {
             return None;
         };
         let f = p.functions.get(function)?;
         let site = match self
             .sites
             .iter()
-            .position(|s| s.ip == ip && s.function == function)
+            .position(|s| s.owner == owner && s.ip == ip && s.function == function)
         {
             Some(i) => &mut self.sites[i],
             None => {
@@ -169,7 +167,7 @@ impl Engine {
                     }
                     let end = code.get(4 + args.len()..)?.get(..4)?;
                     if [end[0].op, end[1].op, end[2].op, end[3].op]
-                        != [Call(plan.arity), Add, StoreGlobal(dst), Jump(ip)]
+                        != [Call(plan.arity), Add, store, Jump(ip)]
                         || plan
                             .steps
                             .iter()
@@ -180,6 +178,7 @@ impl Engine {
                     compile(plan, args).ok()
                 })();
                 self.sites.push(Site {
+                    owner,
                     ip,
                     function,
                     kernel,
@@ -198,8 +197,8 @@ impl Engine {
         }
         let n = (end - start) as u64;
         it.next = Some(end);
-        globals[index] = Some(V::Int(end - 1));
-        globals[dst] = Some(V::Int(sum));
+        slots[index] = Some(V::Int(end - 1));
+        slots[dst] = Some(V::Int(sum));
         self.iterations += n;
         Some(n * (7 + f.arity + f.code.len()) as u64)
     }

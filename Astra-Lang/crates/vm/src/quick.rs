@@ -194,17 +194,19 @@ fn consecutive(
     total.checked_add(movement)?;
     total.checked_sub(movement)?;
     let mut r = start % m;
-    for _ in 0..n {
-        let v = r.wrapping_mul(scale).wrapping_add(bias);
-        total = if combine == Add {
-            total.wrapping_add(v)
-        } else {
-            total.wrapping_sub(v)
-        };
-        r += 1;
-        if r == m {
-            r = 0;
+    let mut left = n;
+    // Split at remainder wrap points so the inner loop has no data-dependent
+    // branch. Tiny periods use the original counter instead.
+    while left > 0 {
+        let width = if m < 8 { left } else { left.min(m - r) };
+        for _ in 0..width {
+            let v = r.wrapping_mul(scale).wrapping_add(bias);
+            total = if combine == Add { total.wrapping_add(v) } else { total.wrapping_sub(v) };
+            r += 1;
+            if m < 8 && r == m { r = 0; }
         }
+        left -= width;
+        r = 0;
     }
     iter.next = Some(start + n);
     Some((n as u64, start + n - 1, total))
@@ -859,9 +861,31 @@ impl Cache {
                         break;
                     };
                     if miss != ip {
+                        let slots = if matches!(op, Op::ForGlobal(..)) {
+                            &mut vm.globals
+                        } else {
+                            &mut frame.locals
+                        };
+                        if !matches!(&self.site, Some((func, pos, _)) if *func == frame.function && *pos == ip)
+                        {
+                            self.site = Some((
+                                frame.function,
+                                ip,
+                                lower_range(code, ip, &vm.program.constants),
+                            ));
+                        }
+                        let consumed = match &self.site {
+                            Some((_, _, Some(plan))) => reduce_range(plan, slots, it),
+                            _ => 0,
+                        };
+                        if consumed != 0 {
+                            cost += consumed;
+                            // Return to the VM safe point with ip still at For.
+                            break;
+                        }
                         #[cfg(feature = "jit")]
-                        if vm.jit && can_call && frame.function.is_none() {
-                            if let Some(n) = self.engine.reduce(vm.program, ip, &mut vm.globals, it)
+                        if vm.jit && can_call && matches!(code.get(ip + 3).map(|ins|ins.op), Some(Op::LoadGlobal(_) | Op::LoadLocal(_))) {
+                            if let Some(n) = self.engine.reduce(vm.program, ip, &mut vm.globals, frame, it)
                             {
                                 cost += n;
                                 break;
@@ -890,28 +914,6 @@ impl Cache {
                                 cost += used;
                                 break;
                             }
-                        }
-                        let slots = if matches!(op, Op::ForGlobal(..)) {
-                            &mut vm.globals
-                        } else {
-                            &mut frame.locals
-                        };
-                        if !matches!(&self.site, Some((func, pos, _)) if *func == frame.function && *pos == ip)
-                        {
-                            self.site = Some((
-                                frame.function,
-                                ip,
-                                lower_range(code, ip, &vm.program.constants),
-                            ));
-                        }
-                        let consumed = match &self.site {
-                            Some((_, _, Some(plan))) => reduce_range(plan, slots, it),
-                            _ => 0,
-                        };
-                        if consumed != 0 {
-                            cost += consumed;
-                            // Return to the VM safe point with ip still at For.
-                            break;
                         }
                         miss = ip;
                     }

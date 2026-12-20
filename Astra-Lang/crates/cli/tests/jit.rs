@@ -50,3 +50,8 @@ fn steps_disable_jit() {
         .unwrap();
     assert_eq!(s.jit_iterations, 0);
 }
+
+#[test]
+fn local_reductions_recheck_site_and_callee() {
+    compare("def f(x, y):\n    return x * y\ndef g(x, y):\n    return x + y\nh = f\ndef a(n):\n    t = 0\n    for i in range(n):\n        t = t + h(i, 4)\n    return t\ndef b(n):\n    t = 0\n    for i in range(n):\n        t = t + h(i, 9)\n    return t\nh = f\nprint(a(17000), b(17000))\nh = g\nprint(a(17000))\n", true, false);
+}

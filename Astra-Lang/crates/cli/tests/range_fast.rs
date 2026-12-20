@@ -125,7 +125,7 @@ fn dense_arrays_and_recycled_zeros() {
 
 #[test]
 fn residue_boundaries_and_register_reuse() {
-    for m in [1, 2, 127, 128, 129, 901, i64::MAX] {
+    for m in [1, 2, 7, 8, 9, 127, 128, 129, 901, i64::MAX] {
         compare(
             &format!(
                 "t = 1\nfor i in range(27, 913):\n    t = t - ((i % {m}) * 7 + 4)\nprint(i, t)\n"
