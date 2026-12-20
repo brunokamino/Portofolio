@@ -28,7 +28,7 @@
 - [csv e re · Importação e busca](#csv)
 - [pathlib, os e io · Arquivos](#arquivos)
 - [argparse e logging · Terminal](#argumentos)
-- [tkinter · Botão opcional](#janela)
+- [tkinter · Janelas de decisão](#janela)
 - [Relatório por carteira](#relatorio)
 - [Como localizar um erro](#diagnostico)
 - [Astra e Python · Semântica](#comparacao)
@@ -688,9 +688,9 @@ A saída normal contém o nome da carteira. O registro [Logging.info] Filtro apl
 
 <a id="janela"></a>
 
-## tkinter · Botão opcional
+## tkinter · Janelas de decisão
 
-Este adaptador abre uma janela modal com um botão. O programa aguarda o fechamento da janela. É preciso ter tclsh no PATH, Tk 8.6 ou superior e uma sessão gráfica ativa.
+Este adaptador abre uma janela modal com um ou dois botões. O programa aguarda o fechamento da janela. É preciso ter tclsh no PATH, Tk 8.6 ou superior e uma sessão gráfica ativa.
 
 | Assinatura ou recurso | O que faz | Exemplo curto |
 |---|---|---|
@@ -715,7 +715,7 @@ Clique ou Enter → Confirmado
 Esc ou fechar → Cancelado
 ```
 
-Exemplo conferido com eventos simulados, sem janela real. Informe aceitar sem parênteses para adiar a execução até o clique. A função pode ser um método vinculado a uma instância. A versão 0.12 oferece este botão modal. Tk(), mainloop() e a coleção de widgets do Python não estão disponíveis.
+Passe `aceitar` sem parênteses para adiar a execução até o clique. Para oferecer duas opções, use `tk.button(titulo, rotulo, acao, outro_rotulo, outra_acao)`. Um sexto argumento opcional mostra uma mensagem. Veja [como vincular os botões aos métodos de um pedido](METODOS_E_JANELAS.md). As duas ações exigem a compilação que inclui o PR #20. A janela é modal e não expõe `Tk()` ou `mainloop()`.
 
 [Voltar ao índice](#índice)
 

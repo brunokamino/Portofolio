@@ -1,0 +1,29 @@
+name: Astra · desempenho de métodos
+on:
+  pull_request:
+    paths:
+      - 'Astra-Lang/crates/vm/src/lib.rs'
+      - 'Astra-Lang/crates/vm/src/quick.rs'
+      - 'Astra-Lang/tools/measure_methods.py'
+      - '.github/workflows/astra-methods.yml'
+permissions:
+  contents: read
+jobs:
+  methods:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - name: Comparar chamadas de métodos na mesma máquina
+        run: |
+          cargo build --locked --release --manifest-path base/Astra-Lang/Cargo.toml
+          cargo build --locked --release --manifest-path candidate/Astra-Lang/Cargo.toml
+          python3 candidate/Astra-Lang/tools/measure_methods.py base/Astra-Lang/target/release/astra candidate/Astra-Lang/target/release/astra

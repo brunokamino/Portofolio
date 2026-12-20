@@ -12,6 +12,41 @@ pub use heap::HeapStats;
 use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
 use std::{fmt, io::Write};
 
+// Cache function indices only. A class index into a Vec cannot be usize::MAX.
+#[derive(Clone, Copy)]
+struct MethodCache {
+    entries: [(usize, usize); 3],
+}
+
+impl MethodCache {
+    const EMPTY: Self = Self {
+        entries: [(usize::MAX, 0); 3],
+    };
+
+    fn get(cache: &[Self], key: usize, class: usize) -> Option<usize> {
+        let entry = cache.get(key)?;
+        for &(owner, function) in &entry.entries {
+            if owner == class {
+                return Some(function);
+            }
+        }
+        None
+    }
+
+    fn insert(&mut self, class: usize, function: usize) {
+        // Keep two stable slots and one rolling slot. FIFO would miss on every
+        // call when four classes alternate at the same site.
+        let slot = if self.entries[0].0 == usize::MAX {
+            0
+        } else if self.entries[1].0 == usize::MAX {
+            1
+        } else {
+            2
+        };
+        self.entries[slot] = (class, function);
+    }
+}
+
 const DEFAULT_CALL_LIMIT: usize = 256;
 // Bound retained memory; larger/deeper frames are freed normally.
 const LOCAL_POOL_LIMIT: usize = 32;
@@ -428,7 +463,11 @@ impl<'a> Vm<'a> {
         };
         let mut handlers = Vec::new();
         // Cache metadata only. Instance fields always take priority over a method.
-        let mut method_cache = vec![None; self.program.constants.len().min(1024)];
+        let mut method_cache = if self.program.classes.is_empty() {
+            Vec::new()
+        } else {
+            vec![MethodCache::EMPTY; self.program.constants.len().min(1024)]
+        };
         loop {
             if self.heap.should_collect()
                 || self
@@ -1185,9 +1224,9 @@ impl<'a> Vm<'a> {
                             if let Some(value) = field {
                                 value
                             } else {
-                                let cached = method_cache.get(index).copied().flatten();
+                                let cached = MethodCache::get(&method_cache, index, class);
                                 let function = match cached {
-                                    Some((owner, id)) if owner == class => id,
+                                    Some(id) => id,
                                     _ => {
                                         let id = self.program.classes[class]
                                             .methods
@@ -1198,7 +1237,7 @@ impl<'a> Vm<'a> {
                                                 fail(&format!("unknown attribute '{name}'"))
                                             })?;
                                         if let Some(entry) = method_cache.get_mut(index) {
-                                            *entry = Some((class, id));
+                                            entry.insert(class, id);
                                         }
                                         id
                                     }
@@ -1594,4 +1633,33 @@ fn build_range(args: &[Value]) -> Result<Value, String> {
         return Err("range step must not be zero".to_owned());
     }
     Ok(Value::Range(RangeValue { start, stop, step }))
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::MethodCache;
+
+    #[test]
+    fn alternating_classes_need_only_two_resolutions() {
+        let mut cache = [MethodCache::EMPTY];
+        let mut misses = 0;
+        for i in 0..10000 {
+            let class = i % 2;
+            let function = MethodCache::get(&cache, 0, class).unwrap_or_else(|| {
+                misses += 1;
+                cache[0].insert(class, class + 10);
+                class + 10
+            });
+            assert_eq!(function, class + 10);
+        }
+        assert_eq!(misses, 2);
+        cache[0].insert(2, 42);
+        assert_eq!(MethodCache::get(&cache, 0, 0), Some(10));
+        cache[0].insert(3, 43);
+        assert_eq!(MethodCache::get(&cache, 0, 0), Some(10));
+        assert_eq!(MethodCache::get(&cache, 0, 1), Some(11));
+        assert_eq!(MethodCache::get(&cache, 0, 2), None);
+        assert_eq!(MethodCache::get(&cache, 0, 3), Some(43));
+        assert_eq!(MethodCache::get(&cache, 1, 2), None);
+    }
 }

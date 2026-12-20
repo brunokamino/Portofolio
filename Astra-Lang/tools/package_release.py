@@ -50,7 +50,7 @@ def package(target, output, zig):
     binary = "astra.exe" if "windows" in platform else "astra"
     files = notices(metadata, zig)
     files[binary] = (folder / "release" / binary).read_bytes()
-    for pattern in ["README.md", "CHANGELOG.md", "docs/*.md", "docs/benchmark-linux.svg", "docs/benchmark-012.json", "examples/*.astra", "editors/vscode/*"]:
+    for pattern in ["README.md", "CHANGELOG.md", "docs/*.md", "docs/benchmark-linux.svg", "docs/benchmark-012.json", "examples/*.astra", "examples/dialogos/*.astra", "editors/vscode/*"]:
         for path in ROOT.glob(pattern):
             files[path.relative_to(ROOT).as_posix()] = path.read_bytes()
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]

@@ -140,18 +140,25 @@ impl Cache {
     // No heap allocation, frame transfer or observable host work inside a batch.
     // A bounded batch returns regularly to the ordinary VM safe point.
     #[inline(never)]
-    pub fn batch(
-        &mut self,
-        vm: &mut Vm<'_>,
-        instructions: &mut u64,
-        methods: &[Option<(usize, usize)>],
-    ) {
+    pub fn batch(&mut self, vm: &mut Vm<'_>, instructions: &mut u64, methods: &[MethodCache]) {
         let can_call = vm.frames.len() <= vm.call_limit;
         let frame = vm.frames.last_mut().unwrap();
         let code = frame
             .function
             .map_or(&vm.program.code, |i| &vm.program.functions[i].code);
         let stack = &mut vm.stack;
+        // Resolve fields and methods in one heap lookup, even for local receivers.
+        // Guarded names may require a property getter in the ordinary dispatcher.
+        let read_attr = |heap: &Heap, id: usize, k: usize| {
+            if vm.guarded_writes.get(k) == Some(&true) {
+                return None;
+            }
+            let (class, field) = heap.instance_attr(id, vm.field_keys[k]).ok()?;
+            field.or_else(|| {
+                let function = MethodCache::get(methods, k, class)?;
+                Some(vm.program.classes[class].bind(class, id, function))
+            })
+        };
         let mut ip = frame.ip;
         let mut cost = 0u64;
         for _ in 0..512 {
@@ -243,25 +250,14 @@ impl Cache {
                         }
                         stack.push(v.clone());
                     } else if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
-                        if vm.guarded_writes.get(k) == Some(&true) {
-                            break;
-                        }
-                        let Ok((class, field)) = vm.heap.instance_attr(*id, vm.field_keys[k])
-                        else {
+                        let Some(value) = read_attr(&vm.heap, *id, k) else {
+                            // Resume at GetAttr without repeating the variable load.
+                            stack.push(v.clone());
+                            ip += 1;
+                            cost += 1;
                             break;
                         };
-                        // Resolve the current receiver on every hit, including shadowing fields.
-                        if let Some(value) = field {
-                            stack.push(value);
-                        } else {
-                            let Some(Some((owner, function))) = methods.get(k) else {
-                                break;
-                            };
-                            if *owner != class {
-                                break;
-                            }
-                            stack.push(vm.program.classes[class].bind(class, *id, *function));
-                        }
+                        stack.push(value);
                         ip += 2;
                         cost += 2;
                         continue;
@@ -272,12 +268,17 @@ impl Cache {
                 Op::LoadLocal(i) => {
                     let Some(v) = &frame.locals[i] else { break };
                     if let (Value::Instance(id), Op::GetAttr(k)) = (v, code[ip + 1].op) {
-                        if let Ok((_, Some(value))) = vm.heap.instance_attr(*id, vm.field_keys[k]) {
-                            stack.push(value);
-                            ip += 2;
-                            cost += 2;
-                            continue;
-                        }
+                        let Some(value) = read_attr(&vm.heap, *id, k) else {
+                            // Resume at GetAttr without repeating the variable load.
+                            stack.push(v.clone());
+                            ip += 1;
+                            cost += 1;
+                            break;
+                        };
+                        stack.push(value);
+                        ip += 2;
+                        cost += 2;
+                        continue;
                     }
                     stack.push(v.clone());
                 }
@@ -350,21 +351,10 @@ impl Cache {
                     else {
                         break;
                     };
-                    let Ok((class, field)) = vm.heap.instance_attr(*id, vm.field_keys[k]) else {
+                    let Some(value) = read_attr(&vm.heap, *id, k) else {
                         break;
                     };
-                    // Never reuse a bound receiver. Per-instance attributes shadow methods.
-                    stack[len - 1] = if let Some(value) = field {
-                        value
-                    } else {
-                        let Some(Some((owner, function))) = methods.get(k) else {
-                            break;
-                        };
-                        if *owner != class {
-                            break;
-                        }
-                        vm.program.classes[class].bind(class, *id, *function)
-                    };
+                    stack[len - 1] = value;
                 }
                 Op::StoreAttr(k) => {
                     let (Some(Value::Instance(id)), Value::Str(_)) =

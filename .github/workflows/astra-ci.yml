@@ -39,3 +39,9 @@ jobs:
           git diff --exit-code -- crates/cli/tests/differential.rs
       - name: Validate build, tests, examples and manual
         run: python tools/release_check.py
+      - name: Verificar diálogos com Tk e tela virtual
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tk xvfb xauth
+          xvfb-run -a python tools/test_dialogos.py
