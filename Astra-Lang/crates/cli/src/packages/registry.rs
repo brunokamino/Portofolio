@@ -18,9 +18,10 @@ fn root() -> Result<String, String> {
 fn valid(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.len() > 64
-        || !name.bytes().enumerate().all(|(i, c)| {
-            c.is_ascii_lowercase() || c == b'_' || (i > 0 && c.is_ascii_digit())
-        })
+        || !name
+            .bytes()
+            .enumerate()
+            .all(|(i, c)| c.is_ascii_lowercase() || c == b'_' || (i > 0 && c.is_ascii_digit()))
         || matches!(name, "astraui" | "astra")
         || astra_bytecode::NativeModule::from_name(name).is_some()
     {
@@ -149,9 +150,7 @@ pub(crate) fn install(spec: &str, update: bool) -> Result<(), String> {
             candidates.insert(number, (release, record));
         }
     }
-    let (_, (release, record)) = candidates
-        .last_key_value()
-        .ok_or("no compatible release")?;
+    let (_, (release, record)) = candidates.last_key_value().ok_or("no compatible release")?;
     let hash = record["sha256"].as_str().ok_or("missing checksum")?;
     let path = format!("registry:{release}");
     if let Some((previous, locked)) = old {

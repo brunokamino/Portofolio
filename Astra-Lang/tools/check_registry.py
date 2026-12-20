@@ -18,6 +18,14 @@ with TemporaryDirectory() as temp:
     registry = work / "catalog"
     shutil.copytree(Path(__file__).resolve().parents[1] / "registry", registry)
     env = dict(os.environ, ASTRA_REGISTRY=str(registry))
+    for index in registry.glob("*/index.json"):
+        versions = json.loads(index.read_text())
+        for version, entry in versions.items():
+            source = index.parent / (version + ".astra")
+            assert sha256(source.read_bytes()).hexdigest() == entry["sha256"], source
+        # Keep the version-selection fixture independent of future releases.
+        if index.parent.name in {"itertools", "collections"}:
+            index.write_text(json.dumps({"1.0.0": versions["1.0.0"]}))
 
     def run(*args, ok=True):
         p = subprocess.run([exe, *args], cwd=work, env=env, capture_output=True, timeout=25)
@@ -68,6 +76,9 @@ print(collections.counter(["ADM", "CL", "ADM"])["ADM"])
             assert run("run") == "1.10.0"
             lock = work / "astra.lock"
             saved = lock.read_bytes()
+            versions["1.10.0"]["sha256"] = "0" * 64
+            index.write_text(json.dumps(versions))
+            run("update", "itertools", ok=False)
             (folder / "2.0.0.astra").write_bytes(b"bad")
             run("install", "itertools==2.0.0", ok=False)
             run("install", "itertools==1.11.0", ok=False)
