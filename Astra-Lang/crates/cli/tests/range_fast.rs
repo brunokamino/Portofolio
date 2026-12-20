@@ -125,7 +125,7 @@ fn dense_arrays_and_recycled_zeros() {
 
 #[test]
 fn residue_boundaries_and_register_reuse() {
-    for m in [1, 2, 127, 128, 129, 901, i64::MAX] {
+    for m in [1, 2, 7, 8, 9, 127, 128, 129, 901, i64::MAX] {
         compare(
             &format!(
                 "t = 1\nfor i in range(27, 913):\n    t = t - ((i % {m}) * 7 + 4)\nprint(i, t)\n"
@@ -163,4 +163,37 @@ fn computed_field_reads_match_dispatch() {
         );
         compare(&src, error);
     }
+}
+
+#[test]
+fn packed_and_scalar_batches() {
+    compare("a = [2, 3, 5]\nb = a\nt = 1\nfor i in range(2000):\n    j = i % 3\n    a[j] = a[j] + 2\n    t = t + a[j]\nprint(b, t, j, i)\n", false);
+    compare("a = [9223372036854775600]\nt = 0\nfor i in range(2000):\n    j = i % 1\n    a[j] = a[j] + 1\n    t = t + a[j]\n", true);
+    compare("class A:\n    def __init__(self):\n        self.x = 1\n    def add(self, v):\n        self.x = self.x + v\n        return self.x\na = A()\nt = 0\nfor i in range(2000):\n    t = t + a.add(i % 7)\nprint(t, a.x, i)\n", false);
+    compare(
+        "def f(x,y):\n    return x*y+x\nfor i in range(200):\n    t = f(2.5, -1.0)\nprint(t)\n",
+        false,
+    );
+}
+
+#[test]
+fn temporary_objects_do_not_escape() {
+    let src = "class Cell:\n    def __init__(self, x):\n        self.x = x\nt = 0\nfor i in range(2000):\n    t = t + Cell(i).x\nprint(t)\n";
+    compare(src, false);
+    let p = compile(&parse(src).unwrap()).unwrap();
+    let stats = Vm::new(&p).run_with_stats(&mut Vec::new()).unwrap();
+    assert!(stats.heap.allocations < 100);
+}
+
+#[test]
+fn nursery_matches_major_collection() {
+    let src = "a = [None]\nfor i in range(5000):\n    a[0] = [i]\nprint(a[0][0])\n";
+    let p = compile(&parse(src).unwrap()).unwrap();
+    let mut out = Vec::new();
+    let stats = Vm::new(&p)
+        .with_generational_gc()
+        .run_with_stats(&mut out)
+        .unwrap();
+    assert!(stats.heap.minor_collections > 0);
+    assert_eq!(out, b"4999\n");
 }

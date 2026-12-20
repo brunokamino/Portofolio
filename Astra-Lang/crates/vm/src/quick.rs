@@ -1,5 +1,6 @@
 //! Per-execution specialization for verified straight-line bytecode.
 //! Misses leave the failing instruction untouched for the ordinary dispatcher.
+mod batches;
 use super::*;
 use astra_bytecode::{Instruction, IteratorValue};
 
@@ -58,6 +59,8 @@ pub(super) struct Cache {
     site: Option<Site>,
     registers: Vec<std::sync::OnceLock<Option<registers::Plan>>>,
     scratch: [i64; registers::SIZE],
+    #[cfg(feature = "jit")]
+    pub engine: jit::Engine,
     pub hits: u64,
 }
 fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
@@ -191,17 +194,25 @@ fn consecutive(
     total.checked_add(movement)?;
     total.checked_sub(movement)?;
     let mut r = start % m;
-    for _ in 0..n {
-        let v = r.wrapping_mul(scale).wrapping_add(bias);
-        total = if combine == Add {
-            total.wrapping_add(v)
-        } else {
-            total.wrapping_sub(v)
-        };
-        r += 1;
-        if r == m {
-            r = 0;
+    let mut left = n;
+    // Split at remainder wrap points so the inner loop has no data-dependent
+    // branch. Tiny periods use the original counter instead.
+    while left > 0 {
+        let width = if m < 8 { left } else { left.min(m - r) };
+        for _ in 0..width {
+            let v = r.wrapping_mul(scale).wrapping_add(bias);
+            total = if combine == Add {
+                total.wrapping_add(v)
+            } else {
+                total.wrapping_sub(v)
+            };
+            r += 1;
+            if m < 8 && r == m {
+                r = 0;
+            }
         }
+        left -= width;
+        r = 0;
     }
     iter.next = Some(start + n);
     Some((n as u64, start + n - 1, total))
@@ -279,6 +290,33 @@ fn store_result(
     true
 }
 
+fn float_eval(plan: &registers::Plan, args: &[Value]) -> Option<f64> {
+    if args.len() != plan.arity {
+        return None;
+    }
+    let mut regs = [0.0; registers::SIZE];
+    for (slot, arg) in regs.iter_mut().zip(args) {
+        let Value::Float(x) = arg else { return None };
+        *slot = *x;
+    }
+    for (i, step) in plan.steps.iter().enumerate() {
+        let registers::Step::Binary(op, x, y) = *step else {
+            return None;
+        };
+        let z = match op {
+            Op::Add => regs[x] + regs[y],
+            Op::Sub => regs[x] - regs[y],
+            Op::Mul => regs[x] * regs[y],
+            _ => return None,
+        };
+        if !z.is_finite() {
+            return None;
+        }
+        regs[args.len() + i] = z;
+    }
+    Some(regs[plan.result])
+}
+
 fn evaluate(plan: &registers::Plan, args: &[Value], regs: &mut [i64]) -> Option<i64> {
     if plan.arity != args.len() {
         return None;
@@ -346,6 +384,8 @@ impl Cache {
             } else {
                 p.functions.iter().take(1024).map(|f| plan(f, p)).collect()
             },
+            #[cfg(feature = "jit")]
+            engine: jit::Engine::default(),
             hits: 0,
         }
     }
@@ -546,12 +586,10 @@ impl Cache {
                                         return None;
                                     }
                                     let key = vm.field_keys[field];
-                                    let Value::Int(x) = vm.heap.field_mut(receiver, key)? else {
-                                        return None;
-                                    };
+                                    let x = vm.heap.read_integer(receiver, key)?;
                                     match action {
-                                        Some((op, rhs)) => calc(op, *x, rhs),
-                                        None => Some(*x),
+                                        Some((op, rhs)) => calc(op, x, rhs),
+                                        None => Some(x),
                                     }
                                 };
                                 if let Some(n) = read() {
@@ -752,6 +790,17 @@ impl Cache {
                     }) else {
                         break;
                     };
+                    if matches!(stack[first + 1], Value::Float(_)) {
+                        let Some(v) = float_eval(plan, &stack[first + 1..]) else {
+                            break;
+                        };
+                        stack.truncate(first);
+                        stack.push(Value::Float(v));
+                        cost += vm.program.functions[id].code.len() as u64;
+                        ip += 1;
+                        cost += 1;
+                        continue;
+                    }
                     let Some(value) = evaluate(plan, &stack[first + 1..], &mut self.scratch) else {
                         break;
                     };
@@ -763,6 +812,38 @@ impl Cache {
                     }
                     stack.truncate(first);
                     stack.push(Value::Int(value));
+                }
+                // C(value).field cannot escape if the verified constructor only
+                // writes that field. Keep the value on the operand stack.
+                Op::Call(1)
+                    if can_call
+                        && vm.object_limit.is_none()
+                        && matches!(stack[len - 2], Value::Class(_)) =>
+                {
+                    let Value::Class(class) = stack[len - 2] else {
+                        unreachable!()
+                    };
+                    let Op::GetAttr(read) = code[ip + 1].op else {
+                        break;
+                    };
+                    let meta = &vm.program.classes[class];
+                    if meta.interface || meta.rules.abstract_class || !meta.variants.is_empty() {
+                        break;
+                    }
+                    let Some((_, init)) = meta.methods.iter().find(|(name, _)| name == "__init__")
+                    else {
+                        break;
+                    };
+                    if self.init_field(*init) != Some(read)
+                        || vm.guarded_writes.get(read) == Some(&true)
+                    {
+                        break;
+                    }
+                    let value = stack.pop().unwrap();
+                    stack[len - 2] = value;
+                    cost += vm.program.functions[*init].code.len() as u64 + 2;
+                    ip += 2;
+                    continue;
                 }
                 Op::Call(1) if can_call => {
                     let (Value::Function(id), Value::Int(x)) = (&stack[len - 2], &stack[len - 1])
@@ -805,6 +886,46 @@ impl Cache {
                             cost += consumed;
                             // Return to the VM safe point with ip still at For.
                             break;
+                        }
+                        #[cfg(feature = "jit")]
+                        if vm.jit
+                            && can_call
+                            && matches!(
+                                code.get(ip + 3).map(|ins| ins.op),
+                                Some(Op::LoadGlobal(_) | Op::LoadLocal(_))
+                            )
+                        {
+                            if let Some(n) =
+                                self.engine
+                                    .reduce(vm.program, ip, &mut vm.globals, frame, it)
+                            {
+                                cost += n;
+                                break;
+                            }
+                        }
+                        if frame.function.is_none()
+                            && matches!(
+                                code.get(ip + 3).map(|ins| ins.op),
+                                Some(Op::GetAttr(_) | Op::Mod)
+                            )
+                        {
+                            let access = batches::Access {
+                                methods,
+                                plans: &self.plans,
+                                keys: &vm.field_keys,
+                                guarded: &vm.guarded_writes,
+                            };
+                            let n = if code[ip + 3].op == Op::Mod {
+                                batches::list(vm.program, ip, &mut vm.globals, &mut vm.heap, it)
+                            } else if can_call {
+                                access.object(vm.program, ip, &mut vm.globals, &mut vm.heap, it)
+                            } else {
+                                None
+                            };
+                            if let Some(used) = n {
+                                cost += used;
+                                break;
+                            }
                         }
                         miss = ip;
                     }

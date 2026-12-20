@@ -67,6 +67,7 @@ def main():
     p.add_argument("--sizes", type=int, nargs="+", default=[1000000, 10000000])
     p.add_argument("--output", type=Path, default=ROOT / "target/native.json")
     p.add_argument("--arithmetic-only", action="store_true")
+    p.add_argument("--jit", action="store_true")
     args = p.parse_args()
     if args.runs < 3 or min(args.sizes) <= 0 or max(args.sizes) > 100000000:
         p.error("use >=3 runs and 1..100000000 iterations")
@@ -83,6 +84,15 @@ def main():
                 program.write_text(source(name, size))
                 cmds = [[args.baseline, "run", program], [args.candidate, "run", program],
                         [native, name, str(size)]]
+                if args.jit:
+                    cmds[1].append("--jit")
+                    if name in ("calls", "multi") and size >= 10000:
+                        stats = subprocess.run(cmds[1]+["--stats"], capture_output=True,
+                                               check=True, timeout=90).stderr
+                        match = re.search(rb"jit_iterations=(\d+)", stats)
+                        if not match or int(match[1]) == 0:
+                            raise ValueError((name, stats))
+                        print("NATIVE_ITERS", name, size, int(match[1]), flush=True)
                 expected = (f"{size}.0\n".encode() if name == "dense"
                             else execute([sys.executable, program])[0])
                 samples = [[], [], []]

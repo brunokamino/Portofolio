@@ -145,6 +145,7 @@ pub struct HeapStats {
     pub peak_array_bytes: usize,
     pub allocations: usize,
     pub collections: usize,
+    pub minor_collections: usize,
     pub reclaimed: usize,
     pub live_objects: usize,
     pub peak_live_objects: usize,
@@ -160,7 +161,15 @@ impl Object {
     }
 }
 
+#[derive(Default)]
+struct Nursery {
+    young: Vec<usize>,
+    dirty: HashSet<usize>,
+    rounds: u8,
+}
+
 pub struct Heap {
+    nursery: Option<Nursery>,
     pub(super) array_limit: usize,
     field_offsets: [u8; 32],
     // Only one reclaimed, pointer-free numeric buffer. Never holds VM roots.
@@ -179,6 +188,7 @@ pub struct Heap {
 impl Default for Heap {
     fn default() -> Self {
         Self {
+            nursery: None,
             array_limit: 64 * 1024 * 1024,
             spare_array: Default::default(),
             field_offsets: [0; 32],
@@ -240,6 +250,7 @@ impl Heap {
         }
     }
     pub(super) fn list_mut(&mut self, id: usize) -> Result<&mut Vec<Value>, String> {
+        self.remember(id);
         match self.objects.get_mut(id) {
             Some(Some(Object::List(items))) => Ok(items),
             _ => Err("invalid list handle".into()),
@@ -252,6 +263,7 @@ impl Heap {
         }
     }
     fn dict_mut(&mut self, id: usize) -> Result<&mut Dictionary, String> {
+        self.remember(id);
         match self.objects.get_mut(id) {
             Some(Some(Object::Dict(dict))) => Ok(dict),
             _ => Err("invalid dictionary handle".into()),
@@ -298,6 +310,7 @@ impl Heap {
         }
     }
     pub fn suspend(&mut self, id: usize, s: Option<Suspension>) {
+        self.remember(id);
         self.objects[id] = Some(Object::Generator(
             s.map_or(State::Done, |v| State::Ready(Box::new(v))),
         ));
@@ -316,14 +329,46 @@ impl Heap {
         self.stats.allocations = self.stats.allocations.saturating_add(1);
         self.stats.live_objects += 1;
         self.stats.peak_live_objects = self.stats.peak_live_objects.max(self.stats.live_objects);
+        if let Some(n) = &mut self.nursery {
+            n.young.push(id);
+        }
         self.stats.arena_slots = self.objects.len();
         self.since_collection = self.since_collection.saturating_add(1);
         id
     }
+    pub(super) fn enable_nursery(&mut self) {
+        self.nursery = Some(Nursery {
+            rounds: 7,
+            ..Nursery::default()
+        });
+    }
+
+    // A set mark between collections denotes an old slot. Re-scan the
+    // owner on the next minor cycle, even when it is not a direct root.
+    fn remember(&mut self, id: usize) {
+        if let Some(n) = &mut self.nursery {
+            if self.marks.get(id) == Some(&true) {
+                n.dirty.insert(id);
+            }
+        }
+    }
+
     // Called only at instruction boundaries, with all VM roots present.
     pub fn collect<'a>(&mut self, roots: impl IntoIterator<Item = &'a Value>) {
+        self.trace(roots, false);
+    }
+
+    pub(super) fn collect_auto<'a>(&mut self, roots: impl IntoIterator<Item = &'a Value>) {
+        let minor = self.nursery.as_ref().is_some_and(|n| n.rounds < 7)
+            && self.payload_growth < self.payload_threshold;
+        self.trace(roots, minor);
+    }
+
+    fn trace<'a>(&mut self, roots: impl IntoIterator<Item = &'a Value>, minor: bool) {
         let marked = &mut self.marks;
-        marked.clear();
+        if !minor {
+            marked.clear();
+        }
         marked.resize(self.objects.len(), false);
         let pending = &mut self.work;
         fn enqueue(
@@ -336,6 +381,15 @@ impl Heap {
                     marked[id] = true;
                     pending.push(id);
                 }
+            }
+        }
+        if let Some(n) = &mut self.nursery {
+            if minor {
+                pending.extend(n.dirty.drain());
+                n.rounds += 1;
+            } else {
+                n.dirty.clear();
+                n.rounds = 0;
             }
         }
         enqueue(marked, pending, roots.into_iter().filter_map(handle));
@@ -375,7 +429,18 @@ impl Heap {
             }
         }
         let mut retained = 0usize;
-        for (id, slot) in self.objects.iter_mut().enumerate() {
+        let young = self
+            .nursery
+            .as_ref()
+            .map(|n| n.young.as_slice())
+            .unwrap_or_default();
+        let count = if minor {
+            young.len()
+        } else {
+            self.objects.len()
+        };
+        for id in (0..count).map(|pos| if minor { young[pos] } else { pos }) {
+            let slot = &mut self.objects[id];
             if marked[id] {
                 if let Some(obj) = slot {
                     retained = retained.saturating_add(obj.payload());
@@ -395,6 +460,14 @@ impl Heap {
             }
         }
         self.stats.collections = self.stats.collections.saturating_add(1);
+        if let Some(n) = &mut self.nursery {
+            n.young.clear();
+        }
+        self.since_collection = 0;
+        if minor {
+            self.stats.minor_collections += 1;
+            return;
+        }
         self.payload_growth = 0;
         self.payload_threshold = retained.clamp(4 << 20, 32 << 20);
         // Release high-water storage without moving any live handle.
@@ -414,7 +487,6 @@ impl Heap {
         if pending.capacity() > 4096 && pending.capacity() / 4 > live {
             pending.shrink_to(live.max(256));
         }
-        self.since_collection = 0;
         self.next_threshold = self.min_threshold.max(self.stats.live_objects);
     }
     pub(super) fn dict_entries(&self, id: usize) -> Result<&[(Key, Value)], String> {
@@ -463,6 +535,20 @@ impl Heap {
     // Existing fields only. The caller must check descriptors before access.
     #[inline]
     pub(super) fn field_mut(&mut self, id: usize, key: usize) -> Option<&mut Value> {
+        self.remember(id);
+        self.field_slot(id, key)
+    }
+
+    #[inline]
+    pub(super) fn read_integer(&mut self, id: usize, key: usize) -> Option<i64> {
+        match self.field_slot(id, key)? {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn field_slot(&mut self, id: usize, key: usize) -> Option<&mut Value> {
         let Object::Instance { fields, .. } = self.objects.get_mut(id)?.as_mut()? else {
             return None;
         };
@@ -489,6 +575,7 @@ impl Heap {
         name: usize,
         value: Value,
     ) -> Result<(), String> {
+        self.remember(id);
         match self.objects.get_mut(id) {
             Some(Some(Object::Instance { fields, .. })) => {
                 fields.set(name, value);
@@ -927,6 +1014,27 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remembered_owner_keeps_young_children_alive() {
+        let mut h = Heap::default();
+        h.enable_nursery();
+        let owner = h.new_list(vec![]);
+        let root = h.new_list(vec![owner.clone()]);
+        h.collect_auto([&root]);
+        let child = h.new_list(vec![]);
+        h.append(&[owner.clone(), child]).unwrap();
+        h.new_list(vec![]);
+        h.collect_auto([&root]);
+        assert_eq!(h.stats().live_objects, 3);
+        assert_eq!(h.stats().minor_collections, 1);
+        let other = h.new_list(vec![]);
+        h.append(&[owner, other]).unwrap();
+        h.collect_auto([&root]);
+        assert_eq!(h.stats().live_objects, 4);
+        h.collect(std::iter::empty());
+        assert_eq!(h.stats().live_objects, 0);
+    }
+
     #[test]
     fn reclaim_peak_and_deduplicate_shared_edges() {
         let mut heap = Heap::default();

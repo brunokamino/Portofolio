@@ -16,33 +16,44 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 8f50e38a2fe3d8206d41894c82058c2e4b53d2d5
+          ref: 549de00f3fd276370aefabacd69345851aa25393
           path: previous
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
       - name: Build baseline and candidate
         run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          export RUSTUP_TOOLCHAIN=stable
+          echo 'RUSTUP_TOOLCHAIN=stable' >> "$GITHUB_ENV"
           cargo fmt --all -- --check
+          python3 tools/check_workspace.py
+          cargo clippy --workspace --locked --features astra/jit --all-targets -- -D warnings
+          cargo test --locked -p astra --features jit --test range_fast --test jit
+          cargo test --locked -p astra-vm --lib
           rustc -V
           lscpu | grep 'Model name'
           export CARGO_TARGET_DIR="$PWD/target"
           cargo build --locked --release -p astra --manifest-path ../previous/Astra-Lang/Cargo.toml
           cp target/release/astra target/baseline
-          cargo clean --release -p astra-syntax -p astra-compiler -p astra-vm -p astra
-          cargo build --locked --release -p astra
+          cargo clean --release -p astra-vm -p astra
+          cargo build --locked --release -p astra --features jit
+          printf 'def mix(x, y, z):\n    return x * y + z\n' > target/example.astra
+          python3 tools/astra_aot.py target/release/astra target/example.astra target/aot
+          test "$(target/aot 11 4 2)" = 46
+          if target/aot 9223372036854775807 2 1; then exit 1; fi
       - name: Compare results and measure
         run: |
+          python3 tools/performance.py target/baseline target/release/astra
           python3 tools/memory_bench.py target/baseline target/release/astra
-          python3 tools/native_bench.py target/baseline target/release/astra --runs 7
-          cargo build --locked --release --manifest-path experiments/jit/Cargo.toml
-          rustc -O --edition=2021 -C overflow-checks=yes benchmarks/native.rs -o target/native
-          python3 tools/register_bench.py target/baseline target/release/astra target/native experiments/jit/target/release/astra-jit-lab
-          python3 tools/native_bench.py target/baseline target/release/astra --runs 3 --sizes 100000000 --arithmetic-only --output target/stress.json
+          python3 tools/measure_methods.py target/baseline target/release/astra
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples
           path: |
-            Astra-Lang/target/native.json
+            Astra-Lang/target/performance.json
             Astra-Lang/target/memory.json
-            Astra-Lang/target/stress.json
       - name: Workspace tests
-        run: cargo test --locked --workspace --release
+        if: always()
+        run: cargo test --locked --workspace --release --features astra/jit

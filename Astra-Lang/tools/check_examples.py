@@ -28,8 +28,12 @@ def verify_examples(folder):
         invoke(folder, "build", path.name, *flags)
         if path.name == "button.astra":
             continue
-        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32"} else []
+        permissions = ["--allow-db"] if path.stem in {"pagamentos32", "contas32", "pedido_jit"} else []
         result = invoke(folder, "run", path.name, *flags, *permissions)
+        if path.stem == "pedido_jit" and result != "3870\n":
+            raise ValueError(f"unexpected SQLite result: {result!r}")
+        if path.stem == "reducao_jit" and result != "150000055000000\n":
+            raise ValueError(f"unexpected reduction: {result!r}")
         if path.stem == "metodos" and result != "55\n":
             raise ValueError(f"unexpected method result: {result!r}")
         if path.stem == "pagamentos32" and result != "ADM 20000 2\nBPG 8000 1\n2\nADM 5000\n":

@@ -1,0 +1,7 @@
+def ajustar(x, peso, adicional):
+    return x * peso + adicional
+
+total = 0
+for i in range(10000000):
+    total = total + ajustar(i, 3, 7)
+print(total)

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 418" role="img" aria-labelledby="title desc">
+<title id="title">Astra F01–F12 em relação ao PR #23</title>
+<desc id="desc">Fator de aceleração em dez milhões de operações. Aritmética 1,87 vezes. Acumulador local 1,84 vezes. Lista 9,78 vezes. Função unária 20,24 vezes. Método 10,14 vezes. Três argumentos 45,31 vezes. Soma vetorial 1,32 vezes.</desc>
+<rect width="850" height="418" rx="16" fill="#101e32"/>
+<g font-family="system-ui,sans-serif" fill="#f1f5fa">
+<text x="30" y="40" font-size="22" font-weight="bold">O que mudou em 10 milhões de operações?</text>
+<text x="30" y="68" font-size="15" fill="#c6d7e9">Tempo do PR #23 dividido pelo tempo da revisão com JIT habilitado</text>
+<g transform="translate(0 95)">
+<text x="30" y="17" font-size="16">Aritmética</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="18.73" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">1,87×</text></g>
+<g transform="translate(0 135)">
+<text x="30" y="17" font-size="16">Acumulador local</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="18.47" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">1,84×</text></g>
+<g transform="translate(0 175)">
+<text x="30" y="17" font-size="16">Lista</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="98.22" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">9,78×</text></g>
+<g transform="translate(0 215)">
+<text x="30" y="17" font-size="16">Função unária</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="203.23" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">20,24×</text></g>
+<g transform="translate(0 255)">
+<text x="30" y="17" font-size="16">Método</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="101.86" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">10,14×</text></g>
+<g transform="translate(0 295)">
+<text x="30" y="17" font-size="16">Três argumentos</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="455.00" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">45,31×</text></g>
+<g transform="translate(0 335)">
+<text x="30" y="17" font-size="16">Soma vetorial</text>
+<rect x="224" width="455" height="21" rx="3" fill="#263953"/>
+<rect x="224" width="13.26" height="21" rx="2" fill="#5eead4"/>
+<text x="804" y="17" text-anchor="end" font-size="17" font-weight="bold">1,32×</text></g>
+<path d="M234.04241522692513 88v274" stroke="#fff" stroke-dasharray="3 4"/>
+<text x="30" y="393" font-size="14" fill="#c6d7e9">Linha vertical = 1× (mesmo tempo). Acima de 1× indica ganho. Mediana de sete execuções em Linux.</text>
+</g></svg>

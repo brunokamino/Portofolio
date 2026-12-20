@@ -1,7 +1,10 @@
+pub mod aot;
 mod automation;
 mod session;
 pub use session::Session;
 mod heap;
+#[cfg(feature = "jit")]
+mod jit;
 mod native;
 mod operations;
 mod parallel;
@@ -102,6 +105,7 @@ struct Frame {
 pub struct ExecutionStats {
     pub instructions: u64,
     pub specialized: u64,
+    pub jit_iterations: u64,
     pub heap: HeapStats,
 }
 pub struct Vm<'a> {
@@ -120,6 +124,8 @@ pub struct Vm<'a> {
     call_limit: usize,
     remaining: Option<u64>,
     specialize: bool,
+    #[cfg(feature = "jit")]
+    jit: bool,
 }
 impl<'a> Vm<'a> {
     pub fn new(program: &'a Program) -> Self {
@@ -163,6 +169,8 @@ impl<'a> Vm<'a> {
             call_limit: DEFAULT_CALL_LIMIT,
             remaining: None,
             specialize: true,
+            #[cfg(feature = "jit")]
+            jit: false,
             heap: Heap::default(),
             // First occurrence remains stable when the REPL appends constants.
             // A write may invoke a setter or violate a contract. Keep these names on
@@ -215,6 +223,17 @@ impl<'a> Vm<'a> {
         self.host.args = args;
         self
     }
+    #[cfg(feature = "jit")]
+    pub fn with_jit(mut self, enabled: bool) -> Self {
+        self.jit = enabled;
+        self
+    }
+
+    pub fn with_generational_gc(mut self) -> Self {
+        self.heap.enable_nursery();
+        self
+    }
+
     pub fn with_specialization(mut self, enabled: bool) -> Self {
         self.specialize = enabled;
         self
@@ -429,7 +448,7 @@ impl<'a> Vm<'a> {
         Ok(true)
     }
 
-    fn collect_roots(&mut self) {
+    fn collect_roots(&mut self, force: bool) {
         let roots = self
             .stack
             .iter()
@@ -439,7 +458,11 @@ impl<'a> Vm<'a> {
                     .iter()
                     .flat_map(|frame| frame.locals.iter().flatten().chain(frame.exit.root())),
             );
-        self.heap.collect(roots);
+        if force {
+            self.heap.collect(roots);
+        } else {
+            self.heap.collect_auto(roots);
+        }
     }
     fn execute(
         &mut self,
@@ -472,7 +495,7 @@ impl<'a> Vm<'a> {
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
             {
-                self.collect_roots();
+                self.collect_roots(self.object_limit.is_some());
                 if self
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
@@ -731,6 +754,10 @@ impl<'a> Vm<'a> {
                     return Ok(ExecutionStats {
                         instructions,
                         heap: self.heap.stats(),
+                        #[cfg(feature = "jit")]
+                        jit_iterations: fast.as_ref().map_or(0, |q| q.engine.iterations),
+                        #[cfg(not(feature = "jit"))]
+                        jit_iterations: 0,
                         specialized: fast.as_ref().map_or(0, |q| q.hits),
                     })
                 }
@@ -943,7 +970,7 @@ impl<'a> Vm<'a> {
                                 // on the stack and retry once after tracing every live view.
                                 if !retried && matches!(&result,Err(e) if e==heap::astranum::MEMORY)
                                 {
-                                    self.collect_roots();
+                                    self.collect_roots(true);
                                     self.remaining = original;
                                     retried = true;
                                     continue;

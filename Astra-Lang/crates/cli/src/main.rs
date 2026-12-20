@@ -9,7 +9,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra install [vendor/NAME.astra]\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -54,7 +54,7 @@ fn launch() -> Result<(), String> {
     if args.len() < 2
         || !matches!(
             args[0].as_str(),
-            "debug" | "profile" | "build" | "run" | "check" | "disassemble"
+            "debug" | "profile" | "emit-kernel" | "build" | "run" | "check" | "disassemble"
         )
     {
         return Err(format!("invalid arguments\n{HELP}"));
@@ -66,6 +66,9 @@ fn launch() -> Result<(), String> {
     let mut heap_limit = None;
     let mut array_limit = None;
     let mut stats = false;
+    #[cfg(feature = "jit")]
+    let mut jit = false;
+    let mut nursery = false;
     let mut specialize = true;
     let (mut net, mut db, mut max_file) = (false, false, None);
     let mut allow_io = false;
@@ -130,6 +133,9 @@ fn launch() -> Result<(), String> {
                 break;
             }
             "--stats" if !stats => stats = true,
+            #[cfg(feature = "jit")]
+            "--jit" => jit = true,
+            "--generational" => nursery = true,
             "--no-specialize" => specialize = false,
             _ => return Err(format!("invalid arguments\n{HELP}")),
         }
@@ -159,6 +165,7 @@ fn launch() -> Result<(), String> {
         astra_bytecode::verify(&program).map_err(|e| format!("{path}:{e}"))?;
     }
     match command.as_str() {
+        "emit-kernel" => print!("{}", astra_vm::aot::emit(&program)?),
         "build" => {
             if !path.ends_with(".astra") {
                 return Err("build requires .astra source".into());
@@ -175,6 +182,13 @@ fn launch() -> Result<(), String> {
                 .with_specialization(specialize)
                 .with_host(allow_io, gui, argv)
                 .with_services(net, db, max_file);
+            #[cfg(feature = "jit")]
+            {
+                vm = vm.with_jit(jit);
+            }
+            if nursery {
+                vm = vm.with_generational_gc();
+            }
             if let Some(n) = array_limit {
                 vm = vm.with_array_limit(n);
             }
@@ -188,6 +202,11 @@ fn launch() -> Result<(), String> {
                 .run_with_stats(&mut io::stdout().lock())
                 .map_err(|e| format!("{path}:{e}"))?;
             if stats {
+                if nursery {
+                    eprintln!("minor_collections={}", result.heap.minor_collections);
+                }
+                #[cfg(feature = "jit")]
+                eprintln!("jit_iterations={}", result.jit_iterations);
                 eprintln!("instructions={} allocations={} collections={} reclaimed={} live={} peak_live={} arena_slots={} specialized={} array_bytes={} peak_array_bytes={}",
                     result.instructions, result.heap.allocations, result.heap.collections,
                     result.heap.reclaimed, result.heap.live_objects, result.heap.peak_live_objects, result.heap.arena_slots,result.specialized,result.heap.array_bytes,result.heap.peak_array_bytes);

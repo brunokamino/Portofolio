@@ -1,9 +1,32 @@
 name: Astra JIT lab
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Astra-Lang/crates/**'
+      - 'Astra-Lang/experiments/jit/**'
+      - '.github/workflows/astra-jit.yml'
 permissions:
   contents: read
 jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: Astra-Lang
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --locked --features astra/jit --all-targets -- -D warnings
+          cargo test --locked --workspace --features astra/jit
+          cargo build --locked -p astra --features jit
+          test "$(target/debug/astra run examples/pedido_jit.astra --allow-db)" = 3870
+          test "$(target/debug/astra run examples/reducao_jit.astra --jit --stats)" = 150000055000000
+          printf 'def mix(x, y, z):\n    return x * y + z\n' > target/kernel.astra
+          python3 tools/astra_aot.py target/debug/astra target/kernel.astra target/aot
+          test "$(target/aot 11 4 2)" = 46
   lab:
     runs-on: ubuntu-latest
     timeout-minutes: 15
