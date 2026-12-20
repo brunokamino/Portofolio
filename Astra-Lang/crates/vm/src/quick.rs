@@ -809,19 +809,32 @@ impl Cache {
                 }
                 // C(value).field cannot escape if the verified constructor only
                 // writes that field. Keep the value on the operand stack.
-                Op::Call(1) if can_call && vm.object_limit.is_none() && matches!(stack[len - 2], Value::Class(_)) => {
-                    let Value::Class(class) = stack[len - 2] else { unreachable!() };
-                    let Op::GetAttr(read) = code[ip + 1].op else { break };
+                Op::Call(1)
+                    if can_call
+                        && vm.object_limit.is_none()
+                        && matches!(stack[len - 2], Value::Class(_)) =>
+                {
+                    let Value::Class(class) = stack[len - 2] else {
+                        unreachable!()
+                    };
+                    let Op::GetAttr(read) = code[ip + 1].op else {
+                        break;
+                    };
                     let meta = &vm.program.classes[class];
                     if meta.interface || meta.rules.abstract_class || !meta.variants.is_empty() {
                         break;
                     }
-                    let Some((_, init)) = meta.methods.iter().find(|(name,_)| name == "__init__") else { break };
-                    if self.init_field(*init) != Some(read) || vm.guarded_writes.get(read) == Some(&true) {
+                    let Some((_, init)) = meta.methods.iter().find(|(name, _)| name == "__init__")
+                    else {
+                        break;
+                    };
+                    if self.init_field(*init) != Some(read)
+                        || vm.guarded_writes.get(read) == Some(&true)
+                    {
                         break;
                     }
                     let value = stack.pop().unwrap();
-                    stack[len-2] = value;
+                    stack[len - 2] = value;
                     cost += vm.program.functions[*init].code.len() as u64 + 2;
                     ip += 2;
                     continue;

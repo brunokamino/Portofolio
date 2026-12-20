@@ -21,8 +21,14 @@ jobs:
           ref: 549de00f3fd276370aefabacd69345851aa25393
           path: previous
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
       - name: Build baseline and candidate
         run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          export RUSTUP_TOOLCHAIN=stable
+          echo 'RUSTUP_TOOLCHAIN=stable' >> "$GITHUB_ENV"
           cargo fmt --all
           python3 - <<'PY'
           import base64, gzip, subprocess, pathlib
@@ -47,19 +53,17 @@ jobs:
           if target/aot 9223372036854775807 2 1; then exit 1; fi
       - name: Compare results and measure
         run: |
-          python3 tools/native_bench.py target/baseline target/release/astra --runs 7 --jit
-          python3 tools/native_bench.py target/baseline target/release/astra --runs 3 --sizes 100000000 --arithmetic-only --jit --output target/stress.json
+          python3 tools/performance.py target/baseline target/release/astra
           python3 tools/memory_bench.py target/baseline target/release/astra
           python3 tools/measure_methods.py target/baseline target/release/astra
           echo "MEMDATA $(gzip -nc target/memory.json | base64 -w0)"
-          echo "STRESS $(gzip -nc target/stress.json | base64 -w0)"
-          echo "SAMPLES $(gzip -nc target/native.json | base64 -w0)"
+          echo "SAMPLES $(gzip -nc target/performance.json | base64 -w0)"
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples
           path: |
-            Astra-Lang/target/native.json
-            Astra-Lang/target/stress.json
+            Astra-Lang/target/performance.json
             Astra-Lang/target/memory.json
       - name: Workspace tests
+        if: always()
         run: cargo test --locked --workspace --release --features astra/jit
