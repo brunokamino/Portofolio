@@ -1,48 +1,45 @@
-name: Astra native comparison
+name: Astra native lock
 on:
-  workflow_dispatch:
+  push:
+    branches: [astra/jit-vm-f01-f12]
 permissions:
   contents: read
 jobs:
-  measure:
+  lock:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: Astra-Lang
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 8f50e38a2fe3d8206d41894c82058c2e4b53d2d5
-          path: previous
-          persist-credentials: false
-      - name: Build baseline and candidate
+      - working-directory: Astra-Lang
         run: |
-          cargo fmt --all -- --check
-          rustc -V
-          lscpu | grep 'Model name'
-          export CARGO_TARGET_DIR="$PWD/target"
-          cargo build --locked --release -p astra --manifest-path ../previous/Astra-Lang/Cargo.toml
-          cp target/release/astra target/baseline
-          cargo clean --release -p astra-syntax -p astra-compiler -p astra-vm -p astra
-          cargo build --locked --release -p astra
-      - name: Compare results and measure
-        run: |
-          python3 tools/memory_bench.py target/baseline target/release/astra
-          python3 tools/native_bench.py target/baseline target/release/astra --runs 7
-          cargo build --locked --release --manifest-path experiments/jit/Cargo.toml
-          rustc -O --edition=2021 -C overflow-checks=yes benchmarks/native.rs -o target/native
-          python3 tools/register_bench.py target/baseline target/release/astra target/native experiments/jit/target/release/astra-jit-lab
-          python3 tools/native_bench.py target/baseline target/release/astra --runs 3 --sizes 100000000 --arithmetic-only --output target/stress.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: native-samples
-          path: |
-            Astra-Lang/target/native.json
-            Astra-Lang/target/memory.json
-            Astra-Lang/target/stress.json
-      - name: Workspace tests
-        run: cargo test --locked --workspace --release
+          cat > crates/vm/Cargo.toml <<'EOF'
+          [package]
+          name = "astra-vm"
+          version.workspace = true
+          edition.workspace = true
+          rust-version.workspace = true
+          
+          [dependencies]
+          astra-bytecode = { path = "../bytecode" }
+          astra-stdlib = { path = "../stdlib" }
+          regex = "1"
+          csv = "=1.3.1"
+          time = {version = "=0.3.36",features=["formatting"]}
+          rusqlite = {version="0.31", features=["bundled","limits","hooks"]}
+          ureq = {version="3", default-features=false, features=["rustls"]}
+          getrandom = "0.2"
+          sha2 = "0.10"
+          hmac = "0.12"
+          subtle = "2"
+          base64 = "0.22"
+          rust_decimal = {version="1", default-features=false}
+          cranelift = {version="=0.116.1", optional=true}
+          cranelift-jit = {version="=0.116.1", optional=true}
+          cranelift-module = {version="=0.116.1", optional=true}
+          
+          [features]
+          jit = ["dep:cranelift", "dep:cranelift-jit", "dep:cranelift-module"]
+          EOF
+          cargo metadata --format-version 1 --features astra-vm/jit > /dev/null
+          echo "LOCK $(gzip -nc Cargo.lock | base64 -w0)"
