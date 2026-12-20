@@ -48,6 +48,7 @@ pub(super) struct Cache {
     fields: Vec<Option<usize>>,
     functions: Vec<Option<Vec<(Op, i64)>>>,
     plans: Vec<Option<Method>>,
+    registers: Vec<Option<registers::Plan>>,
     pub hits: u64,
 }
 fn calc(op: Op, a: i64, b: i64) -> Option<i64> {
@@ -83,6 +84,104 @@ fn writeback(
         return None;
     };
     calc(ops[1].op, *lhs, n)
+}
+
+// Reduce a verified, straight-line range loop without constructing stack
+// temporaries on every iteration. Never cross a call, branch or heap access.
+// Keep the current item unconsumed on overflow or an unsupported remainder.
+fn reduce_range(
+    code: &[Instruction],
+    ip: usize,
+    constants: &[Value],
+    slots: &mut [Option<Value>],
+    iter: &mut astra_bytecode::RangeIterator,
+) -> u64 {
+    use Op::*;
+    let local = matches!(code[ip].op, ForLocal(..));
+    let (ForLocal(index, _) | ForGlobal(index, _)) = code[ip].op else {
+        return 0;
+    };
+    let load = |op| match op {
+        LoadLocal(i) if local => Some(i),
+        LoadGlobal(i) if !local => Some(i),
+        _ => None,
+    };
+    let body = &code[ip + 1..];
+    let Some(dst) = body.first().and_then(|ins| load(ins.op)) else {
+        return 0;
+    };
+    if dst == index || body.get(1).and_then(|ins| load(ins.op)) != Some(index) {
+        return 0;
+    }
+    let Some(Value::Int(mut total)) = slots[dst] else {
+        return 0;
+    };
+    let mut terms = [(Add, 0i64); 4];
+    let mut count = 0;
+    let mut tail = &body[2..];
+    while let [value, op, rest @ ..] = tail {
+        let Constant(k) = value.op else { break };
+        let Value::Int(rhs) = constants[k] else {
+            return 0;
+        };
+        if count == terms.len() || !matches!(op.op, Add | Sub | Mul | Mod) {
+            return 0;
+        }
+        terms[count] = (op.op, rhs);
+        count += 1;
+        tail = rest;
+    }
+    let [combine, store, jump, ..] = tail else {
+        return 0;
+    };
+    let target = if local {
+        StoreLocal(dst)
+    } else {
+        StoreGlobal(dst)
+    };
+    if !matches!(combine.op, Add | Sub) || store.op != target || jump.op != Jump(ip) {
+        return 0;
+    }
+    let mut completed = 0;
+    let mut last = 0;
+    let mut cursor = *iter;
+    for _ in 0..128 {
+        let Some(i) = cursor.next_item() else { break };
+        let Some(n) = terms[..count]
+            .iter()
+            .try_fold(i, |v, &(op, rhs)| calc(op, v, rhs))
+            .and_then(|v| calc(combine.op, total, v))
+        else {
+            break;
+        };
+        total = n;
+        last = i;
+        *iter = cursor;
+        completed += 1;
+    }
+    if completed != 0 {
+        slots[index] = Some(Value::Int(last));
+        slots[dst] = Some(Value::Int(total));
+    }
+    completed * (6 + 2 * count as u64)
+}
+
+fn evaluate(plan: &registers::Plan, args: &[Value]) -> Option<i64> {
+    if plan.arity != args.len() {
+        return None;
+    }
+    let mut regs = [0i64; registers::SIZE];
+    for (dst, arg) in regs.iter_mut().zip(args) {
+        let Value::Int(n) = arg else { return None };
+        *dst = *n;
+    }
+    for (i, step) in plan.steps.iter().enumerate() {
+        regs[plan.arity + i] = match *step {
+            registers::Step::Literal(n) => n,
+            registers::Step::Binary(op, x, y) => calc(op, regs[x], regs[y])?,
+        };
+    }
+    Some(regs[plan.result])
 }
 
 impl Cache {
@@ -122,6 +221,12 @@ impl Cache {
         Self {
             fields: vec![None; p.constants.len().min(2048)],
             functions,
+            registers: p
+                .functions
+                .iter()
+                .take(1024)
+                .map(|f| registers::Plan::lower(f, p))
+                .collect(),
             plans: if p.classes.is_empty() {
                 vec![]
             } else {
@@ -161,6 +266,9 @@ impl Cache {
         };
         let mut ip = frame.ip;
         let mut cost = 0u64;
+        // A failed shape need only be tried once per batch. This is a hint,
+        // not an assumption about later types or values.
+        let mut miss = usize::MAX;
         for _ in 0..512 {
             let len = stack.len();
             let op = code[ip].op;
@@ -191,6 +299,28 @@ impl Cache {
                         }
                         cost += (ip - start) as u64;
                         stack.push(Value::Int(acc));
+                    } else if let Value::Function(id) = v {
+                        // Reuse the existing verified unary plan for f(global).
+                        // On failure, keep the ordinary call and its diagnostics.
+                        if can_call {
+                            if let [arg, call, ..] = &code[ip + 1..] {
+                                if let (Op::LoadGlobal(j), Op::Call(1)) = (arg.op, call.op) {
+                                    if let (Some(Value::Int(x)), Some(Some(ops))) =
+                                        (&vm.globals[j], self.functions.get(*id))
+                                    {
+                                        if let Some(n) =
+                                            ops.iter().try_fold(*x, |v, &(op, b)| calc(op, v, b))
+                                        {
+                                            stack.push(Value::Int(n));
+                                            cost += 3 + vm.program.functions[*id].code.len() as u64;
+                                            ip += 3;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        stack.push(v.clone());
                     } else if let Value::List(id) = v {
                         if let [Instruction {
                             op: Op::LoadGlobal(b),
@@ -319,6 +449,29 @@ impl Cache {
                     else {
                         break;
                     };
+                    // Same list and index; no callback or effect between read and write.
+                    if let [rhs, arithmetic, dst, index, store, ..] = &code[ip + 1..] {
+                        if let Op::Constant(k) = rhs.op {
+                            if dst.op == Op::LoadGlobal(a)
+                                && index.op == Op::LoadGlobal(b)
+                                && store.op == Op::StoreIndex
+                            {
+                                if let (Value::Int(n), Some(Value::Int(slot))) = (
+                                    &vm.program.constants[k],
+                                    usize::try_from(*i)
+                                        .ok()
+                                        .and_then(|j| vm.heap.list_mut(*id).ok()?.get_mut(j)),
+                                ) {
+                                    if let Some(next) = calc(arithmetic.op, *slot, *n) {
+                                        *slot = next;
+                                        ip += 6;
+                                        cost += 6;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let Some(value) = vm
                         .heap
                         .list(*id)
@@ -389,29 +542,42 @@ impl Cache {
                         break;
                     }
                     let key = vm.field_keys[k];
-                    let Ok((_, Some(field))) = vm.heap.instance_attr(receiver, key) else {
+                    let Some(field) = vm.heap.field_mut(receiver, key) else {
                         break;
                     };
                     let result = if let Some((op, update)) = action {
-                        let (Value::Int(a), Value::Int(b)) = (field, &stack[first + 1]) else {
+                        let (Value::Int(a), Value::Int(b)) = (&*field, &stack[first + 1]) else {
                             break;
                         };
-                        let Some(n) = calc(op, a, *b) else {
+                        let Some(n) = calc(op, *a, *b) else {
                             break;
                         };
                         // All guards have passed. A miss must never repeat a write.
                         if update {
-                            vm.heap
-                                .set_instance_attr(receiver, key, Value::Int(n))
-                                .expect("live instance");
+                            *field = Value::Int(n);
                         }
                         stack.pop();
                         Value::Int(n)
                     } else {
-                        field
+                        field.clone()
                     };
                     stack[first] = result;
                     cost += vm.program.functions[function].code.len() as u64;
+                }
+                Op::Call(argc @ 2..=4) if can_call => {
+                    let first = len - argc - 1;
+                    let Value::Function(id) = stack[first] else {
+                        break;
+                    };
+                    let Some(Some(plan)) = self.registers.get(id) else {
+                        break;
+                    };
+                    let Some(value) = evaluate(plan, &stack[first + 1..]) else {
+                        break;
+                    };
+                    cost += vm.program.functions[id].code.len() as u64;
+                    stack.truncate(first);
+                    stack.push(Value::Int(value));
                 }
                 Op::Call(1) if can_call => {
                     let (Value::Function(id), Value::Int(x)) = (&stack[len - 2], &stack[len - 1])
@@ -432,6 +598,20 @@ impl Cache {
                     let Some(Value::Iterator(IteratorValue::Range(it))) = stack.last_mut() else {
                         break;
                     };
+                    if miss != ip {
+                        let slots = if matches!(op, Op::ForGlobal(..)) {
+                            &mut vm.globals
+                        } else {
+                            &mut frame.locals
+                        };
+                        let consumed = reduce_range(code, ip, &vm.program.constants, slots, it);
+                        if consumed != 0 {
+                            cost += consumed;
+                            // Return to the VM safe point with ip still at For.
+                            break;
+                        }
+                        miss = ip;
+                    }
                     if let Some(v) = it.next_item() {
                         if matches!(op, Op::ForGlobal(..)) {
                             vm.globals[slot] = Some(Value::Int(v))
