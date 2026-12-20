@@ -277,7 +277,9 @@ fn load_modules(entry: &Path, pages: &[Vec<Stmt>]) -> Result<BTreeMap<String, Ve
         } else {
             stem.with_extension("astra")
         };
-        let source = if name == "astra.mvc" {
+        let source = if name == "astraui" {
+            include_str!("../stdlib/astra_ui.astra").to_owned()
+        } else if name == "astra.mvc" {
             include_str!("../stdlib/mvc.astra").to_owned()
         } else if name == "astra.dao" {
             include_str!("../stdlib/dao.astra").to_owned()

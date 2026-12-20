@@ -1,0 +1,43 @@
+import tkinter as tk
+import json
+
+def label(caption):
+    return {"kind": "label", "label": caption, "value": ""}
+
+def input(key, caption, initial=""):
+    return {"kind": "input", "key": key, "label": caption, "value": initial}
+
+def password(key, caption):
+    return {"kind": "password", "key": key, "label": caption, "value": ""}
+
+def text(key, caption, initial=""):
+    return {"kind": "text", "key": key, "label": caption, "value": initial}
+
+def check(key, caption, checked=False):
+    value = "0"
+    if checked:
+        value = "1"
+    return {"kind": "check", "key": key, "label": caption, "value": value}
+
+def select(key, caption, options, initial=None):
+    if len(options) == 0:
+        raise ValueError("expected choices")
+    if initial == None:
+        initial = options[0]
+    return {"kind": "select", "key": key, "label": caption, "value": initial, "options": options}
+
+def form(title, fields, ok="OK", cancel="Cancelar"):
+    spec = {"title": title, "fields": fields, "ok": ok, "cancel": cancel}
+    return json.loads(tk.form(json.dumps(spec)))
+
+def message(title, caption):
+    form(title, [label(caption)], "OK", "Fechar")
+
+def confirm(title, caption):
+    return form(title, [label(caption)], "Sim", "Não") != None
+
+def ask(title, caption, initial=""):
+    result = form(title, [input("value", caption, initial)])
+    if result == None:
+        return None
+    return result["value"]

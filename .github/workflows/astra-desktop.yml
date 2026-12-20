@@ -1,0 +1,31 @@
+name: Astra desktop
+on:
+  pull_request:
+    paths: ['Astra-Lang/**', '.github/workflows/astra-desktop.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Astra-Lang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-format
+          path: |
+            Astra-Lang/crates/cli/src/*.rs
+            Astra-Lang/crates/vm/src/automation/desktop.rs
+      - run: cargo build --locked -p astra
+      - run: |
+          target/debug/astra check examples/dialogos/cadastro.astra
+          target/debug/astra build examples/dialogos/cadastro.astra
+          if target/debug/astra run examples/dialogos/cadastro.astc 2>err; then exit 1; fi
+          grep -F 'requires --gui' err
+      - run: sudo apt-get update -qq && sudo apt-get install -y tk xvfb xauth
+      - run: xvfb-run -a python3 tools/check_desktop.py target/debug/astra
