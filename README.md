@@ -1,6 +1,6 @@
 # Astra Language
 
-[Baixar Astra](#baixar-astra) · [Documentação](#documentação-da-astra) · [Código-fonte](Astra-Lang/)
+[Baixar Astra](#baixar-astra) · [Versões](#últimas-cinco-versões) · [Desempenho](#desempenho-da-astra-cpython-e-rust) · [Documentação](#documentação-da-astra) · [Código-fonte](Astra-Lang/)
 
 ## Baixar Astra
 
@@ -38,7 +38,7 @@ Use **Runtime** para executar scripts com o mesmo motor da edição completa. Es
 
 Os instaladores são experimentais e não têm assinatura de distribuidor. Consulte o [guia de instalação, verificação e atualização](Astra-Lang/docs/INSTALACAO.md).
 
-### Experimente as novidades do PR #20
+### Experimente os métodos e diálogos
 
 A edição Language inclui os [exemplos de métodos e janelas](Astra-Lang/docs/METODOS_E_JANELAS.md). No PowerShell, dentro da pasta instalada, use estes comandos.
 
@@ -48,6 +48,42 @@ A edição Language inclui os [exemplos de métodos e janelas](Astra-Lang/docs/M
 ```
 
 O primeiro exemplo imprime `55`. O segundo abre uma janela com as ações **Aprovar** e **Revisar** e requer Tcl/Tk 8.6 ou superior. No Linux ou macOS, use `./astra` no lugar de `.\astra.exe`.
+
+## Últimas cinco versões
+
+| Versão em desenvolvimento | Principais mudanças |
+| --- | --- |
+| **0.12.0** | AstraNum, SQLite com objetos, diálogos Tk, somas em lotes e JIT opcional com Cranelift |
+| **0.11.0** | Atualização e restauração de instalações, projeções com índices de linha compactos |
+| **0.10.0** | Métodos de classe, fábricas herdadas com `super()` e campos mais compactos |
+| **0.9.0** | Compreensões, consultas, operações vetoriais e laços paralelos isolados |
+| **0.8.0** | Declarações com `vars:`, valor padrão com `??`, encadeamento com `|>` e expressões multilinha |
+
+[Histórico completo](Astra-Lang/CHANGELOG.md) · [Exemplos de classes, SQLite e API](Astra-Lang/docs/APLICACOES.md)
+
+## Desempenho da Astra, CPython e Rust
+
+As medições comparam revisões da **0.12.0-dev**. Cada linha usa 10 milhões de iterações no mesmo computador. Os tempos são medianas em milissegundos e incluem a inicialização do processo. Quanto menor, melhor.
+
+Os [ZIPs](#baixar-astra) usam a compilação padrão sem JIT. O [comparador](Astra-Lang/tools/performance.py) aceita `--batches` para medir listas e métodos com essa configuração.
+
+### JIT opcional na revisão #24
+
+| Operação | Astra #23 | Astra #24 com JIT ativo | CPython 3.15.3 | Rust 1.100.1 | Ganho sobre #23 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Função de um argumento | 354,355 | 17,510 | 1.658,198 | 5,997 | 20,24× |
+| Função de três argumentos | 781,689 | 17,253 | 1.681,945 | 7,664 | 45,31× |
+
+No segundo caso, o CPython levou 97,49 vezes o tempo da Astra e a Astra levou 2,25 vezes o tempo do Rust. A VM compilou uma função pura de inteiros. Leituras de métodos com três classes ficaram 3,3% mais lentas em um teste separado. Os ganhos dependem do programa.
+
+Para repetir o exemplo com JIT, execute na pasta `Astra-Lang` em Linux x64.
+
+```bash
+cargo build --release --locked -p astra --features jit
+./target/release/astra run examples/reducao_jit.astra --jit --stats
+```
+
+[Resultados, limites e metodologia do JIT](Astra-Lang/docs/DESEMPENHO_JIT.md) · [Memória e desempenho da VM](Astra-Lang/docs/MEMORIA.md)
 
 ## Documentação da Astra
 

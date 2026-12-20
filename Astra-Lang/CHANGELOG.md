@@ -2,6 +2,12 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Execução e distribuição · PRs #22 a #25
+
+- O parser usa menos memória e a VM reconhece reduções aritméticas, atualizações de listas e métodos simples. Quando as duas operações do lote são somas inteiras, a VM escolhe a operação antes do laço e verifica cada resultado antes de gravar o lote.
+- A compilação opcional com Cranelift permite executar reduções compatíveis com `--jit`. A [comparação com CPython e Rust](docs/DESEMPENHO_JIT.md) descreve os limites.
+- Os nove pacotes usam a compilação padrão. Language inclui o exemplo de redução, o gráfico e as amostras da comparação com JIT. O número continua 0.12.0-dev. Instale em outra pasta.
+
 ### Métodos e janelas · 20/12/2026
 
 - A VM memoriza até três resoluções por entrada de método e dispensa essa tabela em programas sem classes.

@@ -44,17 +44,17 @@ Para macOS o sufixo é darwin-arm64.run. Para o interpretador troque Language po
 
 ## Instalar ao lado da prévia anterior
 
-Se já instalou a 0.12.0-dev do PR #17, use uma pasta nova. A opção `--upgrade` exige uma versão mais recente e o número desta prévia continua o mesmo. Para a edição Language no Windows, extraia o ZIP e abra o PowerShell na pasta do instalador.
+Se já instalou a 0.12.0-dev do PR #17 ou #20, use uma pasta nova. A opção `--upgrade` exige uma versão mais recente e o número desta prévia continua o mesmo. Para a edição Language no Windows, extraia o ZIP e abra o PowerShell na pasta do instalador.
 
 ```powershell
-$dest = "$env:LOCALAPPDATA\Programs\Astra-Language-PR20"
+$dest = "$env:LOCALAPPDATA\Programs\Astra-Language-Lotes"
 .\Astra-Language-0.12.0-dev-win32-x86_64.exe --dest $dest
 .\Astra-Language-0.12.0-dev-win32-x86_64.exe --verify --dest $dest
 Set-Location $dest
 .\astra.exe run examples/metodos.astra
 ```
 
-No Linux ou no macOS, use `--dest "$HOME/.local/opt/Astra-Language-PR20"` ao executar o instalador da sua plataforma. Para Runtime, troque Language por Runtime no arquivo e no destino. Os exemplos completos acompanham a edição Language. Extraia o pacote portátil Python em uma pasta vazia.
+No Linux ou no macOS, use `--dest "$HOME/.local/opt/Astra-Language-Lotes"` ao executar o instalador da sua plataforma. Para Runtime, troque Language por Runtime no arquivo e no destino. Os exemplos completos acompanham a edição Language. Extraia o pacote portátil Python em uma pasta vazia.
 
 ## Destino e remoção
 

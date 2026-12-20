@@ -17,7 +17,7 @@ Os três ZIPs de cada sistema ficam em `target/packages/`. Language e Runtime co
 
 ## Publicação e integridade
 
-O [fluxo Astra ZIP](https://github.com/brunokamino/Portofolio/actions/workflows/astra-zip.yml) separa os artefatos por sistema. Para publicar uma nova prévia, execute o fluxo manualmente em `main`. A publicação exige os nove arquivos das três plataformas e gera `SHA256SUMS`. Compare a linha do ZIP baixado com a saída de `Get-FileHash arquivo.zip -Algorithm SHA256` no PowerShell ou `shasum -a 256 arquivo.zip` no macOS e Linux.
+O [fluxo Astra ZIP](https://github.com/brunokamino/Portofolio/actions/workflows/astra-zip.yml) separa os artefatos por sistema. O merge de `astra-release/astra-0.12.0-dev-batches` em `main` publica a prévia `astra-0.12.0-dev-batches`. Uma execução manual em `main` usa uma tag própria por execução. Os ZIPs usam a compilação padrão sem JIT. A publicação exige os nove arquivos das três plataformas e gera `SHA256SUMS`. Compare a linha do ZIP baixado com a saída de `Get-FileHash arquivo.zip -Algorithm SHA256` no PowerShell ou `shasum -a 256 arquivo.zip` no macOS e Linux.
 
 ## Construção e verificação por plataforma
 

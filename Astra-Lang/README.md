@@ -123,14 +123,15 @@ A primeira versão já fazia essa conta. Hoje a máquina virtual também gerenci
 - **Acompanhar o projeto** · [Consultar as mudanças por versão](CHANGELOG.md) e [ver os planos para a versão 1.0](docs/ROADMAP.md).
 
 <details>
-<summary><strong>Como a linguagem evoluiu da 0.9 até a 0.12?</strong></summary>
+<summary><strong>Como a linguagem evoluiu da 0.8 até a 0.12?</strong></summary>
 
 | Versão | Novidades |
 | --- | --- |
-| **0.12** | [AstraNum](docs/ASTRANUM.md), [objetos e consultas SQLite](docs/OBJETOS32.md), verificação de tipos e [leitura em lotes](docs/NATIVAS.md) |
+| **0.12** | Somas em lotes, JIT opcional, [AstraNum](docs/ASTRANUM.md), [objetos e consultas SQLite](docs/OBJETOS32.md), verificação de tipos e [leitura em lotes](docs/NATIVAS.md) |
 | **0.11** | [Atualização e restauração de instalações](docs/INSTALACAO.md) e métodos de classe em laços paralelos |
 | **0.10** | [Métodos de classe, herança e armazenamento compacto de campos](docs/F15.md) |
 | **0.9** | [Consultas, operações vetoriais e laços paralelos](docs/ASTRA_09.md) |
+| **0.8** | Declarações com `vars:`, valor padrão com `??` e encadeamento com `|>` |
 
 </details>
 
