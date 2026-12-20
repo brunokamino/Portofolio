@@ -3,5 +3,7 @@
 
 /validation/playground.rs
 /.astra-packages/
+astra.lock.busy
+.astra-lock-*.tmp
 
 __pycache__/

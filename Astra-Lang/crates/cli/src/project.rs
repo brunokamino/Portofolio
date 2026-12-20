@@ -12,7 +12,11 @@ pub fn new(name: &str, gui: bool) -> Result<(), String> {
     let manifest = serde_json::json!({"format": 1, "gui": gui});
     fs::write(root.join("astra.json"), manifest.to_string()).map_err(err)?;
     fs::write(root.join("astra.lock"), "{}\n").map_err(err)?;
-    fs::write(root.join(".gitignore"), ".astra-packages/\n*.astc\ndist/\n").map_err(err)?;
+    fs::write(
+        root.join(".gitignore"),
+        ".astra-packages/\nastra.lock.busy\n.astra-lock-*.tmp\n*.astc\ndist/\n",
+    )
+    .map_err(err)?;
     let code = if gui {
         include_str!("../../../examples/dialogos/cadastro.astra")
     } else {
