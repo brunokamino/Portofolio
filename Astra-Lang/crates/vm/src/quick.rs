@@ -341,7 +341,8 @@ impl Cache {
             .iter()
             .take(1024)
             .map(|f| {
-                if f.generator || f.arity != 1 || f.code.len() > 16 {
+                if f.generator || f.arity != 1 || f.code.len() > 16
+                    || !f.parameter_types.is_empty() || f.result_type.is_some() || !f.defaults.is_empty() {
                     return None;
                 }
                 let [Instruction {
@@ -396,7 +397,7 @@ impl Cache {
             _ => None,
         }
     }
-    // No heap allocation, frame transfer or observable host work inside a batch.
+    // Native compilation and plan creation may allocate host memory. No user callbacks.
     // A bounded batch returns regularly to the ordinary VM safe point.
     #[inline(never)]
     pub fn batch(&mut self, vm: &mut Vm<'_>, instructions: &mut u64, methods: &[MethodCache]) {
@@ -861,6 +862,28 @@ impl Cache {
                     stack[len - 2] = Value::Int(n);
                 }
                 Op::ForGlobal(slot, exit) | Op::ForLocal(slot, exit) => {
+                    // Keep list iteration in the dispatcher batch, re-reading the
+                    // current length and item after every possible mutation.
+                    if let Some(Value::Iterator(it @ IteratorValue::List { .. })) = stack.last_mut() {
+                        match vm.heap.next_item(it) {
+                            Ok(Some(v)) => {
+                                if matches!(op, Op::ForGlobal(..)) {
+                                    vm.globals[slot] = Some(v);
+                                } else {
+                                    frame.locals[slot] = Some(v);
+                                }
+                                cost += 1;
+                                ip += 1;
+                                continue;
+                            }
+                            Ok(None) => {
+                                ip = exit;
+                                cost += 1;
+                                break;
+                            }
+                            Err(_) => break,
+                        }
+                    }
                     let Some(Value::Iterator(IteratorValue::Range(it))) = stack.last_mut() else {
                         break;
                     };

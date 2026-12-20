@@ -197,3 +197,9 @@ fn nursery_matches_major_collection() {
     assert!(stats.heap.minor_collections > 0);
     assert_eq!(out, b"4999\n");
 }
+
+#[test]
+fn list_iteration_observes_mutation_and_nested_loops() {
+    compare("a = [1,2,3]\nt = 0\nfor i in range(500):\n    for x in a:\n        t = t + x\n        a[2] = i\nprint(t,x)\n", false);
+    compare("def f(items):\n    t = 0\n    for i in range(400):\n        for x in items:\n            t = t + x\n    return t\nprint(f([1,2,3]), f([]))\n",false);
+}

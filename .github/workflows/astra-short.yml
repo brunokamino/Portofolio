@@ -1,0 +1,45 @@
+name: Astra short workloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [astra/jit-estabilidade]
+permissions:
+  contents: read
+jobs:
+  short:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: Astra-Lang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 17c946d12aa4c5570a7871ef4abfb7530bb899de
+          path: previous
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: |
+          cargo fmt --all
+          cargo test -p astra --locked --test range_fast
+          cargo build --locked --release -p astra --manifest-path ../previous/Astra-Lang/Cargo.toml
+          cargo build --locked --release -p astra
+          ext=""
+          if [[ "$RUNNER_OS" = "Windows" ]]; then ext=".exe"; fi
+          old="../previous/Astra-Lang/target/release/astra$ext"
+          python tools/measure_methods.py "$old" "target/release/astra$ext"
+          python tools/benchmark.py --runs 21 --skip-build --baseline-exe "$old" --json target/short.json > target/short.txt || test -f target/short.json
+          python -c 'import gzip,base64; print("SHORT", base64.b64encode(gzip.compress(open("target/short.json","rb").read())).decode())'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: short-${{ matrix.os }}
+          path: Astra-Lang/target/short.json
