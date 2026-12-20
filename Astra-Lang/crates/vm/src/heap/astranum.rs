@@ -555,6 +555,24 @@ mod dense_tests {
         };
         assert_eq!(data.as_ptr(), ptr);
         assert_eq!(data, &[0.0; 4]);
+        heap.store_array(b);
+        heap.collect(std::iter::empty());
+        let smaller = Shape { cols: 2, ..shape };
+        let mut c = heap.reserve_array(smaller, true, &mut None).unwrap();
+        c.put(1, V::Float(7.0)).unwrap();
+        let Data::Float(short) = &c.data else {
+            unreachable!()
+        };
+        assert_eq!(short.as_ptr(), ptr);
+        assert_eq!(short.len(), 2);
+        heap.store_array(c);
+        heap.collect(std::iter::empty());
+        let d = heap.reserve_array(shape, true, &mut None).unwrap();
+        let Data::Float(full) = &d.data else {
+            unreachable!()
+        };
+        assert_eq!(full.as_ptr(), ptr);
+        assert_eq!(full, &[0.0; 4]);
     }
 
     #[test]

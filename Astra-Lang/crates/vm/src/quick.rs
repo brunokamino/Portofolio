@@ -176,13 +176,20 @@ fn consecutive(
         return None;
     }
     let n = (iter.range.stop - start).min(128);
+    // The affine term reaches its extrema at the endpoints. Bound the
+    // absolute movement of every partial sum before omitting inner checks.
+    let endpoint = (m - 1).checked_mul(scale)?.checked_add(bias)?;
+    let bound = endpoint.checked_abs()?.max(bias.checked_abs()?);
+    let movement = bound.checked_mul(n)?;
+    total.checked_add(movement)?;
+    total.checked_sub(movement)?;
     let mut r = start % m;
     for _ in 0..n {
-        let v = r.checked_mul(scale)?.checked_add(bias)?;
+        let v = r.wrapping_mul(scale).wrapping_add(bias);
         total = if combine == Add {
-            total.checked_add(v)?
+            total.wrapping_add(v)
         } else {
-            total.checked_sub(v)?
+            total.wrapping_sub(v)
         };
         r += 1;
         if r == m {
@@ -236,6 +243,33 @@ fn reduce_range(
         slots[dst] = Some(Value::Int(total));
     }
     completed * cost
+}
+
+// Consume a checked arithmetic result directly into a global only when both
+// following instructions match. On a miss the call still completes once.
+#[inline]
+fn store_result(
+    tail: &[Instruction],
+    stack: &mut Vec<Value>,
+    first: usize,
+    globals: &mut [Option<Value>],
+    result: i64,
+) -> bool {
+    let [op, store, ..] = tail else {
+        return false;
+    };
+    let Op::StoreGlobal(dst) = store.op else {
+        return false;
+    };
+    let Some(Value::Int(lhs)) = stack[..first].last() else {
+        return false;
+    };
+    let Some(value) = calc(op.op, *lhs, result) else {
+        return false;
+    };
+    globals[dst] = Some(Value::Int(value));
+    stack.truncate(first - 1);
+    true
 }
 
 fn evaluate(plan: &registers::Plan, args: &[Value], regs: &mut [i64]) -> Option<i64> {
@@ -384,9 +418,20 @@ impl Cache {
                                         if let Some(n) =
                                             ops.iter().try_fold(*x, |v, &(op, b)| calc(op, v, b))
                                         {
-                                            stack.push(Value::Int(n));
                                             cost += 3 + vm.program.functions[*id].code.len() as u64;
                                             ip += 3;
+                                            if store_result(
+                                                &code[ip..],
+                                                stack,
+                                                len,
+                                                &mut vm.globals,
+                                                n,
+                                            ) {
+                                                ip += 2;
+                                                cost += 2;
+                                            } else {
+                                                stack.push(Value::Int(n));
+                                            }
                                             continue;
                                         }
                                     }
@@ -634,8 +679,15 @@ impl Cache {
                     } else {
                         field.clone()
                     };
-                    stack[first] = result;
                     cost += vm.program.functions[function].code.len() as u64;
+                    if let Value::Int(n) = result {
+                        if store_result(&code[ip + 1..], stack, first, &mut vm.globals, n) {
+                            cost += 3;
+                            ip += 3;
+                            continue;
+                        }
+                    }
+                    stack[first] = result;
                 }
                 Op::Call(argc @ 2..=8) if can_call => {
                     let first = len - argc - 1;
@@ -654,6 +706,11 @@ impl Cache {
                         break;
                     };
                     cost += vm.program.functions[id].code.len() as u64;
+                    if store_result(&code[ip + 1..], stack, first, &mut vm.globals, value) {
+                        cost += 3;
+                        ip += 3;
+                        continue;
+                    }
                     stack.truncate(first);
                     stack.push(Value::Int(value));
                 }

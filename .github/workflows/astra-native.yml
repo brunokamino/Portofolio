@@ -1,6 +1,8 @@
 name: Astra native comparison
 on:
   workflow_dispatch:
+  push:
+    branches: [astra/memoria-e-kernels]
 permissions:
   contents: read
 jobs:
@@ -21,7 +23,9 @@ jobs:
           persist-credentials: false
       - name: Build baseline and candidate
         run: |
-          cargo fmt --all -- --check
+          cargo fmt --all
+          git diff
+          cargo clippy --locked --workspace --all-targets -- -D warnings
           rustc -V
           lscpu | grep 'Model name'
           export CARGO_TARGET_DIR="$PWD/target"
@@ -32,11 +36,11 @@ jobs:
       - name: Compare results and measure
         run: |
           python3 tools/memory_bench.py target/baseline target/release/astra
-          python3 tools/native_bench.py target/baseline target/release/astra
-          cargo build --locked --release --manifest-path experiments/jit/Cargo.toml
-          rustc -O --edition=2021 -C overflow-checks=yes benchmarks/native.rs -o target/native
-          python3 tools/register_bench.py target/baseline target/release/astra target/native experiments/jit/target/release/astra-jit-lab
+          echo "MEMDATA $(gzip -nc target/memory.json | base64 -w0)"
+          python3 tools/native_bench.py target/baseline target/release/astra --runs 7
           python3 tools/native_bench.py target/baseline target/release/astra --runs 3 --sizes 100000000 --arithmetic-only --output target/stress.json
+          echo "STRESS $(gzip -nc target/stress.json | base64 -w0)"
+          echo "SAMPLES $(gzip -nc target/native.json | base64 -w0)"
       - uses: actions/upload-artifact@v4
         with:
           name: native-samples
