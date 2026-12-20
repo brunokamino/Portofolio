@@ -141,9 +141,9 @@ fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
 
 fn lanes(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
     #[cfg(target_arch = "x86_64")]
-    let offset = if dst.len() >= 4096 && std::is_x86_feature_detected!("avx") {
+    let offset = if dst.len() >= 256 && std::is_x86_feature_detected!("avx") {
         // SAFETY: AVX was detected at runtime. The slices are disjoint from dst.
-        unsafe { vector(op, a, b, dst) }
+        unsafe { vector(op, a, b, dst)? }
     } else {
         0
     };
@@ -156,7 +156,7 @@ fn lanes(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
         Op::Mul => pairs.for_each(|((d, x), y)| *d = x * y),
         _ => unreachable!(),
     }
-    if !all_finite(dst) {
+    if !all_finite(&dst[offset..]) {
         return Err("non-finite floating-point result".into());
     }
     Ok(())
@@ -164,9 +164,12 @@ fn lanes(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
-unsafe fn vector(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> usize {
+unsafe fn vector(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<usize> {
     use std::arch::x86_64::*;
     let n = a.len().min(b.len()).min(dst.len()) / 4 * 4;
+    let mut invalid = _mm256_setzero_pd();
+    let limit = _mm256_set1_pd(f64::MAX);
+    let sign = _mm256_set1_pd(-0.0);
     for i in (0..n).step_by(4) {
         // SAFETY: i..i+4 is in bounds in all slices. No alignment required.
         unsafe {
@@ -178,10 +181,16 @@ unsafe fn vector(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> usize {
                 Op::Mul => _mm256_mul_pd(x, y),
                 _ => unreachable!(),
             };
+            // Unordered or greater than MAX covers NaN and both infinities.
+            let abs = _mm256_andnot_pd(sign, z);
+            invalid = _mm256_or_pd(invalid, _mm256_cmp_pd::<_CMP_NLE_UQ>(abs, limit));
             _mm256_storeu_pd(dst.as_mut_ptr().add(i), z);
         }
     }
-    n
+    if _mm256_movemask_pd(invalid) != 0 {
+        return Err("non-finite floating-point result".into());
+    }
+    Ok(n)
 }
 
 fn contiguous(view: View<'_>, s: Shape) -> bool {
@@ -657,7 +666,10 @@ mod dense_tests {
             let mut v = vec![1.0; 1025];
             v[pos] = f64::NAN;
             assert!(!all_finite(&v));
+            let mut dst = vec![0.0; v.len()];
+            assert!(dense_float(Op::Add, &v, &v, &mut dst).is_err());
             v[pos] = f64::NEG_INFINITY;
+            assert!(dense_float(Op::Add, &v, &v, &mut dst).is_err());
             assert!(!all_finite(&v));
         }
         assert!(dense_float(Op::Mul, &[f64::MAX], &[2.0], &mut [0.0]).is_err());

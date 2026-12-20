@@ -6,8 +6,6 @@ on:
       - 'Astra-Lang/crates/**'
       - 'Astra-Lang/experiments/jit/**'
       - '.github/workflows/astra-jit.yml'
-  push:
-    branches: [astra/jit-vm-f01-f12]
 permissions:
   contents: read
 jobs:

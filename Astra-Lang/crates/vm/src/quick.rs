@@ -586,12 +586,10 @@ impl Cache {
                                         return None;
                                     }
                                     let key = vm.field_keys[field];
-                                    let Value::Int(x) = vm.heap.field_mut(receiver, key)? else {
-                                        return None;
-                                    };
+                                    let x = vm.heap.read_integer(receiver, key)?;
                                     match action {
-                                        Some((op, rhs)) => calc(op, *x, rhs),
-                                        None => Some(*x),
+                                        Some((op, rhs)) => calc(op, x, rhs),
+                                        None => Some(x),
                                     }
                                 };
                                 if let Some(n) = read() {

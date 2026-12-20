@@ -536,6 +536,19 @@ impl Heap {
     #[inline]
     pub(super) fn field_mut(&mut self, id: usize, key: usize) -> Option<&mut Value> {
         self.remember(id);
+        self.field_slot(id, key)
+    }
+
+    #[inline]
+    pub(super) fn read_integer(&mut self, id: usize, key: usize) -> Option<i64> {
+        match self.field_slot(id, key)? {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn field_slot(&mut self, id: usize, key: usize) -> Option<&mut Value> {
         let Object::Instance { fields, .. } = self.objects.get_mut(id)?.as_mut()? else {
             return None;
         };
