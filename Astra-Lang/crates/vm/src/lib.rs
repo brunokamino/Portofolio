@@ -1,3 +1,4 @@
+pub mod aot;
 mod automation;
 mod session;
 pub use session::Session;
@@ -228,6 +229,11 @@ impl<'a> Vm<'a> {
         self
     }
 
+    pub fn with_generational_gc(mut self) -> Self {
+        self.heap.enable_nursery();
+        self
+    }
+
     pub fn with_specialization(mut self, enabled: bool) -> Self {
         self.specialize = enabled;
         self
@@ -442,7 +448,7 @@ impl<'a> Vm<'a> {
         Ok(true)
     }
 
-    fn collect_roots(&mut self) {
+    fn collect_roots(&mut self, force: bool) {
         let roots = self
             .stack
             .iter()
@@ -452,7 +458,7 @@ impl<'a> Vm<'a> {
                     .iter()
                     .flat_map(|frame| frame.locals.iter().flatten().chain(frame.exit.root())),
             );
-        self.heap.collect(roots);
+        if force { self.heap.collect(roots); } else { self.heap.collect_auto(roots); }
     }
     fn execute(
         &mut self,
@@ -485,7 +491,7 @@ impl<'a> Vm<'a> {
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
             {
-                self.collect_roots();
+                self.collect_roots(self.object_limit.is_some());
                 if self
                     .object_limit
                     .is_some_and(|limit| self.heap.stats().live_objects > limit)
@@ -960,7 +966,7 @@ impl<'a> Vm<'a> {
                                 // on the stack and retry once after tracing every live view.
                                 if !retried && matches!(&result,Err(e) if e==heap::astranum::MEMORY)
                                 {
-                                    self.collect_roots();
+                                    self.collect_roots(true);
                                     self.remaining = original;
                                     retried = true;
                                     continue;

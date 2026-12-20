@@ -1,17 +1,27 @@
-name: Astra native smoke
+name: Astra native comparison
 on:
+  workflow_dispatch:
   push:
     branches: [astra/jit-vm-f01-f12]
 permissions:
   contents: read
 jobs:
-  jit:
+  measure:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: Astra-Lang
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - working-directory: Astra-Lang
+      - uses: actions/checkout@v4
+        with:
+          ref: 549de00f3fd276370aefabacd69345851aa25393
+          path: previous
+          persist-credentials: false
+      - name: Build baseline and candidate
         run: |
           cargo fmt --all
           python3 - <<'PY'
@@ -22,4 +32,32 @@ jobs:
           PY
           python3 tools/check_workspace.py
           cargo clippy --workspace --locked --features astra/jit --all-targets -- -D warnings
-          cargo test -p astra --locked --features jit --test jit --test range_fast -- --nocapture
+          rustc -V
+          lscpu | grep 'Model name'
+          export CARGO_TARGET_DIR="$PWD/target"
+          cargo build --locked --release -p astra --manifest-path ../previous/Astra-Lang/Cargo.toml
+          cp target/release/astra target/baseline
+          cargo clean --release -p astra-vm -p astra
+          cargo build --locked --release -p astra --features jit
+          printf 'def mix(x, y, z):\n    return x * y + z\n' > target/example.astra
+          python3 tools/astra_aot.py target/release/astra target/example.astra target/aot
+          test "$(target/aot 11 4 2)" = 46
+          if target/aot 9223372036854775807 2 1; then exit 1; fi
+      - name: Compare results and measure
+        run: |
+          python3 tools/native_bench.py target/baseline target/release/astra --runs 7 --jit
+          python3 tools/native_bench.py target/baseline target/release/astra --runs 3 --sizes 100000000 --arithmetic-only --jit --output target/stress.json
+          python3 tools/memory_bench.py target/baseline target/release/astra
+          python3 tools/measure_methods.py target/baseline target/release/astra
+          echo "MEMDATA $(gzip -nc target/memory.json | base64 -w0)"
+          echo "STRESS $(gzip -nc target/stress.json | base64 -w0)"
+          echo "SAMPLES $(gzip -nc target/native.json | base64 -w0)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-samples
+          path: |
+            Astra-Lang/target/native.json
+            Astra-Lang/target/stress.json
+            Astra-Lang/target/memory.json
+      - name: Workspace tests
+        run: cargo test --locked --workspace --release --features astra/jit

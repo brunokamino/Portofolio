@@ -283,22 +283,28 @@ fn store_result(
 }
 
 fn float_eval(plan: &registers::Plan, args: &[Value]) -> Option<f64> {
-    if args.len() != plan.arity { return None; }
+    if args.len() != plan.arity {
+        return None;
+    }
     let mut regs = [0.0; registers::SIZE];
     for (slot, arg) in regs.iter_mut().zip(args) {
         let Value::Float(x) = arg else { return None };
         *slot = *x;
     }
     for (i, step) in plan.steps.iter().enumerate() {
-        let registers::Step::Binary(op, x, y) = *step else { return None };
+        let registers::Step::Binary(op, x, y) = *step else {
+            return None;
+        };
         let z = match op {
             Op::Add => regs[x] + regs[y],
             Op::Sub => regs[x] - regs[y],
             Op::Mul => regs[x] * regs[y],
             _ => return None,
         };
-        if !z.is_finite() { return None; }
-        regs[args.len()+i] = z;
+        if !z.is_finite() {
+            return None;
+        }
+        regs[args.len() + i] = z;
     }
     Some(regs[plan.result])
 }
@@ -779,7 +785,9 @@ impl Cache {
                         break;
                     };
                     if matches!(stack[first + 1], Value::Float(_)) {
-                        let Some(v) = float_eval(plan, &stack[first + 1..]) else { break };
+                        let Some(v) = float_eval(plan, &stack[first + 1..]) else {
+                            break;
+                        };
                         stack.truncate(first);
                         stack.push(Value::Float(v));
                         cost += vm.program.functions[id].code.len() as u64;
@@ -827,7 +835,12 @@ impl Cache {
                                 break;
                             }
                         }
-                        if frame.function.is_none() && matches!(code.get(ip + 3).map(|ins| ins.op), Some(Op::GetAttr(_) | Op::Mod)) {
+                        if frame.function.is_none()
+                            && matches!(
+                                code.get(ip + 3).map(|ins| ins.op),
+                                Some(Op::GetAttr(_) | Op::Mod)
+                            )
+                        {
                             let access = batches::Access {
                                 methods,
                                 plans: &self.plans,
@@ -835,9 +848,9 @@ impl Cache {
                                 guarded: &vm.guarded_writes,
                             };
                             let n = if code[ip + 3].op == Op::Mod {
-                                batches::list(vm.program,ip,&mut vm.globals,&mut vm.heap,it)
+                                batches::list(vm.program, ip, &mut vm.globals, &mut vm.heap, it)
                             } else if can_call {
-                                access.object(vm.program,ip,&mut vm.globals,&mut vm.heap,it)
+                                access.object(vm.program, ip, &mut vm.globals, &mut vm.heap, it)
                             } else {
                                 None
                             };

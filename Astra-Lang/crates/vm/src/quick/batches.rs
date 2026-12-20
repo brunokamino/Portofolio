@@ -10,26 +10,65 @@ fn bounds(it: &RangeIterator) -> Option<(i64, i64)> {
     Some((start, it.range.stop.min(start.saturating_add(256))))
 }
 
-pub(super) fn list(p: &Program, ip: usize, globals: &mut [Option<Value>], heap: &mut Heap, it: &mut RangeIterator) -> Option<u64> {
+pub(super) fn list(
+    p: &Program,
+    ip: usize,
+    globals: &mut [Option<Value>],
+    heap: &mut Heap,
+    it: &mut RangeIterator,
+) -> Option<u64> {
     use Op::*;
     let code = p.code.get(ip..)?.get(..16)?;
-    let (ForGlobal(i, _), LoadGlobal(src), Constant(m), StoreGlobal(j), IndexGlobals(a, b), Constant(k), LoadGlobal(t)) =
-        (code[0].op, code[1].op, code[2].op, code[4].op, code[5].op, code[6].op, code[11].op) else {
-            return None;
-        };
-    if i != src || b != j || i == j || i == a || i == t || j == a || j == t || a == t
-        || code[3].op != Mod || code[8].op != LoadGlobal(a) || code[9].op != LoadGlobal(b)
-        || code[10].op != StoreIndex || code[12].op != IndexGlobals(a,b)
-        || code[14].op != StoreGlobal(t) || code[15].op != Jump(ip) {
+    let (
+        ForGlobal(i, _),
+        LoadGlobal(src),
+        Constant(m),
+        StoreGlobal(j),
+        IndexGlobals(a, b),
+        Constant(k),
+        LoadGlobal(t),
+    ) = (
+        code[0].op,
+        code[1].op,
+        code[2].op,
+        code[4].op,
+        code[5].op,
+        code[6].op,
+        code[11].op,
+    )
+    else {
+        return None;
+    };
+    if i != src
+        || b != j
+        || i == j
+        || i == a
+        || i == t
+        || j == a
+        || j == t
+        || a == t
+        || code[3].op != Mod
+        || code[8].op != LoadGlobal(a)
+        || code[9].op != LoadGlobal(b)
+        || code[10].op != StoreIndex
+        || code[12].op != IndexGlobals(a, b)
+        || code[14].op != StoreGlobal(t)
+        || code[15].op != Jump(ip)
+    {
         return None;
     }
-    let (Value::Int(divisor), Value::Int(delta)) = (&p.constants[m], &p.constants[k]) else { return None };
-    let (Some(Value::List(id)), Some(Value::Int(mut total))) = (&globals[a], globals[t].clone()) else { return None };
+    let (Value::Int(divisor), Value::Int(delta)) = (&p.constants[m], &p.constants[k]) else {
+        return None;
+    };
+    let (Some(Value::List(id)), Some(Value::Int(mut total))) = (&globals[a], globals[t].clone())
+    else {
+        return None;
+    };
     let len = usize::try_from(*divisor).ok()?;
     if !(1..=64).contains(&len) {
         return None;
     }
-    let (start,end) = bounds(it)?;
+    let (start, end) = bounds(it)?;
     let items = heap.list_mut(*id).ok()?.get_mut(..len)?;
     let mut packed = [0i64; 64];
     for (slot, item) in packed.iter_mut().zip(items.iter()) {
@@ -66,33 +105,69 @@ pub(super) struct Access<'a> {
 }
 
 impl Access<'_> {
-    pub fn object(&self, p: &Program, ip: usize, globals: &mut [Option<Value>], heap: &mut Heap, it: &mut RangeIterator) -> Option<u64> {
+    pub fn object(
+        &self,
+        p: &Program,
+        ip: usize,
+        globals: &mut [Option<Value>],
+        heap: &mut Heap,
+        it: &mut RangeIterator,
+    ) -> Option<u64> {
         use Op::*;
         let code = p.code.get(ip..)?.get(..11)?;
-        let (ForGlobal(i,_), LoadGlobal(t), LoadGlobal(a), GetAttr(method), Constant(k)) =
-            (code[0].op, code[1].op, code[2].op, code[3].op, code[5].op) else { return None };
-        if i == a || t == a || i == t || code[4].op != LoadGlobal(i) || code[6].op != Mod || code[7].op != Call(1)
-            || code[9].op != StoreGlobal(t) || code[10].op != Jump(ip) || self.guarded.get(method) == Some(&true) {
+        let (ForGlobal(i, _), LoadGlobal(t), LoadGlobal(a), GetAttr(method), Constant(k)) =
+            (code[0].op, code[1].op, code[2].op, code[3].op, code[5].op)
+        else {
+            return None;
+        };
+        if i == a
+            || t == a
+            || i == t
+            || code[4].op != LoadGlobal(i)
+            || code[6].op != Mod
+            || code[7].op != Call(1)
+            || code[9].op != StoreGlobal(t)
+            || code[10].op != Jump(ip)
+            || self.guarded.get(method) == Some(&true)
+        {
             return None;
         }
-        let Some(Value::Instance(id)) = globals[a] else { return None };
-        let Some(Value::Int(mut total)) = globals[t] else { return None };
-        let Value::Int(m) = p.constants[k] else { return None };
-        if m <= 0 { return None; }
+        let Some(Value::Instance(id)) = globals[a] else {
+            return None;
+        };
+        let Some(Value::Int(mut total)) = globals[t] else {
+            return None;
+        };
+        let Value::Int(m) = p.constants[k] else {
+            return None;
+        };
+        if m <= 0 {
+            return None;
+        }
         let (class, shadow) = heap.instance_attr(id, self.keys[method]).ok()?;
-        if shadow.is_some() { return None; }
+        if shadow.is_some() {
+            return None;
+        }
         let function = MethodCache::get(self.methods, method, class)?;
-        let Some(Method::Arithmetic(field, op, true)) = *self.plans.get(function)? else { return None };
-        if self.guarded.get(field) == Some(&true) { return None; }
-        let (start,end) = bounds(it)?;
-        let Value::Int(slot) = heap.field_mut(id, self.keys[field])? else { return None };
+        let Some(Method::Arithmetic(field, op, true)) = *self.plans.get(function)? else {
+            return None;
+        };
+        if self.guarded.get(field) == Some(&true) {
+            return None;
+        }
+        let (start, end) = bounds(it)?;
+        let Value::Int(slot) = heap.field_mut(id, self.keys[field])? else {
+            return None;
+        };
         let mut x = *slot;
         let mut r = start % m;
         for _ in start..end {
             x = calc(op, x, r)?;
             total = calc(code[8].op, total, x)?;
             r += 1;
-            if r == m { r = 0; }
+            if r == m {
+                r = 0;
+            }
         }
         *slot = x;
         globals[t] = Some(Value::Int(total));

@@ -112,7 +112,34 @@ fn all_finite(values: &[f64]) -> bool {
 
 #[inline(never)]
 fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
-    let pairs = dst.iter_mut().zip(a).zip(b);
+    if dst.len() >= 262144 {
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        if workers > 1 {
+            let width = dst.len().div_ceil(workers);
+            return std::thread::scope(|scope| {
+                let mut jobs = Vec::new();
+                for ((part, x), y) in dst.chunks_mut(width).zip(a.chunks(width)).zip(b.chunks(width)) {
+                    jobs.push(std::thread::Builder::new().spawn_scoped(scope, move || lanes(op,x,y,part)).map_err(|_| "AstraNum worker unavailable")?);
+                }
+                for job in jobs {
+                    job.join().map_err(|_| "AstraNum worker failed")??;
+                }
+                Ok(())
+            });
+        }
+    }
+    lanes(op, a, b, dst)
+}
+
+fn lanes(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
+    #[cfg(target_arch = "x86_64")]
+    let offset = if dst.len() >= 4096 && std::is_x86_feature_detected!("avx") {
+        // SAFETY: AVX was detected at runtime. The slices are disjoint from dst.
+        unsafe { vector(op, a, b, dst) }
+    } else { 0 };
+    #[cfg(not(target_arch = "x86_64"))]
+    let offset = 0;
+    let pairs = dst[offset..].iter_mut().zip(&a[offset..]).zip(&b[offset..]);
     match op {
         Op::Add => pairs.for_each(|((d, x), y)| *d = x + y),
         Op::Sub => pairs.for_each(|((d, x), y)| *d = x - y),
@@ -123,6 +150,28 @@ fn dense_float(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> Result<()> {
         return Err("non-finite floating-point result".into());
     }
     Ok(())
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx")]
+unsafe fn vector(op: Op, a: &[f64], b: &[f64], dst: &mut [f64]) -> usize {
+    use std::arch::x86_64::*;
+    let n = a.len().min(b.len()).min(dst.len()) / 4 * 4;
+    for i in (0..n).step_by(4) {
+        // SAFETY: i..i+4 is in bounds in all slices. No alignment required.
+        unsafe {
+            let x = _mm256_loadu_pd(a.as_ptr().add(i));
+            let y = _mm256_loadu_pd(b.as_ptr().add(i));
+            let z = match op {
+                Op::Add => _mm256_add_pd(x,y),
+                Op::Sub => _mm256_sub_pd(x,y),
+                Op::Mul => _mm256_mul_pd(x,y),
+                _ => unreachable!(),
+            };
+            _mm256_storeu_pd(dst.as_mut_ptr().add(i), z);
+        }
+    }
+    n
 }
 
 fn contiguous(view: View<'_>, s: Shape) -> bool {
@@ -584,7 +633,7 @@ mod dense_tests {
     #[test]
     fn dense_float_checks_tail_and_non_finite_results() {
         for op in [Op::Add, Op::Sub, Op::Mul] {
-            for n in [0, 1, 3, 17, 1025] {
+            for n in [0, 1, 3, 17, 1025, 4097, 262147] {
                 let mut dst = vec![0.0; n];
                 let a: Vec<_> = (0..n).map(|i| i as f64 - 2.5).collect();
                 dense_float(op, &a, &vec![2.0; n], &mut dst).unwrap();
