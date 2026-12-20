@@ -31,12 +31,20 @@ impl Session {
     }
 
     fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
-        self.child.stdin.as_mut().unwrap().write_all(bytes).map_err(err)
+        self.child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(bytes)
+            .map_err(err)
     }
 
     fn receive(&mut self) -> Result<String, String> {
         let mut line = String::new();
-        (&mut self.output).take(2 * CAP as u64).read_line(&mut line).map_err(err)?;
+        (&mut self.output)
+            .take(2 * CAP as u64)
+            .read_line(&mut line)
+            .map_err(err)?;
         if !line.ends_with('\n') {
             return Err("AstraUI unavailable: check Tk, display and form size".into());
         }
@@ -45,13 +53,17 @@ impl Session {
 }
 
 fn string(v: &Value) -> Result<&str, String> {
-    v.as_str().filter(|s| !s.contains('\0')).ok_or_else(|| "expected UI text".into())
+    v.as_str()
+        .filter(|s| !s.contains('\0'))
+        .ok_or_else(|| "expected UI text".into())
 }
 fn encode(s: &str) -> String {
     format!(":{}", STANDARD.encode(s))
 }
 fn decode(s: &str) -> Result<String, String> {
-    let data = STANDARD.decode(s.strip_prefix(':').ok_or("invalid UI response")?).map_err(err)?;
+    let data = STANDARD
+        .decode(s.strip_prefix(':').ok_or("invalid UI response")?)
+        .map_err(err)?;
     String::from_utf8(data).map_err(err)
 }
 
@@ -59,11 +71,19 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
     let form: Value = serde_json::from_str(spec).map_err(err)?;
     let fields = form["fields"].as_array().ok_or("expected fields")?;
     check(fields.len(), 64)?;
-    let mut request = format!("{} {} {}\n", encode(string(&form["title"])?), encode(string(&form["ok"])?), encode(string(&form["cancel"])?));
+    let mut request = format!(
+        "{} {} {}\n",
+        encode(string(&form["title"])?),
+        encode(string(&form["ok"])?),
+        encode(string(&form["cancel"])?)
+    );
     let mut keys = Vec::new();
     for field in fields {
         let kind = string(&field["kind"])?;
-        if !matches!(kind, "label" | "input" | "text" | "check" | "select" | "password") {
+        if !matches!(
+            kind,
+            "label" | "input" | "text" | "check" | "select" | "password"
+        ) {
             return Err("unknown UI control".into());
         }
         if kind != "label" {
@@ -73,7 +93,12 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
             }
             keys.push((key, kind));
         }
-        request.push_str(&format!("{} {} {}", kind, encode(string(&field["label"])?), encode(string(&field["value"])?)));
+        request.push_str(&format!(
+            "{} {} {}",
+            kind,
+            encode(string(&field["label"])?),
+            encode(string(&field["value"])?)
+        ));
         if kind == "select" {
             let options = field["options"].as_array().ok_or("expected choices")?;
             if options.is_empty() || options.len() > 500 || !options.contains(&field["value"]) {
@@ -100,7 +125,14 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
             let mut values = serde_json::Map::new();
             for (key, kind) in keys {
                 let v = decode(parts.next().ok_or("missing UI value")?)?;
-                values.insert(key.to_owned(), if kind == "check" { json!(v == "1") } else { Value::String(v) });
+                values.insert(
+                    key.to_owned(),
+                    if kind == "check" {
+                        json!(v == "1")
+                    } else {
+                        Value::String(v)
+                    },
+                );
             }
             Value::Object(values)
         }

@@ -1,0 +1,53 @@
+"""Exercise project lifecycle and copy release away from all sources."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+exe = Path(sys.argv[1]).resolve()
+with tempfile.TemporaryDirectory() as root:
+    cwd = Path(root)
+
+    def run(*args, ok=True):
+        result = subprocess.run([exe, *args], cwd=cwd, capture_output=True, timeout=15)
+        assert (result.returncode == 0) == ok, (args, result.stdout, result.stderr)
+        return result.stdout.decode().strip()
+
+    run("new", "Tela", "--gui")
+    run("check", "Tela/main.astra")
+    run("new", "Demo")
+    run("new", "Demo", ok=False)
+    cwd /= "Demo"
+    run("test")
+    (cwd / "test_fail.astra").write_text('raise ValueError("failure")\n')
+    run("test", ok=False)
+    (cwd / "test_fail.astra").unlink()
+    module = cwd / "vendor" / "taxas.astra"
+    module.write_text("def total(n):\n    return n + 1\n")
+    run("add", "vendor/taxas.astra")
+    run("add", "vendor/taxas.astra", ok=False)
+    assert "taxas" in run("list")
+    (cwd / "main.astra").write_text("import taxas\nprint(taxas.total(41))\n")
+    assert run("run") == "42"
+    run("check")
+    run("build")
+    shutil.rmtree(cwd / ".astra-packages")
+    run("install")
+    run("verify")
+    module.write_text("def total(n):\n    return n + 2\n")
+    run("verify", ok=False)
+    run("package", "dist", ok=False)
+    run("update", "taxas")
+    run("verify")
+    assert run("run") == "43"
+    run("package", "dist")
+    run("package", "dist", ok=False)
+    run("remove", "taxas")
+    run("run", ok=False)
+    target = cwd.parent / "Entrega final"
+    shutil.move(cwd / "dist", target)
+    shutil.rmtree(cwd)
+    command = [str(target / "Start.command")] if sys.platform != "win32" else ["cmd", "/c", "Start.cmd"]
+    assert subprocess.check_output(command, cwd=target, timeout=10).strip() == b"43"
+    print("PASS offline packages, updates, tests and relocated app")
