@@ -67,19 +67,39 @@ fn decode(s: &str) -> Result<String, String> {
     String::from_utf8(data).map_err(err)
 }
 
+fn number(v: &Value, default: u64, min: u64, max: u64) -> Result<u64, String> {
+    if v.is_null() {
+        return Ok(default);
+    }
+    v.as_u64()
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| format!("expected UI integer in {min}..={max}"))
+}
+
 pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String, String> {
     let form: Value = serde_json::from_str(spec).map_err(err)?;
     let fields = form["fields"].as_array().ok_or("expected fields")?;
     check(fields.len(), 64)?;
     let mut request = format!(
-        "{} {} {}\n",
+        "{} {} {}",
         encode(string(&form["title"])?),
         encode(string(&form["ok"])?),
         encode(string(&form["cancel"])?)
     );
+    let width = number(&form["width"], 460, 320, 1920)?;
+    let padding = number(&form["padding"], 18, 0, 64)?;
+    request.push_str(&format!(" {width} {padding}\n"));
     let mut keys = Vec::new();
     for field in fields {
         let kind = string(&field["kind"])?;
+        if kind == "tab" {
+            let title = string(&field["label"])?;
+            if title.trim().is_empty() {
+                return Err("expected tab title".into());
+            }
+            request.push_str(&format!("tab {}\n", encode(title)));
+            continue;
+        }
         if !matches!(
             kind,
             "label" | "input" | "text" | "check" | "select" | "password" | "table"
@@ -99,6 +119,19 @@ pub(super) fn show(slot: &mut Option<Box<Session>>, spec: &str) -> Result<String
             encode(string(&field["label"])?),
             encode(string(&field["value"])?)
         ));
+        let hint = match field.get("placeholder") {
+            Some(value) => string(value)?,
+            None => "",
+        };
+        let color = field["hint_color"].as_str().unwrap_or("#637589");
+        if color.len() != 7
+            || !color.starts_with('#')
+            || !color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("expected #RRGGBB for hint_color".into());
+        }
+        let size = number(&field["page_size"], 0, 0, 200)?;
+        request.push_str(&format!(" {} {color} {size}", encode(hint)));
         if kind == "table" {
             let headers = field["headers"].as_array().ok_or("expected headers")?;
             let rows = field["rows"].as_array().ok_or("expected rows")?;

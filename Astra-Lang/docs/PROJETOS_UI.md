@@ -155,3 +155,23 @@ Envie a pasta inteira. Para outro sistema ou arquitetura, gere o pacote com a VM
 | Módulo ausente | Entre na raiz, confira `astra list` e restaure com `astra install`. |
 | Hash diferente | Compare o arquivo com a versão esperada. Use `update` apenas se a mudança for intencional. |
 | A pasta de destino já existe | Escolha outro nome, por exemplo `astra package dist2`. |
+
+## Abas, personalização e paginação
+
+```astra
+import astraui as ui
+
+ui.configure(width=620, padding=16, hint_color="#536983", page_size=10)
+nome = ui.input("nome", "Nome", placeholder="Nome completo")
+cadastro = ui.tab("Cadastro", [nome, ui.input("email", "E-mail", placeholder="voce@exemplo.com")])
+ui.add(cadastro, ui.check("ativo", "Ativo", True))
+linhas = [[i, f"Cliente {i}"] for i in range(1, 106)]
+grade = ui.table("linha", "Clientes", ["Código", "Nome"], linhas, placeholder="Pesquisar clientes")
+consulta = ui.tab("Consulta", [ui.local(grade, page_size=5)])
+dados = ui.form("Agenda", [cadastro, consulta], "Salvar")
+if dados != None:
+    print(dados["nome"], dados["linha"])
+ui.reset()
+```
+
+`ui.configure` define padrões da execução. A janela, a aba e o campo podem sobrescrever os padrões nessa ordem. `ui.local` retorna uma cópia do controle e `ui.reset()` restaura os padrões globais. O texto de orientação desaparece ao receber foco e nunca é salvo como valor. O filtro percorre todas as páginas e a seleção devolve o índice original.

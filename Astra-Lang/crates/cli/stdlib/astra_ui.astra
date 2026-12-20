@@ -1,17 +1,53 @@
 import tkinter as tk
 import json
 
+_defaults = {"width": 460, "padding": 18, "page_size": 0, "hint_color": "#637589", "placeholder": ""}
+
+def configure(width=None, padding=None, page_size=None, hint_color=None, placeholder=None):
+    changes = {"width": width, "padding": padding, "page_size": page_size, "hint_color": hint_color, "placeholder": placeholder}
+    for key in changes.keys():
+        if changes[key] != None:
+            _defaults[key] = changes[key]
+
+def reset():
+    configure(460, 18, 0, "#637589", "")
+
+def tab(title, fields):
+    return {"kind": "tab", "label": title, "fields": fields}
+
+def local(control, caption=None, placeholder=None, hint_color=None, page_size=None, visible=None):
+    result = {}
+    for key in control.keys():
+        result[key] = control[key]
+    changes = {"label": caption, "placeholder": placeholder, "hint_color": hint_color, "page_size": page_size, "visible": visible}
+    for key in changes.keys():
+        if changes[key] != None:
+            result[key] = changes[key]
+    return result
+
+def add(group, control):
+    append(group["fields"], control)
+    return group
+
+def remove(group, key):
+    keep = []
+    for item in group["fields"]:
+        if item.get("key") != key:
+            append(keep, item)
+    group["fields"] = keep
+    return group
+
 def label(caption):
     return {"kind": "label", "label": caption, "value": ""}
 
-def input(key, caption, initial=""):
-    return {"kind": "input", "key": key, "label": caption, "value": initial}
+def input(key, caption, initial="", placeholder=None):
+    return {"placeholder": placeholder, "kind": "input", "key": key, "label": caption, "value": initial}
 
-def password(key, caption):
-    return {"kind": "password", "key": key, "label": caption, "value": ""}
+def password(key, caption, placeholder=None):
+    return {"placeholder": placeholder, "kind": "password", "key": key, "label": caption, "value": ""}
 
-def text(key, caption, initial=""):
-    return {"kind": "text", "key": key, "label": caption, "value": initial}
+def text(key, caption, initial="", placeholder=None):
+    return {"placeholder": placeholder, "kind": "text", "key": key, "label": caption, "value": initial}
 
 def check(key, caption, checked=False):
     value = "0"
@@ -26,8 +62,33 @@ def select(key, caption, options, initial=None):
         initial = options[0]
     return {"kind": "select", "key": key, "label": caption, "value": initial, "options": options}
 
-def form(title, fields, ok="OK", cancel="Cancelar"):
-    spec = {"title": title, "fields": fields, "ok": ok, "cancel": cancel}
+def _prepare(control, settings):
+    item = local(control)
+    for key in ["placeholder", "hint_color", "page_size"]:
+        item[key] = item.get(key) ?? settings[key]
+    return item
+
+def form(title, fields, ok="OK", cancel="Cancelar", width=None, padding=None, page_size=None, hint_color=None, placeholder=None):
+    settings = {"placeholder": placeholder ?? _defaults["placeholder"], "hint_color": hint_color ?? _defaults["hint_color"], "page_size": page_size ?? _defaults["page_size"]}
+    flat = []
+    mode = None
+    for item in fields:
+        if item.get("visible", True):
+            is_tab = item["kind"] == "tab"
+            if mode != None and mode != is_tab:
+                raise ValueError("use either tabs or controls at the top level")
+            mode = is_tab
+            if is_tab:
+                append(flat, {"kind": "tab", "label": item["label"], "value": ""})
+                group_settings = _prepare(item, settings)
+                for child in item["fields"]:
+                    if child["kind"] == "tab":
+                        raise ValueError("nested tabs are not supported")
+                    if child.get("visible", True):
+                        append(flat, _prepare(child, group_settings))
+            else:
+                append(flat, _prepare(item, settings))
+    spec = {"title": title, "fields": flat, "ok": ok, "cancel": cancel, "width": width ?? _defaults["width"], "padding": padding ?? _defaults["padding"]}
     return json.loads(tk.form(json.dumps(spec)))
 
 def message(title, caption):
@@ -42,11 +103,11 @@ def ask(title, caption, initial=""):
         return None
     return result["value"]
 
-def table(key, caption, headers, rows):
-    return {"kind": "table", "key": key, "label": caption, "value": "", "headers": headers, "rows": rows}
+def table(key, caption, headers, rows, placeholder=None, page_size=None):
+    return {"page_size": page_size, "placeholder": placeholder, "kind": "table", "key": key, "label": caption, "value": "", "headers": headers, "rows": rows}
 
-def choose(title, headers, rows):
-    result = form(title, [table("index", "Filtrar", headers, rows)], "Selecionar")
+def choose(title, headers, rows, page_size=None, placeholder=None):
+    result = form(title, [table("index", "Filtrar", headers, rows, placeholder, page_size)], "Selecionar")
     if result == None or result["index"] == None:
         return None
     return rows[result["index"]]
