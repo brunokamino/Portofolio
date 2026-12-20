@@ -9,6 +9,8 @@
   <a href="docs/DESEMPENHO_JIT.md">Ver testes de desempenho</a>
 </p>
 
+**Prévia do PR #26** · [Criar um aplicativo com AstraUI e distribuir uma pasta portátil](docs/PROJETOS_UI.md) · [Índice de funções](docs/INDICE_API.md)
+
 **Na versão em desenvolvimento** · [Astra, Python e Rust lado a lado](docs/DESEMPENHO_JIT.md) · [Do objeto ao SQLite e à API](docs/APLICACOES.md) · [O que o JIT já compila](docs/PLANO_VM.md)
 
 Os ZIPs incluem a VM padrão com as somas em lote, sem Cranelift. Para experimentar o JIT, compile a Astra com a opção `--features jit` e execute o programa com `--jit`.

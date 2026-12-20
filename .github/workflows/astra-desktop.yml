@@ -14,16 +14,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cargo fmt --all
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-format
-          path: |
-            Astra-Lang/crates/cli/src/*.rs
-            Astra-Lang/crates/vm/src/automation/desktop.rs
       - run: cargo build --locked -p astra
       - run: |
           target/debug/astra check examples/dialogos/cadastro.astra
+          target/debug/astra check examples/dialogos/relatorio.astra
           target/debug/astra build examples/dialogos/cadastro.astra
           if target/debug/astra run examples/dialogos/cadastro.astc 2>err; then exit 1; fi
           grep -F 'requires --gui' err

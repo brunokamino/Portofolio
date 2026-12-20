@@ -20,6 +20,11 @@ with tempfile.TemporaryDirectory() as root:
     run("new", "Demo", ok=False)
     cwd /= "Demo"
     run("test")
+    for expr in ['ui.form("x", [ui.input("a","A"), ui.input("a","B")])',
+                 'ui.choose("x", ["A"], [[1,2]])', 'ui.select("a","A",[])']:
+        (cwd / "invalid.astra").write_text("import astraui as ui\n" + expr + "\n")
+        run("run", "invalid.astra", "--gui", ok=False)
+    (cwd / "invalid.astra").unlink()
     (cwd / "test_fail.astra").write_text('raise ValueError("failure")\n')
     run("test", ok=False)
     (cwd / "test_fail.astra").unlink()
