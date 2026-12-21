@@ -51,8 +51,10 @@ mesma transação. Use `--allow-db` e também `--allow-io` para bancos em disco.
 | Método | Resultado |
 |---|---|
 | execute(sql, params) | Número de alterações informado pelo SQLite |
+| executemany(sql, batches) | Soma das alterações de um lote nativo, com savepoint e parâmetros validados antes da escrita |
+| in_transaction() | Estado da transação da conexão compartilhada |
 | rows(sql, params) | Lista de linhas posicionais |
-| one(sql, params) | Uma linha, None quando vazia ou ValueError se houver mais de uma |
+| one(sql, params) | Lê no máximo duas linhas: uma linha, None quando vazia ou ValueError se houver mais de uma |
 | objects(sql, params, factory) | Uma chamada de factory por linha, recebendo a linha inteira |
 | records(sql, params, columns) | Lista de dicionários com os nomes indicados em ordem |
 
@@ -61,6 +63,10 @@ Passe uma lista vazia quando a instrução não tiver parâmetros. Use marcadore
 de records são chaves de saída, nunca fragmentos de SQL. Precisam ser strings
 não vazias e únicas. A largura só pode ser verificada quando há linhas.
 NULL vira None. Uma linha [None] é diferente da ausência de linha.
+`executemany` mantém os [limites e as regras de rollback de AstraDB](DADOS_BANCOS.md#transações-e-limites).
+Um erro comum de unicidade desfaz o lote sem confirmar ou descartar as escritas
+anteriores do chamador. Certos erros do SQLite podem desfazer a transação toda;
+use `in_transaction()` para orientar a recuperação.
 
 ## Objetos como registros de consulta
 
@@ -95,9 +101,11 @@ Os limites do módulo json se aplicam. Não há cópia genérica da memória da 
 
 Prefira filtrar, juntar, deduplicar e agregar grandes volumes no banco.
 A ponte SQLite admite no máximo 10.000 linhas e 100.000 células por resultado,
-além dos limites de bytes. O DAO materializa as linhas. Para consultar
-uma chave supostamente única, LIMIT 2 basta para detectar duplicidade.
-Para lotes, use paginação por chave estável e cuide da consistência entre leituras.
+além dos limites de bytes. O DAO materializa as linhas. `one` usa a leitura
+nativa limitada a duas linhas para detectar duplicidade sem carregar todo o
+resultado. Para lotes, `Table.page_after(ultima_chave, tamanho)` oferece
+paginação por chave única, não nula e estável. Cuide da consistência entre
+leituras; cada chamada devolve uma página em memória, sem cursor persistente.
 
 Para o mesmo relatório do exemplo, é possível trazer somente os grupos.
 
@@ -115,6 +123,6 @@ e precisão dos valores antes de mover uma regra entre os dois ambientes.
 
 ## Validação
 
-Rode `cargo test --locked -p astra --test f32_patterns` e
+Rode `cargo test --locked -p astra --test f32_patterns --test data_db_integration --test f35_database --test f36_data` e
 `python tools/release_check.py`. A suíte cobre ASTC, coleta frequente,
 especialização ligada e desligada e a execução do exemplo pelo CLI.

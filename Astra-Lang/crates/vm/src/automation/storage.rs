@@ -10,6 +10,10 @@ use std::{
     cell::Cell,
     collections::BTreeMap,
     io::{self, BufRead, BufReader},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use Value::{Bool, Connection, Decimal, Float, Int, List, Reader, Str};
@@ -233,27 +237,10 @@ impl Host {
                 Ok(Value::None)
             }
             (_, [Connection(id), rest @ ..]) if f.module() == M::Sqlite3 => {
-                let Some(Resource::Sql(db)) = res.items.get(id) else {
+                let Some(Resource::Sql(db)) = res.items.get_mut(id) else {
                     return Err(invalid.into());
                 };
-                use std::sync::{
-                    atomic::{AtomicUsize, Ordering},
-                    Arc,
-                };
-                let steps = Arc::new(AtomicUsize::new(0));
-                let meter = Arc::clone(&steps);
-                let limit = left.unwrap_or(u64::MAX);
-                let start = Instant::now();
-                db.progress_handler(
-                    1000,
-                    Some(move || {
-                        meter.fetch_add(1000, Ordering::Relaxed) as u64 + 1000 > limit
-                            || start.elapsed() > Duration::from_secs(10)
-                    }),
-                );
-                let result = sql(db, f, rest, heap, left);
-                charge(left, steps.load(Ordering::Relaxed))?;
-                result
+                sql(db, f, rest, heap, left)
             }
             _ => Err(format!("invalid arguments for {}", f.name())),
         }
@@ -273,23 +260,255 @@ fn connect(path: &str) -> Result<Db, String> {
     .map_err(err)?;
     db.set_limit(SQLITE_LIMIT_LENGTH, 8 * CAP as i32);
     db.set_limit(SQLITE_LIMIT_ATTACHED, 0);
-    db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+    db.authorizer(Some(authorize));
+    Ok(db)
+}
+
+fn authorize(ctx: AuthContext<'_>) -> Authorization {
+    match ctx.action {
         AuthAction::Attach { .. } | AuthAction::Detach { .. } | AuthAction::Pragma { .. } => {
             Authorization::Deny
         }
         _ => Authorization::Allow,
-    }));
-    Ok(db)
+    }
+}
+
+// SQLite classifies statements itself, including comments, CTEs and triggers.
+// Only DML and the reads/functions needed by it are allowed during a batch.
+// In particular, application SQL cannot release the batch's savepoint.
+struct BatchAuthorization<'db>(&'db Db);
+impl<'db> BatchAuthorization<'db> {
+    fn new(db: &'db Db) -> Self {
+        db.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+            AuthAction::Insert { .. }
+            | AuthAction::Update { .. }
+            | AuthAction::Delete { .. }
+            | AuthAction::Read { .. }
+            | AuthAction::Select
+            | AuthAction::Function { .. }
+            | AuthAction::Recursive => Authorization::Allow,
+            _ => Authorization::Deny,
+        }));
+        Self(db)
+    }
+}
+impl Drop for BatchAuthorization<'_> {
+    fn drop(&mut self) {
+        self.0.authorizer(Some(authorize));
+    }
+}
+
+// Parameter/result conversion and SQLite work share one VM budget. Refreshing
+// after conversion prevents a write from using the old, larger allowance and
+// committing before its SQL instructions can be charged.
+struct SqlMeter<'db> {
+    db: &'db Db,
+    steps: Arc<AtomicU64>,
+    allowance: Arc<AtomicU64>,
+    accounted: u64,
+}
+impl<'db> SqlMeter<'db> {
+    fn new(db: &'db Db, left: &Option<u64>) -> Self {
+        let steps = Arc::new(AtomicU64::new(0));
+        let allowance = Arc::new(AtomicU64::new(left.unwrap_or(u64::MAX)));
+        let observed = Arc::clone(&steps);
+        let allowed = Arc::clone(&allowance);
+        let start = Instant::now();
+        db.progress_handler(
+            1000,
+            Some(move || {
+                observed.fetch_add(1000, Ordering::Relaxed) + 1000 > allowed.load(Ordering::Relaxed)
+                    || start.elapsed() > Duration::from_secs(10)
+            }),
+        );
+        Self {
+            db,
+            steps,
+            allowance,
+            accounted: 0,
+        }
+    }
+    fn refresh(&self, left: &Option<u64>) {
+        self.allowance.store(
+            left.map_or(u64::MAX, |n| n.saturating_add(self.accounted)),
+            Ordering::Relaxed,
+        );
+    }
+    fn account(&mut self, left: &mut Option<u64>) -> Result<(), String> {
+        let steps = self.steps.load(Ordering::Relaxed);
+        charge(
+            left,
+            usize::try_from(steps - self.accounted).map_err(|_| "SQL work count overflow")?,
+        )?;
+        self.accounted = steps;
+        self.refresh(left);
+        Ok(())
+    }
+}
+impl Drop for SqlMeter<'_> {
+    fn drop(&mut self) {
+        // Cleanup/rollback must still work after interruption or an empty budget.
+        self.db.progress_handler(0, None::<fn() -> bool>);
+    }
+}
+
+fn metered<T>(
+    db: &Db,
+    left: &mut Option<u64>,
+    operation: impl FnOnce(&mut SqlMeter<'_>, &mut Option<u64>) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut meter = SqlMeter::new(db, left);
+    let result = operation(&mut meter, left);
+    meter.account(left)?;
+    result
+}
+
+fn statement<'db>(db: &'db Db, text: &str) -> Result<rusqlite::Statement<'db>, String> {
+    let mut batch = rusqlite::Batch::new(db, text);
+    let stmt = batch.next().map_err(err)?.ok_or("empty SQL")?;
+    if batch.next().map_err(err)?.is_some() {
+        return Err("one SQL statement per call".into());
+    }
+    Ok(stmt)
+}
+
+fn parameter_bytes(bytes: &mut usize, n: usize, left: &mut Option<u64>) -> Result<(), String> {
+    *bytes = bytes.checked_add(n).ok_or("SQL parameter size overflow")?;
+    check(*bytes, 8 * CAP)?;
+    charge(left, n)
+}
+
+fn parameters(
+    values: &[Value],
+    width: usize,
+    heap: &Heap,
+    bytes: &mut usize,
+    left: &mut Option<u64>,
+) -> Result<Vec<Param>, String> {
+    if width != values.len() {
+        return Err("SQL parameter count mismatch".into());
+    }
+    let mut params = Vec::with_capacity(values.len());
+    for value in values {
+        params.push(match value {
+            Value::None => Param::Null,
+            Int(n) => Param::Integer(*n),
+            Bool(b) => Param::Integer(*b as i64),
+            Float(x) if x.is_finite() => Param::Real(*x),
+            Value::Bytes(id) => {
+                let items = heap.list(*id)?;
+                parameter_bytes(bytes, items.len(), left)?;
+                let blob = items
+                    .iter()
+                    .map(|item| match item {
+                        Int(n @ 0..=255) => Ok(*n as u8),
+                        _ => Err("invalid byte"),
+                    })
+                    .collect::<Result<Vec<u8>, _>>()?;
+                Param::Blob(blob)
+            }
+            Decimal(x) => {
+                let text = x.to_string();
+                parameter_bytes(bytes, text.len(), left)?;
+                Param::Text(text)
+            }
+            Str(text) => {
+                parameter_bytes(bytes, text.len(), left)?;
+                Param::Text(text.clone())
+            }
+            _ => return Err("unsupported SQL parameter".into()),
+        });
+    }
+    Ok(params)
+}
+
+fn execute_many(
+    db: &mut Db,
+    text: &str,
+    batches: &[Value],
+    heap: &Heap,
+    left: &mut Option<u64>,
+) -> Result<Value, String> {
+    if batches.len() > 10000 {
+        return Err("SQL batch exceeds 10000 parameter sets".into());
+    }
+    charge(left, batches.len())?;
+    let outer = !db.is_autocommit();
+    let mut savepoint = db.savepoint().map_err(err)?;
+    let result = metered(&savepoint, left, |meter, left| {
+        let _authorization = BatchAuthorization::new(&savepoint);
+        let mut stmt = statement(&savepoint, text)?;
+        if stmt.readonly() || stmt.column_count() != 0 {
+            return Err("executemany requires one DML statement without returned rows".into());
+        }
+        meter.account(left)?;
+        // Validate every set and charge its conversion before the first write.
+        let mut converted = Vec::with_capacity(batches.len());
+        let (mut bytes, mut cells) = (0, 0usize);
+        for row in batches {
+            let List(id) = row else {
+                return Err("expected a list for each SQL parameter set".into());
+            };
+            let values = heap.list(*id)?;
+            cells = cells
+                .checked_add(values.len())
+                .ok_or("SQL batch size overflow")?;
+            if cells > 100000 {
+                return Err("SQL batch exceeds 100000 parameter cells".into());
+            }
+            charge(left, values.len())?;
+            converted.push(parameters(
+                values,
+                stmt.parameter_count(),
+                heap,
+                &mut bytes,
+                left,
+            )?);
+        }
+        meter.refresh(left);
+        let mut changed = 0i64;
+        for row in &converted {
+            let result = stmt.execute(rusqlite::params_from_iter(row)).map_err(err);
+            meter.account(left)?;
+            changed = changed
+                .checked_add(i64::try_from(result?).map_err(|_| "SQL row count overflow")?)
+                .ok_or("SQL row count overflow")?;
+        }
+        Ok(changed)
+    });
+    // The meter and temporary authorizer have both been removed before release
+    // or rollback. Ordinary constraint errors roll back only this savepoint.
+    match result {
+        Ok(changed) => {
+            savepoint.commit().map_err(err)?;
+            Ok(Int(changed))
+        }
+        Err(error) => {
+            if savepoint.is_autocommit() {
+                // SQLITE_INTERRUPT / ON CONFLICT ROLLBACK can end the complete
+                // transaction inside SQLite before we regain control.
+                savepoint.set_drop_behavior(rusqlite::DropBehavior::Ignore);
+                if outer {
+                    return Err(format!(
+                        "{error}; SQLite rolled back the enclosing transaction"
+                    ));
+                }
+            } else if let Err(cleanup) = savepoint.finish() {
+                return Err(format!("{error}; batch rollback failed: {cleanup}"));
+            }
+            Err(error)
+        }
+    }
 }
 fn sql(
-    db: &Db,
+    db: &mut Db,
     f: F,
     args: &[Value],
     heap: &mut Heap,
     left: &mut Option<u64>,
 ) -> Result<Value, String> {
     match (f, args) {
-        (Sqlite3Begin | Sqlite3Commit | Sqlite3Rollback, []) => {
+        (Sqlite3Begin | Sqlite3Commit | Sqlite3Rollback, []) => metered(db, left, |_, _| {
             db.execute(
                 match f {
                     Sqlite3Begin => "BEGIN",
@@ -300,95 +519,79 @@ fn sql(
             )
             .map_err(err)?;
             Ok(Value::None)
-        }
+        }),
+        (Sqlite3InTransaction, []) => Ok(Bool(!db.is_autocommit())),
         (Sqlite3Changes, []) => Ok(Int(db.changes() as i64)),
         (Sqlite3LastInsertId, []) => Ok(Int(db.last_insert_rowid())),
-        (Sqlite3Query | Sqlite3Execute, [Str(text), tail @ ..]) => {
-            let values = match tail {
-                [] => &[][..],
-                [List(id)] => heap.list(*id)?,
+        (Sqlite3ExecuteMany, [Str(text), List(id)]) => {
+            execute_many(db, text, heap.list(*id)?, heap, left)
+        }
+        (Sqlite3Query | Sqlite3Execute | Sqlite3QueryLimited, [Str(text), tail @ ..]) => {
+            let (values, row_limit): (&[Value], Option<usize>) = match (f, tail) {
+                (Sqlite3QueryLimited, [List(id), Int(limit @ 1..=10000)]) => {
+                    (heap.list(*id)?, Some(*limit as usize))
+                }
+                (Sqlite3QueryLimited, _) => {
+                    return Err("expected parameter list and row limit 1..10000".into());
+                }
+                (_, []) => (&[][..], None),
+                (_, [List(id)]) => (heap.list(*id)?, None),
                 _ => return Err("expected SQL parameter list".into()),
             };
-            let mut batch = rusqlite::Batch::new(db, text);
-            let mut stmt = batch.next().map_err(err)?.ok_or("empty SQL")?;
-            if batch.next().map_err(err)?.is_some() {
-                return Err("one SQL statement per call".into());
-            }
-            if stmt.parameter_count() != values.len() {
-                return Err("SQL parameter count mismatch".into());
-            }
-            let mut params = Vec::new();
             let mut bytes = 0;
-            for v in values {
-                params.push(match v {
-                    Value::None => Param::Null,
-                    Int(n) => Param::Integer(*n),
-                    Bool(b) => Param::Integer(*b as i64),
-                    Float(x) => Param::Real(*x),
-                    Value::Bytes(id) => {
-                        let items = heap.list(*id)?;
-                        bytes += items.len();
-                        check(bytes, 8 * CAP)?;
-                        charge(left, items.len())?;
-                        let blob = items
-                            .iter()
-                            .map(|item| match item {
-                                Int(n @ 0..=255) => Ok(*n as u8),
-                                _ => Err("invalid byte"),
-                            })
-                            .collect::<Result<Vec<u8>, _>>()?;
-                        Param::Blob(blob)
-                    }
-                    Decimal(x) => Param::Text(x.to_string()),
-                    Str(s) => {
-                        bytes += s.len();
-                        check(bytes, 8 * CAP)?;
-                        charge(left, s.len())?;
-                        Param::Text(s.clone())
-                    }
-                    _ => return Err("unsupported SQL parameter".into()),
-                })
-            }
-            let params = rusqlite::params_from_iter(params);
-            let width = stmt.column_count();
-            if f == Sqlite3Execute && width == 0 {
-                return Ok(Int(stmt.execute(params).map_err(err)? as i64));
-            }
-            if f != Sqlite3Query || !stmt.readonly() || width == 0 {
-                return Err("use query for SELECT and execute for writes".into());
-            }
-            let mut blob_bytes = 0;
-            let mut rows = stmt.query(params).map_err(err)?;
-            let mut out = vec![];
-            while let Some(row) = rows.next().map_err(err)? {
-                if out.len() >= 10000 || (out.len() + 1) * width > 100000 {
-                    return Err("SQL result too large, use LIMIT".into());
+            // Convert before borrowing the heap mutably to materialize rows.
+            let params = parameters(values, values.len(), heap, &mut bytes, left)?;
+            metered(db, left, |meter, left| {
+                let mut stmt = statement(db, text)?;
+                if stmt.parameter_count() != params.len() {
+                    return Err("SQL parameter count mismatch".into());
                 }
-                charge(left, width)?;
-                let mut fields = vec![];
-                for i in 0..width {
-                    fields.push(match row.get_ref(i).map_err(err)? {
-                        ValueRef::Null => Value::None,
-                        ValueRef::Integer(x) => Int(x),
-                        ValueRef::Real(x) if x.is_finite() => Float(x),
-                        ValueRef::Blob(s) => {
-                            blob_bytes += s.len();
-                            check(blob_bytes, 100000)?;
-                            charge(left, s.len())?;
-                            heap.new_bytes(s)
-                        }
-                        ValueRef::Text(s) => {
-                            bytes += s.len();
-                            check(bytes, 8 * CAP)?;
-                            charge(left, s.len())?;
-                            Str(std::str::from_utf8(s).map_err(err)?.into())
-                        }
-                        _ => return Err("unsupported SQL value (nonfinite number)".into()),
-                    })
+                let width = stmt.column_count();
+                let params = rusqlite::params_from_iter(params);
+                if f == Sqlite3Execute && width == 0 {
+                    return Ok(Int(stmt.execute(params).map_err(err)? as i64));
                 }
-                out.push(heap.new_list(fields))
-            }
-            Ok(heap.new_list(out))
+                if f == Sqlite3Execute || !stmt.readonly() || width == 0 {
+                    return Err("use query for SELECT and execute for writes".into());
+                }
+                let mut blob_bytes = 0;
+                let mut rows = stmt.query(params).map_err(err)?;
+                let mut out = vec![];
+                loop {
+                    if row_limit.is_some_and(|limit| out.len() >= limit) {
+                        break;
+                    }
+                    let next = rows.next().map_err(err);
+                    meter.account(left)?;
+                    let Some(row) = next? else { break };
+                    if out.len() >= 10000 || (out.len() + 1) * width > 100000 {
+                        return Err("SQL result too large, use LIMIT".into());
+                    }
+                    charge(left, width)?;
+                    let mut fields = Vec::with_capacity(width);
+                    for i in 0..width {
+                        fields.push(match row.get_ref(i).map_err(err)? {
+                            ValueRef::Null => Value::None,
+                            ValueRef::Integer(x) => Int(x),
+                            ValueRef::Real(x) if x.is_finite() => Float(x),
+                            ValueRef::Blob(s) => {
+                                blob_bytes += s.len();
+                                check(blob_bytes, 100000)?;
+                                charge(left, s.len())?;
+                                heap.new_bytes(s)
+                            }
+                            ValueRef::Text(s) => {
+                                parameter_bytes(&mut bytes, s.len(), left)?;
+                                Str(std::str::from_utf8(s).map_err(err)?.into())
+                            }
+                            _ => return Err("unsupported SQL value (nonfinite number)".into()),
+                        });
+                    }
+                    out.push(heap.new_list(fields));
+                    meter.refresh(left);
+                }
+                Ok(heap.new_list(out))
+            })
         }
         _ => Err(format!("invalid arguments for {}", f.name())),
     }

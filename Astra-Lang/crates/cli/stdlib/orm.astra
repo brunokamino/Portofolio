@@ -29,6 +29,18 @@ class Table(SQLiteDAO):
             raise ValueError("wrong entity type")
         return obj.to_record()
 
+    def __batch_values(self, objects, fields):
+        if type_name(objects) != "list" or len(objects) > 10000:
+            raise ValueError("expected a list of at most 10000 entities")
+        batches = []
+        for obj in objects:
+            row = self.__check(obj)
+            values = []
+            for field in fields:
+                append(values, row[field])
+            append(batches, values)
+        return batches
+
     def insert(self, obj):
         row = self.__check(obj)
         marks = []
@@ -38,6 +50,22 @@ class Table(SQLiteDAO):
             append(values, row[field])
         sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
         return self.execute(sql, values)
+
+    def insert_many(self, objects):
+        if type_name(objects) != "list" or len(objects) > 10000:
+            raise ValueError("expected a list of at most 10000 entities")
+        marks = []
+        for field in self.__fields:
+            append(marks, "?")
+        batches = []
+        for obj in objects:
+            row = self.__check(obj)
+            values = []
+            for field in self.__fields:
+                append(values, row[field])
+            append(batches, values)
+        sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
+        return self.executemany(sql, batches)
 
     def update(self, obj):
         row = self.__check(obj)
@@ -53,9 +81,49 @@ class Table(SQLiteDAO):
         sql = "UPDATE " + self.__table + " SET " + ", ".join(terms) + " WHERE " + identifier(self.__key) + " = ?"
         return self.execute(sql, values)
 
+    def update_many(self, objects):
+        terms = []
+        fields = []
+        for field in self.__fields:
+            if field != self.__key:
+                append(terms, identifier(field) + " = ?")
+                append(fields, field)
+        if len(terms) == 0:
+            raise ValueError("no fields to update")
+        append(fields, self.__key)
+        batches = self.__batch_values(objects, fields)
+        sql = "UPDATE " + self.__table + " SET " + ", ".join(terms) + " WHERE " + identifier(self.__key) + " = ?"
+        return self.executemany(sql, batches)
+
     def delete(self, key):
         sql = "DELETE FROM " + self.__table + " WHERE " + identifier(self.__key) + " = ?"
         return self.execute(sql, [key])
+
+    def delete_many(self, keys):
+        if type_name(keys) != "list" or len(keys) > 10000:
+            raise ValueError("expected a list of at most 10000 keys")
+        batches = []
+        for key in keys:
+            append(batches, [key])
+        sql = "DELETE FROM " + self.__table + " WHERE " + identifier(self.__key) + " = ?"
+        return self.executemany(sql, batches)
+
+    def upsert_many(self, objects):
+        batches = self.__batch_values(objects, self.__fields)
+        marks = []
+        terms = []
+        for field in self.__fields:
+            append(marks, "?")
+            if field != self.__key:
+                append(terms, identifier(field) + " = excluded." + identifier(field))
+        # SQLite must have a real PRIMARY KEY or UNIQUE constraint for this
+        # conflict target. Preparing the statement validates it, even if empty.
+        sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ") ON CONFLICT (" + identifier(self.__key) + ") "
+        if len(terms) == 0:
+            sql = sql + "DO NOTHING"
+        else:
+            sql = sql + "DO UPDATE SET " + ", ".join(terms)
+        return self.executemany(sql, batches)
 
     def find(self, key):
         items = self.where(self.__key, "=", key, 2)
@@ -67,6 +135,14 @@ class Table(SQLiteDAO):
 
     def where(self, field, op, value, limit=100):
         return self.select([[field, op, value]], limit)
+
+    def page_after(self, after, limit=100):
+        if after != None and type_name(after) not in ["int", "str"]:
+            raise ValueError("page key must be an integer, string or None")
+        filters = [[self.__key, "!=", None]]
+        if after != None:
+            append(filters, [self.__key, ">", after])
+        return self.select(filters, limit)
 
     def select(self, filters, limit=100):
         query = self.plan(filters, limit)
@@ -123,7 +199,10 @@ def migrate(c, version, statements):
     if type_name(version) != "int" or version < 1 or len(statements) == 0:
         raise ValueError("expected positive migration and nonempty statements")
     for sql in statements:
-        if type_name(sql) != "str" or sql.strip().upper().split(" ")[0] not in ["CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"]:
+        if type_name(sql) != "str":
+            raise ValueError("unsupported migration statement")
+        words = sql.split()
+        if len(words) == 0 or words[0].upper() not in ["CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"]:
             raise ValueError("unsupported migration statement")
     db.begin(c)
     try:

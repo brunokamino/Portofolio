@@ -2,6 +2,24 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Validação Windows · PR #28 · 20/12/2026 · 20h28 de Brasília
+
+- O teste de distribuição isolada passa a remover explicitamente o executável temporário com tentativas limitadas para erros Windows de compartilhamento/bloqueio (32/33). Erros funcionais, outras permissões e bloqueios persistentes continuam falhando. Correção motivada por uma falha de limpeza observada na CI, sem alteração da VM ou dos instaladores.
+
+### Continuação AstraData/AstraDB · PR #28 · 20/12/2026 · 20h18 de Brasília
+
+- ORM ampliado com `update_many`, `delete_many` e `upsert_many`, reutilizando os lotes transacionais. Upsert exige chave única e preserva colunas não mapeadas pela entidade.
+- `astra.data.order_by` oferece ordenação nativa por até oito colunas, direções individuais, nulos e estabilidade nos empates, preservando a entrada e as referências às linhas.
+- Novo exemplo de operações em lote e ordenação comparada com SQL, integrado à verificação de fonte/ASTC/especialização. [Contratos e exemplos](docs/DADOS_BANCOS.md).
+
+### AstraData e AstraDB · F35/F36 · 20/12/2026 · 20h05 de Brasília
+
+- `astradb` identifica a ponte SQLite existente. Incluídos `executemany` nativo com savepoint, `in_transaction` e `query_limited`. DAO.one lê até duas linhas; o ORM oferece `insert_many` e paginação `page_after` por chave estável.
+- Corrigida uma escrita SQLite que podia persistir antes de falhar na cobrança do orçamento. Lotes validam parâmetros antes de escrever e retiram callbacks antes de rollback. Limitações de rollback da transação externa pelo próprio SQLite estão documentadas.
+- `astra.data.join` delega a um kernel Rust, com chaves simples ou compostas, ordem e identidade preservadas, nulos, duplicatas e limites explícitos de entrada, saída, bytes e trabalho.
+- Consultas em memória ignoram nulos nas agregações, oferecem `count(campo)` e ordenam None de modo estável. Mistura incompatível de Decimal/float gera ValueError em vez de panic. A migração SQLite aceita quebras de linha entre palavras.
+- Mantido ASTC 9; novas APIs e `count(campo)` exigem a VM atualizada. Sem mudança dos instaladores. [Guia e exemplo](docs/DADOS_BANCOS.md) · [Testes, medições e pendências](validation/data-db-batches/REVISAO.md).
+
 ### Catálogo de pacotes · PR #27 · 20/12/2026 · 19h42 de Brasília
 
 - Instalação por nome e versão de `itertools` e `collections`, com restauração local, atualização compatível e retorno a uma versão exata. Atualizações de módulos Astra compatíveis preservam o executável da linguagem.

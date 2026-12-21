@@ -430,7 +430,7 @@ impl Heap {
             (Sorted, [seq] | [seq, Bool(_)]) => {
                 let mut values = self.snapshot(seq, budget)?;
                 let desc = args.get(1) == Some(&Bool(true));
-                sort_by_value(&mut values, |v| v, desc, budget)?;
+                sort_by_value(&mut values, |v| v, desc, false, budget)?;
                 Ok(self.new_list(values))
             }
             _ => Err(invalid()),
@@ -441,24 +441,51 @@ pub(super) fn sort_by_value<T>(
     rows: &mut [T],
     key: impl Fn(&T) -> &Value,
     desc: bool,
+    allow_nulls: bool,
     budget: &mut Option<u64>,
 ) -> Result<(), String> {
-    if let Some(first) = rows.first() {
-        if rows
-            .iter()
-            .any(|v| operations::compare(key(first), key(v)).is_none())
+    let mut representative = None;
+    let (mut floats, mut decimals) = (false, false);
+    for row in rows.iter() {
+        let value = key(row);
+        if allow_nulls && matches!(value, Value::None) {
+            continue;
+        }
+        floats |= matches!(value, Value::Float(_));
+        decimals |= matches!(value, Value::Decimal(_));
+        // Integers compare with both types individually, but Decimal and float
+        // do not form a common comparison family. A first-integer check alone
+        // would allow an incomparable pair to reach the sorting callback.
+        if floats && decimals
+            || operations::compare(representative.get_or_insert(value), value).is_none()
         {
             return Err("incomparable sort keys".into());
         }
+    }
+    if !rows.is_empty() {
         charge(budget, rows.len() * rows.len().ilog2() as usize)?;
+        let mut incomparable = false;
         rows.sort_by(|a, b| {
-            let ord = operations::compare(key(a), key(b)).unwrap();
+            let ord = match (key(a), key(b)) {
+                (Value::None, Value::None) if allow_nulls => Ordering::Equal,
+                (Value::None, _) if allow_nulls => Ordering::Less,
+                (_, Value::None) if allow_nulls => Ordering::Greater,
+                (a, b) => operations::compare(a, b).unwrap_or_else(|| {
+                    incomparable = true;
+                    Ordering::Equal
+                }),
+            };
             if desc {
                 ord.reverse()
             } else {
                 ord
             }
         });
+        // Fail without publishing the local result if a future comparison type
+        // introduces an incompatibility not covered by the validation above.
+        if incomparable {
+            return Err("incomparable sort keys".into());
+        }
     }
     Ok(())
 }

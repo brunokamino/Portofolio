@@ -1003,6 +1003,17 @@ impl<'a> Vm<'a> {
                                             }
                                         }
                                     }
+                                    if matches!(
+                                        builtin,
+                                        Builtin::Utility(
+                                            astra_bytecode::Utility::Query
+                                                | astra_bytecode::Utility::Sorted
+                                        )
+                                    ) && !e.contains("VM step limit")
+                                        && self.catch_error(&mut handlers, "ValueError", &e)
+                                    {
+                                        continue;
+                                    }
                                     if let Builtin::Native(fun) = builtin {
                                         use astra_bytecode::NativeModule as M;
                                         let kind = match fun.module() {
@@ -1011,7 +1022,10 @@ impl<'a> Vm<'a> {
                                             M::Io | M::Csv | M::Pathlib if self.host.io => {
                                                 "OSError"
                                             }
-                                            M::Decimal | M::Base64 | M::Ipaddress => "ValueError",
+                                            M::Decimal
+                                            | M::Base64
+                                            | M::Ipaddress
+                                            | M::AstraData => "ValueError",
                                             _ => return Err(fail(&e)),
                                         };
                                         if !e.contains("VM step limit")

@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 
+from executable_cleanup import unlink_executable
+
 exe = Path(sys.argv[1]).resolve()
 before = sha256(exe.read_bytes()).hexdigest()
 with TemporaryDirectory() as temp:
@@ -170,5 +172,6 @@ print("PASS seven package functions and edge cases")
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert result.stdout.decode("utf-8").strip() == expected_modules
+    unlink_executable(runtime)
 assert sha256(exe.read_bytes()).hexdigest() == before
 print("PASS package APIs, version selection, cache, HTTP, rollback, standalone app and unchanged VM")

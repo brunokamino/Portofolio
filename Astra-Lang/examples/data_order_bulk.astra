@@ -1,0 +1,37 @@
+import astradb as db
+from astra.dao import SQLiteDAO
+from astra.orm import Table
+from astra.data import order_by
+
+@dataclass
+class Pagamento:
+    id: int
+    carteira: str
+    valor: Optional[int]
+
+c = db.connect(":memory:")
+db.execute(c, "CREATE TABLE pagamentos (id INTEGER PRIMARY KEY, carteira TEXT NOT NULL, valor INTEGER, anotacao TEXT DEFAULT 'preservado')")
+t = Table(c, Pagamento, "pagamentos", "id")
+dao = SQLiteDAO(c)
+db.begin(c)
+print("Inseridos:", t.insert_many([
+    Pagamento(1, "ADM", 15000), Pagamento(2, "BPG", 5000),
+    Pagamento(3, "ADM", None), Pagamento(4, "BPG", 9000),
+]))
+dao.execute("UPDATE pagamentos SET anotacao = ? WHERE id = ?", ["original", 1])
+print("Upsert:", t.upsert_many([Pagamento(1, "ADM", 16000), Pagamento(5, "ADM", 17000)]))
+print("Atualizados:", t.update_many([Pagamento(2, "BPG", 5500), Pagamento(99, "ADM", 100)]))
+print("Excluidos:", t.delete_many([4, 98]))
+
+linhas = dao.records("SELECT id, carteira, valor FROM pagamentos ORDER BY id", [], ["id", "carteira", "valor"])
+ordenadas = order_by(linhas, ["carteira", "valor", "id"], descending=[False, True, False])
+ids = [r["id"] for r in ordenadas]
+sql = dao.rows("SELECT id FROM pagamentos ORDER BY carteira ASC, valor DESC, id ASC", [])
+if ids != [r[0] for r in sql]:
+    raise ValueError("SQL e ordenacao em memoria divergiram")
+print(ids)
+print("SQL confere:", True)
+print("Campo preservado:", dao.one("SELECT anotacao FROM pagamentos WHERE id = ?", [1])[0])
+print("Transacao:", t.in_transaction())
+db.commit(c)
+db.close(c)

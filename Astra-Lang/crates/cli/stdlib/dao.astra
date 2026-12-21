@@ -8,11 +8,17 @@ class SQLiteDAO:
     def execute(self, sql, params):
         return db.execute(self.__db, sql, params)
 
+    def executemany(self, sql, batches):
+        return db.executemany(self.__db, sql, batches)
+
+    def in_transaction(self):
+        return db.in_transaction(self.__db)
+
     def rows(self, sql, params):
         return db.query(self.__db, sql, params)
 
     def one(self, sql, params):
-        result = self.rows(sql, params)
+        result = db.query_limited(self.__db, sql, params, 2)
         if len(result) == 0:
             return None
         if len(result) > 1:
