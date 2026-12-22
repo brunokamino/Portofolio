@@ -9,6 +9,11 @@
   <a href="docs/DESEMPENHO_JIT.md">Ver testes de desempenho</a>
 </p>
 
+> [!WARNING]
+> **Astra 0.12.0-dev · PR #31 ainda em testes.** Para testar a nova máquina virtual, use uma pasta separada e mantenha sua instalação atual. A prévia do PR #25 usa o mesmo número de versão.
+
+[Ver os pacotes disponíveis e o status do PR #31](../README.md#baixar-astra) · [Gerar os instaladores](docs/RELEASE.md)
+
 **Prévia do PR #26** · [Criar um aplicativo com AstraUI e distribuir uma pasta portátil](docs/PROJETOS_UI.md) · [Índice de funções](docs/INDICE_API.md)
 
 **Na versão em desenvolvimento** · [Astra, Python e Rust lado a lado](docs/DESEMPENHO_JIT.md) · [Do objeto ao SQLite e à API](docs/APLICACOES.md) · [O que o JIT já compila](docs/PLANO_VM.md)

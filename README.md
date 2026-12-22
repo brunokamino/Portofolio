@@ -2,6 +2,9 @@
 
 [Baixar Astra](#baixar-astra) · [Versões](#últimas-cinco-versões) · [Desempenho](#desempenho-da-astra-cpython-e-rust) · [Documentação](#documentação-da-astra) · [Código-fonte](Astra-Lang/)
 
+> [!WARNING]
+> **Astra 0.12.0-dev · PR #31 ainda em testes.** Para testar a nova máquina virtual, use uma pasta separada e mantenha sua instalação atual. A prévia do PR #25 usa o mesmo número de versão.
+
 ## Por que usar Astra?
 
 **Programe como Python, mas do jeito Astra.**
@@ -45,11 +48,21 @@ Os dois programas imprimem **`250.0`**. Na Astra, `??` trata apenas o valor ause
 | Reaproveitar um formulário | Com Tkinter, você pode definir estilos e configurar os widgets individualmente. | [`ui.configure` e `ui.local`](Astra-Lang/examples/dialogos/agenda.astra) aplicam padrões e exceções por aba ou campo. | Você pode mudar a dica de um campo sem alterar o modelo usado nas outras telas. |
 | Entregar o programa a um colega | Você pode preparar um ambiente Python ou usar um empacotador. | [`astra package dist`](Astra-Lang/docs/PROJETOS_UI.md#testes-e-distribuição) inclui a VM, o programa compilado e o iniciador. | O colega recebe uma pasta para o mesmo sistema e arquitetura, sem precisar instalar Python ou Rust. |
 
-**Qual versão usar?** O exemplo de pagamentos funciona nos [ZIPs do PR #25](#baixar-astra). Para experimentar a AstraUI e os comandos de projeto do [PR #26](https://github.com/brunokamino/Portofolio/pull/26), siga o [guia de compilação e primeiros passos](Astra-Lang/docs/PROJETOS_UI.md#primeiros-passos). As janelas exigem Tcl/Tk 8.6 e `tclsh` no PATH. Cada tabela aceita até 2.000 linhas em memória.
+**Qual versão usar?** O exemplo de pagamentos funciona nos [ZIPs do PR #25](#instaladores-do-pr-25). Para experimentar a AstraUI e os comandos de projeto do [PR #26](https://github.com/brunokamino/Portofolio/pull/26), siga o [guia de compilação e primeiros passos](Astra-Lang/docs/PROJETOS_UI.md#primeiros-passos). As janelas exigem Tcl/Tk 8.6 e `tclsh` no PATH. Cada tabela aceita até 2.000 linhas em memória.
 
 [Aprenda a sintaxe](Astra-Lang/docs/GUIA_PT_BR.md) · [Crie sua primeira janela](Astra-Lang/docs/PROJETOS_UI.md#a-primeira-janela) · [Consulte o índice de funções](Astra-Lang/docs/INDICE_API.md) · [Como gerar o manual offline](Astra-Manual/)
 
 ## Baixar Astra
+
+### PR #31 · Em testes
+
+A nova VM permite executar vários programas com `astra batch` e reutilizar processos entre tarefas. A opção `--stream` permite compilar o código por partes.
+
+**Instaladores do PR #31 pendentes de publicação.** As edições Language, Runtime e Python para Windows x64, Linux x64 e macOS Apple Silicon serão distribuídas separadamente. Os ZIPs da tabela abaixo são da prévia anterior.
+
+[Baixar código-fonte do PR #31 (ZIP)](https://github.com/brunokamino/Portofolio/archive/09012226ba2ddbfd2876d7d213e39ad36d703d5f.zip) · [Gerar os pacotes localmente](Astra-Lang/docs/RELEASE.md) · [Acompanhar a publicação](https://github.com/brunokamino/Portofolio/actions/workflows/astra-zip.yml)
+
+### Instaladores do PR #25
 
 **Astra 0.12.0-dev** · Prévia experimental do PR #25 com somas em lote para listas e métodos
 
@@ -71,7 +84,7 @@ Use **Runtime** para executar scripts com o mesmo motor da edição completa. Es
 
 ### Primeira execução
 
-**Já usa a prévia anterior?** As duas compilações têm o mesmo número de versão. [Instale a nova em outra pasta](Astra-Lang/docs/INSTALACAO.md#instalar-ao-lado-da-prévia-anterior) e preserve seus projetos.
+**Já usa a prévia anterior?** Várias prévias têm o mesmo número de versão. [Instale a nova em outra pasta](Astra-Lang/docs/INSTALACAO.md#instalar-ao-lado-da-prévia-anterior) e preserve seus projetos.
 
 1. Extraia o ZIP inteiro em uma pasta nova.
 2. Para Language ou Runtime, abra o `.exe` no Windows ou execute o `.run` no Linux e no macOS. O pacote Python funciona na pasta extraída.
@@ -100,7 +113,7 @@ O primeiro exemplo imprime `55`. O segundo abre uma janela com as ações **Apro
 
 | Versão em desenvolvimento | Principais mudanças |
 | --- | --- |
-| **0.12.0** | [AstraUI e projetos locais no código-fonte](Astra-Lang/docs/PROJETOS_UI.md), AstraNum, SQLite com objetos, diálogos Tk, somas em lotes e JIT opcional com Cranelift |
+| **0.12.0** | [PR #31 em testes](#baixar-astra) com reutilização de processos e compilação incremental, [AstraUI e projetos locais no código-fonte](Astra-Lang/docs/PROJETOS_UI.md), AstraNum, SQLite com objetos, diálogos Tk, somas em lotes e JIT opcional com Cranelift |
 | **0.11.0** | Atualização e restauração de instalações, projeções com índices de linha compactos |
 | **0.10.0** | Métodos de classe, fábricas herdadas com `super()` e campos mais compactos |
 | **0.9.0** | Compreensões, consultas, operações vetoriais e laços paralelos isolados |
