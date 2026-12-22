@@ -28,7 +28,8 @@ impl Packed {
             if id == next {
                 self.kinds.push(kind);
             }
-            self.entries.push([id, narrow(span.line)?, narrow(span.column)?]);
+            self.entries
+                .push([id, narrow(span.line)?, narrow(span.column)?]);
         }
         Ok(())
     }

@@ -1,10 +1,10 @@
 mod data;
-mod extended;
 mod expressions;
+mod extended;
 mod pages;
-pub use pages::{visit_pages, PageStats};
 use crate::Span;
 use crate::{lex, Binary, Diagnostic, Expr, ExprKind, Kind, Literal, Stmt, StmtKind, Token, Unary};
+pub use pages::{visit_pages, PageStats};
 use std::mem::discriminant;
 
 pub fn parse(source: &str) -> Result<Vec<Stmt>, Diagnostic> {

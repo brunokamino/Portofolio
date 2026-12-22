@@ -101,7 +101,8 @@ fn launch() -> Result<(), String> {
     let mut argv = Vec::new();
     let mut i = 2;
     while i < args.len() {
-        if args[i] == "--stream" && !stream && matches!(command.as_str(), "check" | "build" | "run") {
+        if args[i] == "--stream" && !stream && matches!(command.as_str(), "check" | "build" | "run")
+        {
             if path.ends_with(".astc") {
                 return Err("--stream requires .astra source".into());
             }
