@@ -210,3 +210,7 @@ A primeira aplicação de referência será uma automação de dados que lê con
 Para SQL Server, comparar [odbc-api](https://docs.rs/odbc-api/latest/odbc_api/) e [Tiberius](https://docs.rs/tiberius/latest/tiberius/) em Windows e Linux. Para tabelas e planilhas, estudar [Polars](https://docs.rs/polars/latest/polars/), [Calamine](https://docs.rs/calamine/latest/calamine/) e [rust_xlsxwriter](https://docs.rs/rust_xlsxwriter/latest/rust_xlsxwriter/). Avaliar [Tokio](https://docs.rs/tokio/latest/tokio/), [Axum](https://docs.rs/axum/latest/axum/) e [PyO3](https://docs.rs/pyo3/latest/pyo3/) em protótipos separados. Verificar licença, versão mínima do Rust, tamanho do binário e custo de manutenção antes de integrar.
 
 Outras bibliotecas candidatas por prioridade incluem shutil, tempfile, glob, zipfile, gzip e codecs em F30, collections, itertools e functools em F33, configparser e toml em F34, logging estruturado e métricas em F41.
+
+## Base F41–F50 · Memory and native execution
+
+[Registro de propostas, experimento de processos, hierarquia de memória e refatoração de lexer e parser](BASE_MEMORIA_PROCESSOS.md). Trilha de pesquisa separada dos marcos de produto. O laboratório Rust exercita VMs em processos distintos sem mudar a CLI.
