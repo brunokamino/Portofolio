@@ -194,3 +194,21 @@ impl Vm<'_> {
         error
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trap_survives_added_sqlite_context() {
+        let mut host = Host::default();
+        host.db = true;
+        let call = Builtin::Native(F::Sqlite3ExecuteMany);
+        let message = "rollback added more context".to_owned();
+        let error = Fault::new(call, &host, Some(Trap::Steps), message.clone());
+        assert!(error.exception.is_none());
+        assert!(!error.fallback);
+        let ordinary = Fault::new(call, &host, None, message);
+        assert!(matches!(ordinary.exception, Some(Exception::Database)));
+    }
+}

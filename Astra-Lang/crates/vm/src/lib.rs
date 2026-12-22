@@ -455,12 +455,7 @@ impl<'a> Vm<'a> {
             };
             observer(location, instruction.op, frame_index, &self.stack[base..])
                 .map_err(|e| fail(&e))?;
-            if let Some(remaining) = &mut self.remaining.left {
-                if *remaining == 0 {
-                    return Err(fail("VM step limit exceeded"));
-                }
-                *remaining -= 1;
-            }
+            self.remaining.tick().map_err(fail)?;
             self.frames[frame_index].ip += 1;
             instructions = instructions.saturating_add(1);
             match instruction.op {

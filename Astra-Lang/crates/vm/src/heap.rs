@@ -608,9 +608,7 @@ impl Heap {
                     if count > astra_stdlib::MAX_SEQUENCE_ITEMS {
                         return Err("sequence item limit exceeded".into());
                     }
-                    if let Some(left) = &mut remaining.left {
-                        *left = left.checked_sub(1).ok_or("VM step limit exceeded")?;
-                    }
+                    remaining.tick()?;
                     match kind {
                         Builtin::Bytes if !matches!(v, Value::Int(0..=255)) => {
                             return Err("bytes expects integers in 0..255".into())

@@ -39,6 +39,21 @@ impl Budget {
         Self { left, trap: None }
     }
 
+    #[inline]
+    pub(crate) fn tick(&mut self) -> Result<(), &'static str> {
+        match self.left {
+            Some(0) => {
+                self.trap = Some(Trap::Steps);
+                Err("VM step limit exceeded")
+            }
+            Some(n) => {
+                self.left = Some(n - 1);
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn fail(&mut self, trap: Trap, message: impl Into<String>) -> String {
         self.trap = Some(trap);
         message.into()
@@ -62,6 +77,15 @@ pub(crate) fn charge(budget: &mut Budget, work: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytecode_and_native_work_share_a_counter() {
+        let mut budget = Budget::new(Some(3));
+        budget.tick().unwrap();
+        charge(&mut budget, 2).unwrap();
+        assert!(budget.tick().is_err());
+        assert_eq!(budget.trap, Some(Trap::Steps));
+    }
 
     #[test]
     fn exhausting_exactly_is_distinct_from_overrunning() {
