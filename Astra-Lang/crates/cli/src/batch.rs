@@ -206,7 +206,7 @@ impl Slot {
                 .and_then(|f| f.take(MAX_IMAGE as u64 + 1).read_to_end(&mut self.image))
                 .map_err(err)?;
         } else {
-            let program = super::stream_source(path, false)?;
+            let program = super::stream_source(path, false, false)?;
             self.image = encode(&program)?;
         }
         if self.image.is_empty() || self.image.len() > MAX_IMAGE {
@@ -270,7 +270,18 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         .collect::<io::Result<Vec<_>>>()
         .map_err(err)?;
     let mut out = io::stdout().lock();
-    for chunk in jobs.chunks(width) {
+    let mut windows = 0;
+    let mut remaining = jobs;
+    while !remaining.is_empty() {
+        // Bound concurrent input bytes as well as worker count. Always let
+        // one oversized input make progress, then widen again for small jobs.
+        let lengths = remaining.iter().take(width).map(|path| {
+            std::fs::metadata(path).map_or(u64::MAX, |m| m.len())
+        });
+        let count = window(lengths);
+        let (chunk, tail) = remaining.split_at(count);
+        remaining = tail;
+        windows += 1;
         thread::scope(|scope| {
             let mut pending = Vec::new();
             for (slot, path) in pool.iter_mut().zip(chunk) {
@@ -296,10 +307,40 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         let bytes: u64 = pool.iter().map(|s| s.bytes).sum();
         let elapsed = start.elapsed().as_secs_f64().max(1e-9);
         let rate = bytes as f64 / elapsed / 1048576.0;
-        eprintln!("batch workers={width} payload_bytes={bytes} effective_mib_s={rate:.3}");
+        eprintln!("batch workers={width} windows={windows} payload_bytes={bytes} effective_mib_s={rate:.3}");
         for slot in &pool {
             eprintln!("pid={} jobs={} mapped={}", slot.pid, slot.jobs, slot.mapped);
         }
     }
     Ok(())
+}
+
+
+fn window(lengths: impl Iterator<Item = u64>) -> usize {
+    let mut left: u64 = 16 * 1024 * 1024;
+    let mut count = 0;
+    for len in lengths {
+        if count > 0 && len > left {
+            break;
+        }
+        count += 1;
+        left = left.saturating_sub(len);
+    }
+    count
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapt_to_payload_pressure() {
+        let mib = 1024 * 1024;
+        assert_eq!(window([17 * mib, 1].into_iter()), 1);
+        assert_eq!(window([8 * mib, 8 * mib, 1].into_iter()), 2);
+        assert_eq!(window([1, 2, 3, 4].into_iter()), 4);
+        let mut buf = Vec::with_capacity(RETAIN + 1);
+        recycle(&mut buf);
+        assert_eq!(buf.capacity(), 0);
+    }
 }
