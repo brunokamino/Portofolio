@@ -7,6 +7,15 @@ resultados verificáveis, transações explícitas e limites conhecidos.
 Use a CLI compilada desta revisão. O número da linguagem continua 0.12.0-dev
 e o formato continua ASTC 9. Os instaladores anteriores não contêm estas APIs.
 
+## Paralelismo e memória
+
+Hoje, `parallel for` usa até quatro threads e uma VM por partição no mesmo
+processo. Para dividir uma soma de pagamentos, passe valores escalares em
+centavos. Deixe conexões, cursores e gravações na VM que abriu o banco.
+O teste Rust `native_process_lab` compara processos separados e threads
+usando bytecode em memória. Ele não acrescenta uma opção à CLI e não
+compartilha conexões SQLite entre processos.
+
 ## Um exemplo completo
 
 Na raiz de Astra-Lang:
