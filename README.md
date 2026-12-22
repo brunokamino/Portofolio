@@ -48,19 +48,28 @@ Os dois programas imprimem **`250.0`**. Na Astra, `??` trata apenas o valor ause
 | Reaproveitar um formulário | Com Tkinter, você pode definir estilos e configurar os widgets individualmente. | [`ui.configure` e `ui.local`](Astra-Lang/examples/dialogos/agenda.astra) aplicam padrões e exceções por aba ou campo. | Você pode mudar a dica de um campo sem alterar o modelo usado nas outras telas. |
 | Entregar o programa a um colega | Você pode preparar um ambiente Python ou usar um empacotador. | [`astra package dist`](Astra-Lang/docs/PROJETOS_UI.md#testes-e-distribuição) inclui a VM, o programa compilado e o iniciador. | O colega recebe uma pasta para o mesmo sistema e arquitetura, sem precisar instalar Python ou Rust. |
 
-**Qual versão usar?** O exemplo de pagamentos funciona nos [ZIPs do PR #25](#instaladores-do-pr-25). Para experimentar a AstraUI e os comandos de projeto do [PR #26](https://github.com/brunokamino/Portofolio/pull/26), siga o [guia de compilação e primeiros passos](Astra-Lang/docs/PROJETOS_UI.md#primeiros-passos). As janelas exigem Tcl/Tk 8.6 e `tclsh` no PATH. Cada tabela aceita até 2.000 linhas em memória.
+**Qual versão usar?** Para testar a nova VM, use os [ZIPs do PR #31](#baixar-astra). O exemplo de pagamentos também funciona nos [ZIPs do PR #25](#instaladores-do-pr-25). Para experimentar a AstraUI e os comandos de projeto do [PR #26](https://github.com/brunokamino/Portofolio/pull/26), siga o [guia de compilação e primeiros passos](Astra-Lang/docs/PROJETOS_UI.md#primeiros-passos). As janelas exigem Tcl/Tk 8.6 e `tclsh` no PATH. Cada tabela aceita até 2.000 linhas em memória.
 
 [Aprenda a sintaxe](Astra-Lang/docs/GUIA_PT_BR.md) · [Crie sua primeira janela](Astra-Lang/docs/PROJETOS_UI.md#a-primeira-janela) · [Consulte o índice de funções](Astra-Lang/docs/INDICE_API.md) · [Como gerar o manual offline](Astra-Manual/)
 
 ## Baixar Astra
 
-### PR #31 · Em testes
+### Instaladores do PR #31 · Em testes
+
+> [!WARNING]
+> **Prévia experimental 0.12.0-dev sem assinatura.** Os ZIPs dos PRs #31 e #25 têm nomes iguais. Baixe e instale cada prévia em uma pasta diferente para preservar a instalação anterior.
 
 A nova VM permite executar vários programas com `astra batch` e reutilizar processos entre tarefas. A opção `--stream` permite compilar o código por partes.
 
-**Instaladores do PR #31 pendentes de publicação.** As edições Language, Runtime e Python para Windows x64, Linux x64 e macOS Apple Silicon serão distribuídas separadamente. Os ZIPs da tabela abaixo são da prévia anterior.
+Escolha **Language** para desenvolver com o console, o manual e os exemplos, **Runtime** para executar scripts ou **Python** para integrar a Astra ao Python.
 
-[Baixar código-fonte do PR #31 (ZIP)](https://github.com/brunokamino/Portofolio/archive/09012226ba2ddbfd2876d7d213e39ad36d703d5f.zip) · [Gerar os pacotes localmente](Astra-Lang/docs/RELEASE.md) · [Acompanhar a publicação](https://github.com/brunokamino/Portofolio/actions/workflows/astra-zip.yml)
+| Sistema | Language · completa | Runtime · essencial | Python · portátil |
+| --- | --- | --- | --- |
+| **Windows x64** | [Language ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Language-0.12.0-dev-win32-x86_64.zip) | [Runtime ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Runtime-0.12.0-dev-win32-x86_64.zip) | [Python ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Python-0.12.0-dev-win32-x86_64.zip) |
+| **Linux x64** | [Language ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Language-0.12.0-dev-linux-x86_64.zip) | [Runtime ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Runtime-0.12.0-dev-linux-x86_64.zip) | [Python ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Python-0.12.0-dev-linux-x86_64.zip) |
+| **macOS Apple Silicon** | [Language ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Language-0.12.0-dev-darwin-arm64.zip) | [Runtime ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Runtime-0.12.0-dev-darwin-arm64.zip) | [Python ZIP](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/Astra-Python-0.12.0-dev-darwin-arm64.zip) |
+
+[Ver a prévia do PR #31](https://github.com/brunokamino/Portofolio/releases/tag/astra-dev-50950800971) · [SHA256SUMS do PR #31](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/SHA256SUMS) · [Baixar código-fonte do PR #31 (ZIP)](https://github.com/brunokamino/Portofolio/archive/09012226ba2ddbfd2876d7d213e39ad36d703d5f.zip) · [Gerar os pacotes localmente](Astra-Lang/docs/RELEASE.md)
 
 ### Instaladores do PR #25
 
@@ -68,7 +77,7 @@ A nova VM permite executar vários programas com `astra batch` e reutilizar proc
 
 Astra é uma linguagem para automação e análise de dados com sintaxe inspirada em Python. O compilador e a máquina virtual são escritos em Rust. Você pode executar arquivos `.astra` sem instalar o Python.
 
-**[Baixar Astra Language para Windows x64 (.zip)](https://github.com/brunokamino/Portofolio/releases/download/astra-0.12.0-dev-batches/Astra-Language-0.12.0-dev-win32-x86_64.zip)**
+**[Baixar Astra Language do PR #25 para Windows x64 (.zip)](https://github.com/brunokamino/Portofolio/releases/download/astra-0.12.0-dev-batches/Astra-Language-0.12.0-dev-win32-x86_64.zip)**
 
 Para começar, escolha **Language**. O pacote inclui o console, o manual, exemplos e os arquivos da extensão para VS Code.
 
@@ -80,7 +89,7 @@ Para começar, escolha **Language**. O pacote inclui o console, o manual, exempl
 
 Use **Runtime** para executar scripts com o mesmo motor da edição completa. Escolha **Python** para chamar a Astra a partir de um programa Python.
 
-[Ver a versão publicada](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-batches) · [Baixar SHA256SUMS](https://github.com/brunokamino/Portofolio/releases/download/astra-0.12.0-dev-batches/SHA256SUMS) · [Todas as versões](https://github.com/brunokamino/Portofolio/releases)
+[Ver a prévia do PR #25](https://github.com/brunokamino/Portofolio/releases/tag/astra-0.12.0-dev-batches) · [Baixar SHA256SUMS](https://github.com/brunokamino/Portofolio/releases/download/astra-0.12.0-dev-batches/SHA256SUMS) · [Todas as versões](https://github.com/brunokamino/Portofolio/releases)
 
 ### Primeira execução
 

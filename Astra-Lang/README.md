@@ -12,7 +12,7 @@
 > [!WARNING]
 > **Astra 0.12.0-dev · PR #31 ainda em testes.** Para testar a nova máquina virtual, use uma pasta separada e mantenha sua instalação atual. A prévia do PR #25 usa o mesmo número de versão.
 
-[Ver os pacotes disponíveis e o status do PR #31](../README.md#baixar-astra) · [Gerar os instaladores](docs/RELEASE.md)
+[Baixar instaladores do PR #31 e versões anteriores](../README.md#baixar-astra) · [SHA256SUMS do PR #31](https://github.com/brunokamino/Portofolio/releases/download/astra-dev-50950800971/SHA256SUMS) · [Gerar os instaladores](docs/RELEASE.md)
 
 **Prévia do PR #26** · [Criar um aplicativo com AstraUI e distribuir uma pasta portátil](docs/PROJETOS_UI.md) · [Índice de funções](docs/INDICE_API.md)
 
