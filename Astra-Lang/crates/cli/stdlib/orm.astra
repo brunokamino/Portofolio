@@ -52,18 +52,10 @@ class Table(SQLiteDAO):
         return self.execute(sql, values)
 
     def insert_many(self, objects):
-        if type_name(objects) != "list" or len(objects) > 10000:
-            raise ValueError("expected a list of at most 10000 entities")
+        batches = self.__batch_values(objects, self.__fields)
         marks = []
         for field in self.__fields:
             append(marks, "?")
-        batches = []
-        for obj in objects:
-            row = self.__check(obj)
-            values = []
-            for field in self.__fields:
-                append(values, row[field])
-            append(batches, values)
         sql = "INSERT INTO " + self.__table + " (" + self.__names + ") VALUES (" + ", ".join(marks) + ")"
         return self.executemany(sql, batches)
 

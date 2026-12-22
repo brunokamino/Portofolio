@@ -1,4 +1,5 @@
 use super::{Heap, Key, Object, Value};
+use crate::limits::Budget;
 use crate::native::charge;
 use astra_stdlib::MAX_SEQUENCE_ITEMS;
 const MAX_TEXT: usize = 8 * 1024 * 1024;
@@ -46,7 +47,7 @@ impl Heap {
         v: Value,
         name: &str,
         args: &[Value],
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Value, String> {
         use Value::*;
         if let Str(s) = &v {
@@ -130,7 +131,7 @@ impl Heap {
         Ok(result)
     }
 
-    pub fn slice(&mut self, args: &[Value], budget: &mut Option<u64>) -> Result<Value, String> {
+    pub fn slice(&mut self, args: &[Value], budget: &mut Budget) -> Result<Value, String> {
         let [v, start, end, step] = args else {
             return Err("invalid slice".into());
         };

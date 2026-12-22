@@ -1,20 +1,13 @@
 //! Bridge native standard-library calls to VM-owned collections and work limits.
 use super::heap::{Heap, Key};
+use crate::limits::Budget;
 use astra_bytecode::{NativeFunction as F, RangeIterator, Value};
 use astra_stdlib::json::{self, Json};
 use astra_stdlib::{self as library, State, MAX_SEQUENCE_ITEMS};
 use std::collections::HashSet;
 
-pub(super) fn charge(remaining: &mut Option<u64>, work: usize) -> Result<(), String> {
-    if let Some(left) = remaining {
-        let work = u64::try_from(work).map_err(|_| "native work count overflow")?;
-        if *left < work {
-            return Err("VM step limit exceeded during native operation".into());
-        }
-        *left -= work;
-    }
-    Ok(())
-}
+pub(super) use crate::limits::charge;
+
 fn length(heap: &Heap, v: &Value) -> Result<usize, String> {
     let n = match v {
         Value::List(id) => heap.list(*id)?.len(),
@@ -36,7 +29,7 @@ pub fn call(
     args: &[Value],
     heap: &mut Heap,
     state: &mut State,
-    remaining: &mut Option<u64>,
+    remaining: &mut Budget,
 ) -> Result<Value, String> {
     use F::*;
     if function.module() == astra_bytecode::NativeModule::AstraNum {
@@ -183,10 +176,14 @@ pub fn call(
                 return Err("json.loads expects one string".into());
             };
             if text.len() > json::MAX_BYTES {
-                return Err("JSON byte limit exceeded".into());
+                return Err(remaining.fail(crate::limits::Trap::Payload, "JSON byte limit exceeded"));
             }
             charge(remaining, text.len())?;
-            from_json(heap, json::loads(text)?)
+            let parsed = json::decode(text).map_err(|error| match error {
+                json::DecodeError::Limit(e) => remaining.fail(crate::limits::Trap::Payload, e),
+                json::DecodeError::Syntax(e) => e,
+            })?;
+            from_json(heap, parsed)
         }
         JsonDumps => {
             let [value] = args else {
@@ -235,7 +232,7 @@ struct Export<'a> {
     active: HashSet<usize>,
     nodes: usize,
     bytes: usize,
-    remaining: &'a mut Option<u64>,
+    remaining: &'a mut Budget,
 }
 impl Export<'_> {
     fn string(&mut self, s: &str) -> Result<String, String> {

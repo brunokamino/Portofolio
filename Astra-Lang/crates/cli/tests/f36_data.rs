@@ -286,3 +286,47 @@ fn query_work_budget_cannot_be_caught_as_value_error() {
         assert!(output.is_empty());
     }
 }
+
+#[test]
+fn extrema_cannot_bridge_decimal_and_float_through_an_integer() {
+    for (op, pivot) in [("min", 1), ("max", 4)] {
+        let keys = [pivot.to_string(), "d.Decimal('2')".into(), "3.0".into()];
+        for i in 0..3 {
+            for j in 0..3 {
+                if i == j {
+                    continue;
+                }
+                let (a, b, c) = (&keys[i], &keys[j], &keys[3 - i - j]);
+                let source = format!(
+                    r#"import decimal as d
+rows = [{{"v":v}} for v in [{a},None,{b},{c}]]
+try:
+    r = from rows select {op}(v)
+except ValueError:
+    print("caught")"#
+                );
+                assert_eq!(run(&source).unwrap(), "caught\n");
+            }
+        }
+    }
+}
+
+#[test]
+fn field_names_cannot_change_the_exception_kind() {
+    let source = r#"import astradata as data
+for field in ["VM step limit", "requires --allow-io", "budget exceeds limit"]:
+    try:
+        data.order_by([{}],field)
+    except ValueError:
+        print("caught")"#;
+    assert_eq!(run(source).unwrap(), "caught\ncaught\ncaught\n");
+}
+
+#[test]
+fn comparison_domain_is_local_to_each_group() {
+    let source = r#"import decimal as d
+rows = [{"g":1,"v":1},{"g":1,"v":d.Decimal("2")},{"g":2,"v":3.0},{"g":2,"v":4}]
+r = from rows group by g order by g select g, min(v) as lo, max(v) as hi
+print(r[0]["lo"], r[1]["hi"])"#;
+    assert_eq!(run(source).unwrap(), "1 4\n");
+}

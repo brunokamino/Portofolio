@@ -1,4 +1,5 @@
 use super::{Dictionary, Heap, Key, Object, Value};
+use crate::limits::Budget;
 use crate::{native::charge, operations};
 use astra_bytecode::{Builtin, Op, Program, Utility};
 use astra_stdlib::MAX_SEQUENCE_ITEMS as LIMIT;
@@ -8,7 +9,7 @@ impl Heap {
     pub(crate) fn snapshot(
         &self,
         v: &Value,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Vec<Value>, String> {
         let Value::Iterator(mut it) = self.iterator(v.clone())? else {
             return Err("expected collection".into());
@@ -26,7 +27,7 @@ impl Heap {
     fn pair(&mut self, a: Value, b: Value) -> Value {
         Value::Tuple(self.environment(vec![a, b]))
     }
-    fn contains(&self, key: &Value, obj: &Value, budget: &mut Option<u64>) -> Result<bool, String> {
+    fn contains(&self, key: &Value, obj: &Value, budget: &mut Budget) -> Result<bool, String> {
         match obj {
             Value::Dict(id) => Ok(self.dict(*id)?.position(&Key::new(key.clone())?).is_some()),
             Value::Str(s) => {
@@ -63,7 +64,7 @@ impl Heap {
         id: usize,
         name: &str,
         args: &[Value],
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Value, String> {
         use Value::{Dict, None as Null};
         let n = self.dict(id)?.entries.len();
@@ -143,7 +144,7 @@ impl Heap {
         op: Op,
         a: &Value,
         b: &Value,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Value, String> {
         if matches!(a, Value::Array(..)) || matches!(b, Value::Array(..)) {
             return self.array_binary(op, a, b, budget);
@@ -176,7 +177,7 @@ impl Heap {
         &mut self,
         op: Utility,
         args: &[Value],
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
         p: &Program,
     ) -> Result<Value, String> {
         use Utility::*;
@@ -442,21 +443,16 @@ pub(super) fn sort_by_value<T>(
     key: impl Fn(&T) -> &Value,
     desc: bool,
     allow_nulls: bool,
-    budget: &mut Option<u64>,
+    budget: &mut Budget,
 ) -> Result<(), String> {
     let mut representative = None;
-    let (mut floats, mut decimals) = (false, false);
+    let mut domain = operations::ComparisonDomain::default();
     for row in rows.iter() {
         let value = key(row);
         if allow_nulls && matches!(value, Value::None) {
             continue;
         }
-        floats |= matches!(value, Value::Float(_));
-        decimals |= matches!(value, Value::Decimal(_));
-        // Integers compare with both types individually, but Decimal and float
-        // do not form a common comparison family. A first-integer check alone
-        // would allow an incomparable pair to reach the sorting callback.
-        if floats && decimals
+        if !domain.accept(value)
             || operations::compare(representative.get_or_insert(value), value).is_none()
         {
             return Err("incomparable sort keys".into());

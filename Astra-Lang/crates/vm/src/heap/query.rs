@@ -1,5 +1,6 @@
 //! Query plan encoded as positional operands. Revalidate on entry for decoded images.
 use super::{extras::sort_by_value, Dictionary, Heap, Key, Object, Value};
+use crate::limits::{Budget, QUERY_CELLS, QUERY_COLUMNS, ROW_LIMIT};
 use crate::{native::charge, operations};
 use astra_bytecode::Op;
 use std::{cmp::Ordering, collections::HashMap};
@@ -30,6 +31,7 @@ impl Heap {
             None
         };
         let mut contributors = 0;
+        let mut domain = operations::ComparisonDomain::default();
         for &id in ids {
             let item = self.field(id, key)?;
             if matches!(item, Value::None) {
@@ -38,6 +40,9 @@ impl Heap {
             contributors += 1;
             if kind == "count_nonnull" {
                 continue;
+            }
+            if matches!(kind, "min" | "max") && !domain.accept(item) {
+                return Err("incomparable group values".into());
             }
             acc = Some(match (kind, acc) {
                 ("sum" | "avg", Some(total)) => operations::binary(Op::Add, total, item.clone())?,
@@ -74,7 +79,7 @@ impl Heap {
     pub(super) fn query(
         &mut self,
         args: &[Value],
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Value, String> {
         let [Value::List(input), filter, cmp, rhs, group, order, direction, columns @ ..] = args
         else {
@@ -128,7 +133,7 @@ impl Heap {
             return Err("select fields must be grouped or aggregated".into());
         }
         let rows = self.list(*input)?;
-        if rows.len() > 100000 || specs.len() > 256 {
+        if rows.len() > ROW_LIMIT || specs.len() > QUERY_COLUMNS {
             return Err("query limit exceeded".into());
         }
         charge(budget, rows.len() * (specs.len() + 1))?;
@@ -177,7 +182,7 @@ impl Heap {
         }
         drop(positions);
         let count = groups.len() + selected.len();
-        if count * specs.len() > 1_000_000 {
+        if count * specs.len() > QUERY_CELLS {
             return Err("query output limit exceeded".into());
         }
         let mut result = Vec::new();

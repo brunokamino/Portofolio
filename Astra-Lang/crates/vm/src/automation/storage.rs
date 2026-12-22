@@ -1,5 +1,8 @@
 //! Resources belong to one VM. IDs never return to the free pool.
 use super::*;
+use crate::limits::{
+    OPEN_RESOURCES, SQL_BLOB_BYTES, SQL_BYTES, SQL_CELLS, SQL_INTERVAL, SQL_ROWS, SQL_SECONDS,
+};
 use astra_bytecode::NativeModule as M;
 use rusqlite::{
     hooks::{AuthAction, AuthContext, Authorization},
@@ -52,7 +55,7 @@ impl Read for Bounded {
 fn record(
     r: &mut csv::Reader<Bounded>,
     row: &mut csv::StringRecord,
-    left: &mut Option<u64>,
+    left: &mut Budget,
 ) -> Result<bool, String> {
     r.get_ref().available.set(CAP + 8192);
     let start = r.position().byte();
@@ -66,7 +69,7 @@ fn record(
 }
 impl Resources {
     fn add(&mut self, r: Resource) -> Result<Value, String> {
-        if self.items.len() >= 32 {
+        if self.items.len() >= OPEN_RESOURCES {
             return Err("close an open resource first (limit 32)".into());
         }
         self.next = self.next.checked_add(1).ok_or("resource ID exhausted")?;
@@ -86,17 +89,17 @@ impl Host {
         f: F,
         args: &[Value],
         heap: &mut Heap,
-        left: &mut Option<u64>,
+        left: &mut Budget,
     ) -> Result<Value, String> {
         if f == Sqlite3Version && args.is_empty() {
             return Ok(Str(rusqlite::version().into()));
         }
         if f.module() == M::Sqlite3 {
             if !self.db {
-                return Err("requires --allow-db".into());
+                return Err(left.fail(Trap::Permission, "requires --allow-db"));
             }
         } else if !self.io {
-            return Err("requires --allow-io".into());
+            return Err(left.fail(Trap::Permission, "requires --allow-io"));
         }
         let res = &mut self.resources;
         let invalid = "invalid or closed resource";
@@ -214,12 +217,12 @@ impl Host {
             }
             (Sqlite3Connect, [Str(path)]) => {
                 if path != ":memory:" && !self.io {
-                    return Err("disk database requires --allow-io".into());
+                    return Err(left.fail(Trap::Permission, "disk database requires --allow-io"));
                 }
                 if path.is_empty() || path.starts_with("file:") {
                     return Err("expected a SQLite path or :memory:".into());
                 }
-                if res.items.len() >= 32 {
+                if res.items.len() >= OPEN_RESOURCES {
                     return Err("open resource limit".into());
                 }
                 res.add(Resource::Sql(connect(path)?))
@@ -258,7 +261,7 @@ fn connect(path: &str) -> Result<Db, String> {
         "PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;",
     )
     .map_err(err)?;
-    db.set_limit(SQLITE_LIMIT_LENGTH, 8 * CAP as i32);
+    db.set_limit(SQLITE_LIMIT_LENGTH, SQL_BYTES as i32);
     db.set_limit(SQLITE_LIMIT_ATTACHED, 0);
     db.authorizer(Some(authorize));
     Ok(db)
@@ -308,17 +311,19 @@ struct SqlMeter<'db> {
     accounted: u64,
 }
 impl<'db> SqlMeter<'db> {
-    fn new(db: &'db Db, left: &Option<u64>) -> Self {
+    fn new(db: &'db Db, left: &Budget) -> Self {
         let steps = Arc::new(AtomicU64::new(0));
-        let allowance = Arc::new(AtomicU64::new(left.unwrap_or(u64::MAX)));
+        let allowance = Arc::new(AtomicU64::new(left.left.unwrap_or(u64::MAX)));
         let observed = Arc::clone(&steps);
         let allowed = Arc::clone(&allowance);
         let start = Instant::now();
         db.progress_handler(
-            1000,
+            SQL_INTERVAL,
             Some(move || {
-                observed.fetch_add(1000, Ordering::Relaxed) + 1000 > allowed.load(Ordering::Relaxed)
-                    || start.elapsed() > Duration::from_secs(10)
+                let interval = SQL_INTERVAL as u64;
+                observed.fetch_add(interval, Ordering::Relaxed) + interval
+                    > allowed.load(Ordering::Relaxed)
+                    || start.elapsed() > Duration::from_secs(SQL_SECONDS)
             }),
         );
         Self {
@@ -328,13 +333,13 @@ impl<'db> SqlMeter<'db> {
             accounted: 0,
         }
     }
-    fn refresh(&self, left: &Option<u64>) {
+    fn refresh(&self, left: &Budget) {
         self.allowance.store(
-            left.map_or(u64::MAX, |n| n.saturating_add(self.accounted)),
+            left.left.map_or(u64::MAX, |n| n.saturating_add(self.accounted)),
             Ordering::Relaxed,
         );
     }
-    fn account(&mut self, left: &mut Option<u64>) -> Result<(), String> {
+    fn account(&mut self, left: &mut Budget) -> Result<(), String> {
         let steps = self.steps.load(Ordering::Relaxed);
         charge(
             left,
@@ -354,8 +359,8 @@ impl Drop for SqlMeter<'_> {
 
 fn metered<T>(
     db: &Db,
-    left: &mut Option<u64>,
-    operation: impl FnOnce(&mut SqlMeter<'_>, &mut Option<u64>) -> Result<T, String>,
+    left: &mut Budget,
+    operation: impl FnOnce(&mut SqlMeter<'_>, &mut Budget) -> Result<T, String>,
 ) -> Result<T, String> {
     let mut meter = SqlMeter::new(db, left);
     let result = operation(&mut meter, left);
@@ -372,9 +377,9 @@ fn statement<'db>(db: &'db Db, text: &str) -> Result<rusqlite::Statement<'db>, S
     Ok(stmt)
 }
 
-fn parameter_bytes(bytes: &mut usize, n: usize, left: &mut Option<u64>) -> Result<(), String> {
+fn parameter_bytes(bytes: &mut usize, n: usize, left: &mut Budget) -> Result<(), String> {
     *bytes = bytes.checked_add(n).ok_or("SQL parameter size overflow")?;
-    check(*bytes, 8 * CAP)?;
+    check(*bytes, SQL_BYTES)?;
     charge(left, n)
 }
 
@@ -383,7 +388,7 @@ fn parameters(
     width: usize,
     heap: &Heap,
     bytes: &mut usize,
-    left: &mut Option<u64>,
+    left: &mut Budget,
 ) -> Result<Vec<Param>, String> {
     if width != values.len() {
         return Err("SQL parameter count mismatch".into());
@@ -427,9 +432,9 @@ fn execute_many(
     text: &str,
     batches: &[Value],
     heap: &Heap,
-    left: &mut Option<u64>,
+    left: &mut Budget,
 ) -> Result<Value, String> {
-    if batches.len() > 10000 {
+    if batches.len() > SQL_ROWS {
         return Err("SQL batch exceeds 10000 parameter sets".into());
     }
     charge(left, batches.len())?;
@@ -453,7 +458,7 @@ fn execute_many(
             cells = cells
                 .checked_add(values.len())
                 .ok_or("SQL batch size overflow")?;
-            if cells > 100000 {
+            if cells > SQL_CELLS {
                 return Err("SQL batch exceeds 100000 parameter cells".into());
             }
             charge(left, values.len())?;
@@ -505,7 +510,7 @@ fn sql(
     f: F,
     args: &[Value],
     heap: &mut Heap,
-    left: &mut Option<u64>,
+    left: &mut Budget,
 ) -> Result<Value, String> {
     match (f, args) {
         (Sqlite3Begin | Sqlite3Commit | Sqlite3Rollback, []) => metered(db, left, |_, _| {
@@ -528,7 +533,9 @@ fn sql(
         }
         (Sqlite3Query | Sqlite3Execute | Sqlite3QueryLimited, [Str(text), tail @ ..]) => {
             let (values, row_limit): (&[Value], Option<usize>) = match (f, tail) {
-                (Sqlite3QueryLimited, [List(id), Int(limit @ 1..=10000)]) => {
+                (Sqlite3QueryLimited, [List(id), Int(limit)])
+                    if (1..=SQL_ROWS as i64).contains(limit) =>
+                {
                     (heap.list(*id)?, Some(*limit as usize))
                 }
                 (Sqlite3QueryLimited, _) => {
@@ -564,7 +571,7 @@ fn sql(
                     let next = rows.next().map_err(err);
                     meter.account(left)?;
                     let Some(row) = next? else { break };
-                    if out.len() >= 10000 || (out.len() + 1) * width > 100000 {
+                    if out.len() >= SQL_ROWS || (out.len() + 1) * width > SQL_CELLS {
                         return Err("SQL result too large, use LIMIT".into());
                     }
                     charge(left, width)?;
@@ -576,7 +583,7 @@ fn sql(
                             ValueRef::Real(x) if x.is_finite() => Float(x),
                             ValueRef::Blob(s) => {
                                 blob_bytes += s.len();
-                                check(blob_bytes, 100000)?;
+                                check(blob_bytes, SQL_BLOB_BYTES)?;
                                 charge(left, s.len())?;
                                 heap.new_bytes(s)
                             }
@@ -602,7 +609,7 @@ fn read_binary(
     file: &mut File,
     n: usize,
     heap: &mut Heap,
-    left: &mut Option<u64>,
+    left: &mut Budget,
 ) -> Result<Value, String> {
     let mut data = Vec::with_capacity(n);
     file.take(n as u64).read_to_end(&mut data).map_err(err)?;
@@ -615,7 +622,7 @@ fn read_batch(
     r: &mut Resource,
     n: i64,
     heap: &mut Heap,
-    left: &mut Option<u64>,
+    left: &mut Budget,
 ) -> Result<Value, String> {
     let mut out = vec![];
     let mut size = 0;
@@ -661,7 +668,7 @@ fn read_batch(
     Ok(heap.new_list(out))
 }
 
-fn list_dir(path: &str, heap: &mut Heap, left: &mut Option<u64>) -> Result<Value, String> {
+fn list_dir(path: &str, heap: &mut Heap, left: &mut Budget) -> Result<Value, String> {
     let mut names = Vec::new();
     let mut size = 0;
     for entry in std::fs::read_dir(path).map_err(err)? {

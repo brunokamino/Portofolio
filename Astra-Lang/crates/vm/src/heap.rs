@@ -1,5 +1,6 @@
 //! VM-owned collection heap with stable handles and iterative mark/sweep.
 use super::operations;
+use crate::limits::Budget;
 use astra_bytecode::{Builtin, IteratorValue, RangeIterator, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -190,7 +191,7 @@ impl Default for Heap {
     fn default() -> Self {
         Self {
             nursery: None,
-            array_limit: 64 * 1024 * 1024,
+            array_limit: crate::limits::ARRAY_BYTES,
             spare_array: Default::default(),
             field_offsets: [0; 32],
             objects: Vec::new(),
@@ -589,7 +590,7 @@ impl Heap {
         &mut self,
         kind: Builtin,
         args: &[Value],
-        remaining: &mut Option<u64>,
+        remaining: &mut Budget,
     ) -> Result<Value, String> {
         let mut items = Vec::new();
         let mut seen = HashSet::new();
@@ -605,7 +606,7 @@ impl Heap {
                     if count > astra_stdlib::MAX_SEQUENCE_ITEMS {
                         return Err("sequence item limit exceeded".into());
                     }
-                    if let Some(left) = remaining {
+                    if let Some(left) = &mut remaining.left {
                         *left = left.checked_sub(1).ok_or("VM step limit exceeded")?;
                     }
                     match kind {
@@ -933,7 +934,7 @@ impl Heap {
         &self,
         value: &Value,
         expected: &str,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<(), String> {
         if let Some(msg) = self.mismatch(value, expected, budget, 0)? {
             return Err(msg);
@@ -944,7 +945,7 @@ impl Heap {
         &self,
         v: &Value,
         t: &str,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
         depth: u8,
     ) -> Result<Option<String>, String> {
         if depth > 8 {

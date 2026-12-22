@@ -1,11 +1,9 @@
 //! Bounded joins and stable ordering. Call arguments keep the source rows rooted.
 use super::{extras::sort_by_value, Dictionary, Heap, Key, Object, Value};
+use crate::limits::{Budget, KEY_BYTES, KEY_FIELDS, ROW_LIMIT};
 use crate::native::charge;
 use astra_bytecode::NativeFunction;
 use std::collections::HashMap;
-
-const ROW_LIMIT: usize = 100_000;
-const KEY_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(PartialEq, Eq, Hash)]
 enum JoinKey {
@@ -14,13 +12,13 @@ enum JoinKey {
 }
 
 impl Heap {
-    fn order_fields(&self, value: &Value, budget: &mut Option<u64>) -> Result<Vec<Key>, String> {
+    fn order_fields(&self, value: &Value, budget: &mut Budget) -> Result<Vec<Key>, String> {
         let values = match value {
             Value::List(id) | Value::Tuple(id) => self.list(*id)?,
             Value::Str(_) => std::slice::from_ref(value),
             _ => return Err("order_by expects a field name or a list/tuple of field names".into()),
         };
-        if values.is_empty() || values.len() > 8 {
+        if values.is_empty() || values.len() > KEY_FIELDS {
             return Err("order_by requires between 1 and 8 fields".into());
         }
         let mut bytes = 0usize;
@@ -65,7 +63,7 @@ impl Heap {
             .collect()
     }
 
-    fn data_order_by(&mut self, args: &[Value], budget: &mut Option<u64>) -> Result<Value, String> {
+    fn data_order_by(&mut self, args: &[Value], budget: &mut Budget) -> Result<Value, String> {
         if !(2..=3).contains(&args.len()) {
             return Err("order_by expects rows, fields and optional descending".into());
         }
@@ -152,13 +150,13 @@ impl Heap {
         &self,
         value: &Value,
         bytes: &mut usize,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Vec<Key>, String> {
         let values = match value {
             Value::List(id) | Value::Tuple(id) => self.list(*id)?,
             _ => std::slice::from_ref(value),
         };
-        if values.is_empty() || values.len() > 8 {
+        if values.is_empty() || values.len() > KEY_FIELDS {
             return Err("join requires between 1 and 8 key fields".into());
         }
         values
@@ -199,7 +197,7 @@ impl Heap {
         row: usize,
         fields: &[Key],
         bytes: &mut usize,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Option<JoinKey>, String> {
         let record = self.dict(row)?;
         let mut values = Vec::with_capacity(if fields.len() > 1 { fields.len() } else { 0 });
@@ -246,7 +244,7 @@ impl Heap {
         &mut self,
         function: NativeFunction,
         args: &[Value],
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<Value, String> {
         if function == NativeFunction::DataOrderBy {
             return self.data_order_by(args, budget);

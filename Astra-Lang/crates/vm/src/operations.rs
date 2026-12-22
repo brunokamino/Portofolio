@@ -53,6 +53,21 @@ fn decimal(v: &Value) -> Option<rust_decimal::Decimal> {
         _ => None,
     }
 }
+/// An integer compares with both numeric families, but cannot bridge them.
+#[derive(Default)]
+pub(crate) struct ComparisonDomain {
+    float: bool,
+    decimal: bool,
+}
+
+impl ComparisonDomain {
+    pub(crate) fn accept(&mut self, value: &Value) -> bool {
+        self.float |= matches!(value, Value::Float(_));
+        self.decimal |= matches!(value, Value::Decimal(_));
+        !(self.float && self.decimal)
+    }
+}
+
 pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Decimal(_), _) | (_, Value::Decimal(_)) => Some(decimal(a)?.cmp(&decimal(b)?)),
