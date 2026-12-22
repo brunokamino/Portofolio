@@ -56,6 +56,7 @@ dependencies = [
  "astra-compiler",
  "astra-syntax",
  "astra-vm",
+ "libc",
  "serde_json",
  "sha2",
  "ureq",

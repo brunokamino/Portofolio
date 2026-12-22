@@ -1,3 +1,4 @@
+mod batch;
 mod developer;
 mod lsp;
 mod packages;
@@ -10,7 +11,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra run|build|check FILE.astra --stream\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra run|build|check FILE.astra --stream\n  astra batch [--workers 1..4] [--stats] FILE...\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -33,6 +34,8 @@ fn report(path: &str, source: &str, d: astra_syntax::Diagnostic) -> String {
 fn launch() -> Result<(), String> {
     let mut args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "__astra_worker_v1" => return batch::worker().map_err(|e| e.to_string()),
+        [cmd, jobs @ ..] if cmd == "batch" => return batch::run(jobs),
         [cmd, name] if cmd == "new" => return project::new(name, false),
         [cmd, name, flag] if cmd == "new" && flag == "--gui" => return project::new(name, true),
         [cmd, path] if cmd == "add" => return packages::add(path),
