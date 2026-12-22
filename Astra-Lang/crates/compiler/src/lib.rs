@@ -31,6 +31,38 @@ pub fn compile_pages<B: AsRef<[Stmt]>>(
     sources: &BTreeMap<String, Vec<Stmt>>,
     typed: bool,
 ) -> Result<Program, Diagnostic> {
+    let mut compiler = initialized(sources, typed)?;
+    let mut end = Span { line: 1, column: 1 };
+    for page in pages {
+        for stmt in page.as_ref() {
+            compiler.statement(stmt, true)?;
+            end = stmt.span;
+        }
+    }
+    compiler.emit(Op::Halt, end);
+    Ok(compiler.program)
+}
+
+/// Emit each page while its arena is borrowed. Module metadata must be ready.
+pub fn compile_stream(
+    source: &str,
+    sources: &BTreeMap<String, Vec<Stmt>>,
+    typed: bool,
+) -> Result<Program, Diagnostic> {
+    let mut compiler = initialized(sources, typed)?;
+    let mut end = Span { line: 1, column: 1 };
+    astra_syntax::visit_pages(source, |page| {
+        for stmt in page {
+            compiler.statement(stmt, true)?;
+            end = stmt.span;
+        }
+        Ok(())
+    })?;
+    compiler.emit(Op::Halt, end);
+    Ok(compiler.program)
+}
+
+fn initialized(sources: &BTreeMap<String, Vec<Stmt>>, typed: bool) -> Result<Compiler, Diagnostic> {
     let mut compiler = Compiler {
         typed,
         types: Default::default(),
@@ -87,15 +119,7 @@ pub fn compile_pages<B: AsRef<[Stmt]>>(
     }
     compiler.types = Default::default();
     compiler.imported_types.clear();
-    let mut end = Span { line: 1, column: 1 };
-    for page in pages {
-        for stmt in page.as_ref() {
-            compiler.statement(stmt, true)?;
-            end = stmt.span;
-        }
-    }
-    compiler.emit(Op::Halt, end);
-    Ok(compiler.program)
+    Ok(compiler)
 }
 
 #[derive(Default)]

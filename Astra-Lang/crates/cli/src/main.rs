@@ -10,7 +10,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra run|build|check FILE.astra --stream\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -86,6 +86,7 @@ fn launch() -> Result<(), String> {
     let command = &args[0];
     let path = &args[1];
     let mut typed = false;
+    let mut stream = false;
     let mut budget = None;
     let mut heap_limit = None;
     let mut array_limit = None;
@@ -100,6 +101,14 @@ fn launch() -> Result<(), String> {
     let mut argv = Vec::new();
     let mut i = 2;
     while i < args.len() {
+        if args[i] == "--stream" && !stream && matches!(command.as_str(), "check" | "build" | "run") {
+            if path.ends_with(".astc") {
+                return Err("--stream requires .astra source".into());
+            }
+            stream = true;
+            i += 1;
+            continue;
+        }
         if args[i] == "--types" && !typed && matches!(command.as_str(), "check" | "build" | "run") {
             if path.ends_with(".astc") {
                 return Err("--types requires .astra source".into());
@@ -178,6 +187,8 @@ fn launch() -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
         astra_bytecode::decode(&bytes)?
+    } else if stream {
+        stream_source(path, typed)?
     } else {
         let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let pages = astra_syntax::parse_pages(&source).map_err(|e| report(path, &source, e))?;
@@ -281,12 +292,31 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
     }
 }
 fn load_modules(entry: &Path, pages: &[Vec<Stmt>]) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
-    let base = entry.parent().unwrap_or_else(|| Path::new("."));
     let mut pending = BTreeSet::new();
-    let mut loaded = BTreeMap::new();
     for page in pages {
         collect_imports(page, &mut pending);
     }
+    resolve_modules(entry, pending)
+}
+
+fn stream_source(path: &str, typed: bool) -> Result<astra_bytecode::Program, String> {
+    let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut names = BTreeSet::new();
+    astra_syntax::visit_pages(&source, |page| {
+        collect_imports(page, &mut names);
+        Ok(())
+    })
+    .map_err(|e| report(path, &source, e))?;
+    let modules = resolve_modules(Path::new(path), names)?;
+    astra_compiler::compile_stream(&source, &modules, typed).map_err(|e| format!("{path}:{e}"))
+}
+
+fn resolve_modules(
+    entry: &Path,
+    mut pending: BTreeSet<String>,
+) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
+    let base = entry.parent().unwrap_or_else(|| Path::new("."));
+    let mut loaded = BTreeMap::new();
     while let Some(name) = pending.iter().next().cloned() {
         pending.remove(&name);
         if loaded.contains_key(&name) || astra_bytecode::NativeModule::from_name(&name).is_some() {
