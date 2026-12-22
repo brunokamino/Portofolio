@@ -27,7 +27,11 @@ fn execute(bytes: &[u8]) -> i64 {
         .with_array_limit(1024 * 1024)
         .run(&mut output)
         .unwrap();
-    std::str::from_utf8(&output).unwrap().trim().parse().unwrap()
+    std::str::from_utf8(&output)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 fn processes(images: &[Vec<u8>]) -> (Vec<u32>, Vec<i64>) {
@@ -49,7 +53,10 @@ fn processes(images: &[Vec<u8>]) -> (Vec<u32>, Vec<i64>) {
     for (child, bytes) in jobs.iter_mut().zip(images) {
         child.stdin.take().unwrap().write_all(bytes).unwrap();
     }
-    let outputs: Vec<_> = jobs.into_iter().map(process::Child::wait_with_output).collect();
+    let outputs: Vec<_> = jobs
+        .into_iter()
+        .map(process::Child::wait_with_output)
+        .collect();
     let mut sums = Vec::new();
     for (output, id) in outputs.into_iter().zip(&ids) {
         let output = output.unwrap();
@@ -66,7 +73,10 @@ fn processes(images: &[Vec<u8>]) -> (Vec<u32>, Vec<i64>) {
 fn compare_native_workers() {
     if std::env::var_os(WORKER).is_some() {
         let mut bytes = Vec::new();
-        std::io::stdin().take(65537).read_to_end(&mut bytes).unwrap();
+        std::io::stdin()
+            .take(65537)
+            .read_to_end(&mut bytes)
+            .unwrap();
         assert!(bytes.len() <= 65536);
         println!("\nASTRA_RESULT {} {}", process::id(), execute(&bytes));
         return;
