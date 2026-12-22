@@ -275,9 +275,10 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     while !remaining.is_empty() {
         // Bound concurrent input bytes as well as worker count. Always let
         // one oversized input make progress, then widen again for small jobs.
-        let lengths = remaining.iter().take(width).map(|path| {
-            std::fs::metadata(path).map_or(u64::MAX, |m| m.len())
-        });
+        let lengths = remaining
+            .iter()
+            .take(width)
+            .map(|path| std::fs::metadata(path).map_or(u64::MAX, |m| m.len()));
         let count = window(lengths);
         let (chunk, tail) = remaining.split_at(count);
         remaining = tail;
@@ -314,7 +315,6 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
-
 
 fn window(lengths: impl Iterator<Item = u64>) -> usize {
     let mut left: u64 = 16 * 1024 * 1024;

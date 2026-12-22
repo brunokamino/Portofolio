@@ -303,7 +303,11 @@ fn load_modules(entry: &Path, pages: &[Vec<Stmt>]) -> Result<BTreeMap<String, Ve
     resolve_modules(entry, pending, 1)
 }
 
-fn stream_source(path: &str, typed: bool, parallel: bool) -> Result<astra_bytecode::Program, String> {
+fn stream_source(
+    path: &str,
+    typed: bool,
+    parallel: bool,
+) -> Result<astra_bytecode::Program, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let mut names = BTreeSet::new();
     astra_syntax::visit_pages(&source, |page| {
@@ -312,7 +316,9 @@ fn stream_source(path: &str, typed: bool, parallel: bool) -> Result<astra_byteco
     })
     .map_err(|e| report(path, &source, e))?;
     let width = if parallel {
-        std::thread::available_parallelism().map_or(1, usize::from).min(4)
+        std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4)
     } else {
         1
     };
@@ -344,18 +350,23 @@ fn resolve_modules(
             std::thread::scope(|scope| {
                 let mut handles = Vec::new();
                 for key in inputs.take(width.min(128 - loaded.len())) {
-                    let task = std::thread::Builder::new().spawn_scoped(scope, move || read_module(base, key));
+                    let task = std::thread::Builder::new()
+                        .spawn_scoped(scope, move || read_module(base, key));
                     if let Ok(job) = task {
                         handles.push((key, job));
                     }
                 }
                 for (key, job) in handles {
-                    let result = job.join().unwrap_or_else(|_| Err("module parser failed".into()));
+                    let result = job
+                        .join()
+                        .unwrap_or_else(|_| Err("module parser failed".into()));
                     ready.insert(key.clone(), result);
                 }
             });
         }
-        let body = ready.remove(&name).unwrap_or_else(|| read_module(base, &name))?;
+        let body = ready
+            .remove(&name)
+            .unwrap_or_else(|| read_module(base, &name))?;
         collect_imports(&body, &mut pending);
         loaded.insert(name, body);
     }
