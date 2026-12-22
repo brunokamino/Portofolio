@@ -215,13 +215,22 @@ nessa arena temporária.
 Ao comparar somas sem contribuições com SQLite, use `COALESCE(SUM(campo), 0)`.
 Campo ausente continua sendo erro, diferente de um campo presente com `None`.
 Inteiros e floats preservam a comparação exata já implementada acima de `2^53`.
-A ordenação rejeita mistura de Decimal e float com `ValueError`, inclusive
-quando o primeiro elemento é inteiro; esse caso anteriormente podia causar
-panic. `sorted()` continua rejeitando `None`.
+A ordenação, `min` e `max` rejeitam a mistura de Decimal e float com
+`ValueError`, mesmo quando há inteiros entre esses valores. A regra vale
+para cada coluna de ordenação e para cada agregado dentro de um grupo.
+`sorted()` continua rejeitando `None`.
+
+Por exemplo, se uma carteira contém os valores `1`, `Decimal("2")` e
+`3.0`, a consulta `from pagamentos select min(valor)` falha em qualquer
+ordem de leitura. Para trabalhar com dinheiro, normalize os valores em
+centavos inteiros antes da consulta. Com `100`, `200` e `300`, o mínimo
+é `100`. Se outra carteira usar apenas inteiros e float, os extremos
+dessa carteira podem ser calculados separadamente por `group by`.
 
 Erros de dados em join, consulta e ordenação podem ser tratados como
-`ValueError`. Limites de passos da VM continuam fatais e não podem ser
-contornados por `try/except`.
+`ValueError`. Um campo ausente chamado `VM step limit` também segue essa
+regra. Um estouro real do orçamento de passos continua fatal, mesmo dentro
+de `try/except`.
 
 ## Compatibilidade, validação e próximos passos
 
