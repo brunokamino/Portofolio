@@ -27,7 +27,14 @@ lock = tomllib.loads((root / "Cargo.lock").read_text())
 locked = {p["name"]: p for p in lock["package"]}
 assert set(locked) >= set(by_name), "lockfile package set differs from workspace"
 for name, path in by_name.items():
-    deps = tomllib.loads((path / "Cargo.toml").read_text()).get("dependencies", {})
+    spec = tomllib.loads((path / "Cargo.toml").read_text())
+    deps = set(spec.get("dependencies", {}))
+    for target, section in spec.get("target", {}).items():
+        extra = section.get("dependencies", {})
+        if extra:
+            assert name == "astra" and target == 'cfg(target_os = "linux")'
+            assert extra == {"libc": "0.2"}, f"unexpected target dependency for {name}"
+            deps.update(extra)
     assert sorted(d.split()[0] for d in locked[name].get("dependencies", [])) == sorted(deps), f"lockfile dependencies for {name}"
     assert locked[name]["version"] == workspace["workspace"]["package"]["version"], f"lockfile version for {name}"
 for package in lock["package"]:
