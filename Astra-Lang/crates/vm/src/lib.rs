@@ -1310,7 +1310,7 @@ impl<'a> Vm<'a> {
                     match self.heap.get_index(object.clone(), key.clone()) {
                         Ok(v) => self.stack.push(v),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
                 Op::GetIndex => {
@@ -1319,7 +1319,7 @@ impl<'a> Vm<'a> {
                     match self.heap.get_index(collection, index) {
                         Ok(v) => self.stack.push(v),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
                 Op::StoreIndex => {
@@ -1410,7 +1410,7 @@ impl<'a> Vm<'a> {
                     match operations::unary(instruction.op, value) {
                         Ok(value) => self.stack.push(value),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
                 _ => {
@@ -1448,7 +1448,7 @@ impl<'a> Vm<'a> {
                     match operations::binary(instruction.op, left, right) {
                         Ok(value) => self.stack.push(value),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
             }

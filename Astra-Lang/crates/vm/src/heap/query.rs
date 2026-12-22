@@ -72,15 +72,12 @@ impl Heap {
             if contributors == 0 {
                 return Ok(Value::None);
             }
-            return operations::binary(Op::Div, acc.unwrap(), Value::Int(contributors));
+            return operations::binary(Op::Div, acc.unwrap(), Value::Int(contributors))
+                .map_err(String::from);
         }
         Ok(acc.unwrap_or(Value::None))
     }
-    pub(super) fn query(
-        &mut self,
-        args: &[Value],
-        budget: &mut Budget,
-    ) -> Result<Value, String> {
+    pub(super) fn query(&mut self, args: &[Value], budget: &mut Budget) -> Result<Value, String> {
         let [Value::List(input), filter, cmp, rhs, group, order, direction, columns @ ..] = args
         else {
             return Err("query expects a list of dictionaries".into());

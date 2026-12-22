@@ -19,8 +19,8 @@ impl fmt::Display for RuntimeError {
 }
 impl std::error::Error for RuntimeError {}
 
-#[derive(Clone, Copy)]
-enum Exception {
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Exception {
     Value,
     Database,
     Network,
@@ -46,15 +46,47 @@ impl Exception {
     }
 }
 
-pub(super) struct BuiltinError {
+#[derive(Debug)]
+pub(super) struct Fault {
     pub(super) message: String,
     exception: Option<Exception>,
     fallback: bool,
 }
 
-impl BuiltinError {
+impl From<Fault> for String {
+    fn from(error: Fault) -> Self {
+        error.message
+    }
+}
+
+impl From<String> for Fault {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            exception: None,
+            fallback: false,
+        }
+    }
+}
+
+impl Fault {
+    pub(super) fn raised(kind: Exception, message: &str) -> Self {
+        Self {
+            message: message.into(),
+            exception: Some(kind),
+            fallback: false,
+        }
+    }
+
+    pub(super) fn division() -> Self {
+        Self::raised(Exception::ZeroDivision, "division by zero")
+    }
+
     pub(super) fn new(builtin: Builtin, host: &Host, trap: Option<Trap>, message: String) -> Self {
-        let fatal = matches!(trap, Some(Trap::Steps | Trap::Permission | Trap::ArrayMemory));
+        let fatal = matches!(
+            trap,
+            Some(Trap::Steps | Trap::Permission | Trap::ArrayMemory)
+        );
         let fallback = trap.is_none()
             && (matches!(builtin, Builtin::Native(F::JsonLoads | F::CsvLoads))
                 || (host.io && matches!(builtin, Builtin::Native(F::IoReadText))));
@@ -87,7 +119,7 @@ impl Vm<'_> {
         &mut self,
         handlers: &mut Vec<Handler>,
         frame: usize,
-        error: &BuiltinError,
+        error: &Fault,
     ) -> bool {
         if error.fallback {
             if let Some(h) = handlers.last() {
@@ -103,26 +135,17 @@ impl Vm<'_> {
                 }
             }
         }
+        self.recover(handlers, error)
+    }
+
+    #[cold]
+    pub(super) fn recover(&mut self, handlers: &mut Vec<Handler>, error: &Fault) -> bool {
         error
             .exception
             .is_some_and(|kind| self.catch_error(handlers, kind, &error.message))
     }
 
-    // Keep attempt/fallback restricted to its documented failures.
-    #[cold]
-    pub(super) fn recover(&mut self, handlers: &mut Vec<Handler>, message: &str) -> bool {
-        let name = match message {
-            "integer overflow (i64)" | "decimal overflow" | "non-finite floating-point result" => {
-                Exception::Overflow
-            }
-            "division by zero" => Exception::ZeroDivision,
-            "dictionary key not found" => Exception::Key,
-            "sequence index out of bounds" => Exception::Index,
-            _ => return false,
-        };
-        self.catch_error(handlers, name, message)
-    }
-    fn catch_error(&mut self, handlers: &mut Vec<Handler>, name: Exception, message: &str) -> bool {
+    fn catch_error(&mut self, handlers: &mut Vec<Handler>, kind: Exception, message: &str) -> bool {
         while let Some(h) = handlers.pop() {
             let code = self.frames[h.frame]
                 .function
@@ -130,7 +153,10 @@ impl Vm<'_> {
             if code[h.target].op != Op::Recover {
                 self.unwind(
                     h,
-                    Value::Exception(astra_bytecode::exception_tag(name.name()).unwrap(), message.into()),
+                    Value::Exception(
+                        astra_bytecode::exception_tag(kind.name()).unwrap(),
+                        message.into(),
+                    ),
                 );
                 return true;
             }

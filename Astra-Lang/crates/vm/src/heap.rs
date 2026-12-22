@@ -1,4 +1,5 @@
 //! VM-owned collection heap with stable handles and iterative mark/sweep.
+use super::errors::{Exception, Fault};
 use super::operations;
 use crate::limits::Budget;
 use astra_bytecode::{Builtin, IteratorValue, RangeIterator, Value};
@@ -227,7 +228,7 @@ fn handle(value: &Value) -> Option<usize> {
     }
 }
 
-fn index(value: &Value, len: usize) -> Result<usize, String> {
+fn index(value: &Value, len: usize) -> Result<usize, Fault> {
     if let Value::Int(i) = value {
         if *i >= 0 && (*i as u64) < len as u64 {
             return Ok(*i as usize);
@@ -235,12 +236,13 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
     }
     let i = match value {
         Value::Int(i) => i128::from(*i),
-        _ => return Err("sequence index must be an integer".to_owned()),
+        _ => return Err("sequence index must be an integer".to_owned().into()),
     };
     let len = len as i128;
     let i = if i < 0 { i + len } else { i };
     if i < 0 || i >= len {
-        return Err("sequence index out of bounds".into());
+        let message = "sequence index out of bounds";
+        return Err(Fault::raised(Exception::Index, message));
     }
     Ok(i as usize)
 }
@@ -662,7 +664,7 @@ impl Heap {
             v => Ok(v.truthy()),
         }
     }
-    pub fn get_index(&self, value: Value, key: Value) -> Result<Value, String> {
+    pub fn get_index(&self, value: Value, key: Value) -> Result<Value, Fault> {
         match value {
             Value::Tuple(id) | Value::Bytes(id) | Value::List(id) => {
                 let items = self.list(id)?;
@@ -672,7 +674,7 @@ impl Heap {
                 .dict(id)?
                 .get(&Key::new(key)?)
                 .cloned()
-                .ok_or_else(|| "dictionary key not found".into()),
+                .ok_or_else(|| Fault::raised(Exception::Key, "dictionary key not found")),
             Value::Str(s) => {
                 let n = index(&key, s.chars().count())?;
                 Ok(Value::Str(
@@ -682,7 +684,7 @@ impl Heap {
                         .to_string(),
                 ))
             }
-            v => Err(format!("{} is not indexable", v.type_name())),
+            v => Err(format!("{} is not indexable", v.type_name()).into()),
         }
     }
     pub fn set_index(&mut self, collection: Value, key: Value, value: Value) -> Result<(), String> {

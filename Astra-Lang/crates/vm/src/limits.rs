@@ -49,7 +49,10 @@ pub(crate) fn charge(budget: &mut Budget, work: usize) -> Result<(), String> {
     if let Some(left) = budget.left {
         let work = u64::try_from(work).map_err(|_| "native work count overflow")?;
         let Some(next) = left.checked_sub(work) else {
-            return Err(budget.fail(Trap::Steps, "VM step limit exceeded during native operation"));
+            return Err(budget.fail(
+                Trap::Steps,
+                "VM step limit exceeded during native operation",
+            ));
         };
         budget.left = Some(next);
     }

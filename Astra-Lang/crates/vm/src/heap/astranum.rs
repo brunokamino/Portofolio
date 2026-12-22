@@ -355,13 +355,7 @@ impl Heap {
         }
         Ok(self.new_list(rows))
     }
-    pub(super) fn array_binary(
-        &mut self,
-        op: Op,
-        a: &V,
-        b: &V,
-        budget: &mut Budget,
-    ) -> Result<V> {
+    pub(super) fn array_binary(&mut self, op: Op, a: &V, b: &V, budget: &mut Budget) -> Result<V> {
         let operand = |v: &V| -> Result<_> {
             if matches!(v, V::Array(..)) {
                 let x = self.view(v)?;
@@ -612,7 +606,9 @@ mod dense_tests {
             cols: 4,
             matrix: true,
         };
-        let mut a = heap.reserve_array(shape, true, &mut Budget::default()).unwrap();
+        let mut a = heap
+            .reserve_array(shape, true, &mut Budget::default())
+            .unwrap();
         a.put(2, V::Float(42.0)).unwrap();
         let Data::Float(old) = &a.data else {
             unreachable!()
@@ -621,7 +617,9 @@ mod dense_tests {
         heap.store_array(a);
         heap.collect(std::iter::empty());
         assert_eq!(heap.stats().array_bytes, 0);
-        assert!(heap.reserve_array(shape, true, &mut Budget::new(Some(3))).is_err());
+        assert!(heap
+            .reserve_array(shape, true, &mut Budget::new(Some(3)))
+            .is_err());
         let mut budget = Budget::new(Some(4));
         let b = heap.reserve_array(shape, true, &mut budget).unwrap();
         assert_eq!(budget.left, Some(0));
@@ -633,7 +631,9 @@ mod dense_tests {
         heap.store_array(b);
         heap.collect(std::iter::empty());
         let smaller = Shape { cols: 2, ..shape };
-        let mut c = heap.reserve_array(smaller, true, &mut Budget::default()).unwrap();
+        let mut c = heap
+            .reserve_array(smaller, true, &mut Budget::default())
+            .unwrap();
         c.put(1, V::Float(7.0)).unwrap();
         let Data::Float(short) = &c.data else {
             unreachable!()
@@ -642,7 +642,9 @@ mod dense_tests {
         assert_eq!(short.len(), 2);
         heap.store_array(c);
         heap.collect(std::iter::empty());
-        let d = heap.reserve_array(shape, true, &mut Budget::default()).unwrap();
+        let d = heap
+            .reserve_array(shape, true, &mut Budget::default())
+            .unwrap();
         let Data::Float(full) = &d.data else {
             unreachable!()
         };

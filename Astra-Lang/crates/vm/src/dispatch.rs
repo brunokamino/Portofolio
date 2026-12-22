@@ -1,44 +1,36 @@
 //! Builtin calls retain stack roots until the VM has a result or unwinds.
-use super::{automation, errors::BuiltinError, limits::Trap, native, Builtin, RangeValue, Value, Vm};
+use super::{automation, errors::Fault, limits::Trap, native, Builtin, RangeValue, Value, Vm};
 
 impl Vm<'_> {
     pub(super) fn invoke_builtin(
         &mut self,
         builtin: Builtin,
         first: usize,
-    ) -> Result<Value, BuiltinError> {
+    ) -> Result<Value, Fault> {
         let original = self.remaining;
         let mut retried = false;
         let result = loop {
             let args = &self.stack[first + 1..];
             let result = match builtin {
-                Builtin::Utility(op) => self.heap.utility(
-                    op,
-                    args,
-                    &mut self.remaining,
-                    self.program,
-                ),
+                Builtin::Utility(op) => {
+                    self.heap
+                        .utility(op, args, &mut self.remaining, self.program)
+                }
                 Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
                     self.heap.convert(builtin, args, &mut self.remaining)
                 }
                 Builtin::Exception(tag) => match args {
                     [] => Ok(Value::Exception(tag, String::new())),
                     [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
-                    _ => {
-                        Err("exception expects optional message string".into())
-                    }
+                    _ => Err("exception expects optional message string".into()),
                 },
                 Builtin::Range => build_range(args),
                 Builtin::Len => self.heap.len(args),
                 Builtin::Append => self.heap.append(args),
                 Builtin::Keys => self.heap.keys(args),
                 Builtin::Native(function) if automation::handles(function) => {
-                    self.host.call(
-                        function,
-                        args,
-                        &mut self.heap,
-                        &mut self.remaining,
-                    )
+                    self.host
+                        .call(function, args, &mut self.heap, &mut self.remaining)
                 }
                 Builtin::Native(function) => native::call(
                     function,
@@ -60,7 +52,7 @@ impl Vm<'_> {
         };
         result.map_err(|message| {
             let trap = self.remaining.trap.take();
-            BuiltinError::new(builtin, &self.host, trap, message)
+            Fault::new(builtin, &self.host, trap, message)
         })
     }
 }

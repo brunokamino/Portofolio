@@ -335,7 +335,8 @@ impl<'db> SqlMeter<'db> {
     }
     fn refresh(&self, left: &Budget) {
         self.allowance.store(
-            left.left.map_or(u64::MAX, |n| n.saturating_add(self.accounted)),
+            left.left
+                .map_or(u64::MAX, |n| n.saturating_add(self.accounted)),
             Ordering::Relaxed,
         );
     }

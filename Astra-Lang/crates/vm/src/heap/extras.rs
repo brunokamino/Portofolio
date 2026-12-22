@@ -6,11 +6,7 @@ use astra_stdlib::MAX_SEQUENCE_ITEMS as LIMIT;
 use std::cmp::Ordering;
 
 impl Heap {
-    pub(crate) fn snapshot(
-        &self,
-        v: &Value,
-        budget: &mut Budget,
-    ) -> Result<Vec<Value>, String> {
+    pub(crate) fn snapshot(&self, v: &Value, budget: &mut Budget) -> Result<Vec<Value>, String> {
         let Value::Iterator(mut it) = self.iterator(v.clone())? else {
             return Err("expected collection".into());
         };

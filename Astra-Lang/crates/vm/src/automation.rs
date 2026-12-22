@@ -103,7 +103,10 @@ impl Host {
     ) -> Result<Value, String> {
         use Value::{Bool, Int, List, Str};
         if matches!(f, IoReadText | IoWriteText | PathlibExists | OsGetcwd) && !self.io {
-            return Err(left.fail(Trap::Permission, "host filesystem disabled (requires --allow-io)"));
+            return Err(left.fail(
+                Trap::Permission,
+                "host filesystem disabled (requires --allow-io)",
+            ));
         }
         let limit = if matches!(
             f,

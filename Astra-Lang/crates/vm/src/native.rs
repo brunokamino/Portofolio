@@ -176,7 +176,9 @@ pub fn call(
                 return Err("json.loads expects one string".into());
             };
             if text.len() > json::MAX_BYTES {
-                return Err(remaining.fail(crate::limits::Trap::Payload, "JSON byte limit exceeded"));
+                return Err(
+                    remaining.fail(crate::limits::Trap::Payload, "JSON byte limit exceeded")
+                );
             }
             charge(remaining, text.len())?;
             let parsed = json::decode(text).map_err(|error| match error {

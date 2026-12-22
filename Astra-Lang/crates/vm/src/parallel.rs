@@ -148,7 +148,9 @@ impl Vm<'_> {
         })?;
         let mut executed = 0;
         for (bytes, n, remaining) in results {
-            if let (Some(left), Some(start), Some(end)) = (&mut self.remaining.left, budget, remaining) {
+            if let (Some(left), Some(start), Some(end)) =
+                (&mut self.remaining.left, budget, remaining)
+            {
                 *left -= start - end;
             }
             executed += n;
