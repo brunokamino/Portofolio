@@ -2,6 +2,14 @@
 
 ## 0.12.0 em desenvolvimento
 
+### Base F37–F40 · 21/12/2026 · 21h57 de Brasília
+
+- F37. `min` e `max` rejeitam grupos que misturam Decimal e float em qualquer ordem. Inteiros continuam compatíveis com cada família separadamente.
+- F38. A VM classifica exceções de aritmética, indexação e chamadas nativas por tipo. Nomes de campos que incluem mensagens de limites ou permissões preservam o tratamento normal de erros.
+- F39. A VM compartilha a contagem de trabalho entre instruções e serviços nativos. Limites principais de consultas, SQL, arquivos e memória ficam em `limits.rs`, com os mesmos valores padrão.
+- F40. O despacho de funções internas e o tratamento de falhas saem do laço principal. O ORM reutiliza a conversão de entidades em `insert_many`.
+- [Escopo, invariantes e validação](docs/BASE_F37_F40.md). ASTC 9, dependências e instaladores permanecem inalterados.
+
 ### Validação Windows · PR #28 · 20/12/2026 · 20h28 de Brasília
 
 - O teste de distribuição isolada passa a remover explicitamente o executável temporário com tentativas limitadas para erros Windows de compartilhamento/bloqueio (32/33). Erros funcionais, outras permissões e bloqueios persistentes continuam falhando. Correção motivada por uma falha de limpeza observada na CI, sem alteração da VM ou dos instaladores.

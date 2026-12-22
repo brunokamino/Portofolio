@@ -1,24 +1,28 @@
+use super::errors::{Exception, Fault};
 use astra_bytecode::{Op, Value};
 use std::cmp::Ordering;
 
-pub fn unary(op: Op, value: Value) -> Result<Value, String> {
+pub fn unary(op: Op, value: Value) -> Result<Value, Fault> {
     match (op, value) {
         (Op::Not, v) => Ok(Value::Bool(!v.truthy())),
         (Op::Pos, v @ (Value::Int(_) | Value::Float(_) | Value::Decimal(_))) => Ok(v),
         (Op::Neg, Value::Decimal(v)) => Ok(Value::Decimal(-v)),
         (Op::Neg, Value::Int(v)) => v.checked_neg().map(Value::Int).ok_or_else(overflow),
         (Op::Neg, Value::Float(v)) => finite(-v),
-        (_, v) => Err(format!("invalid unary operation for {}", v.type_name())),
+        (_, v) => Err(format!("invalid unary operation for {}", v.type_name()).into()),
     }
 }
-fn overflow() -> String {
-    "integer overflow (i64)".to_owned()
+fn overflow() -> Fault {
+    Fault::raised(Exception::Overflow, "integer overflow (i64)")
 }
-fn finite(v: f64) -> Result<Value, String> {
+fn finite(v: f64) -> Result<Value, Fault> {
     if v.is_finite() {
         Ok(Value::Float(v))
     } else {
-        Err("non-finite floating-point result".to_owned())
+        Err(Fault::raised(
+            Exception::Overflow,
+            "non-finite floating-point result",
+        ))
     }
 }
 fn number(v: &Value) -> Option<f64> {
@@ -53,6 +57,21 @@ fn decimal(v: &Value) -> Option<rust_decimal::Decimal> {
         _ => None,
     }
 }
+/// An integer compares with both numeric families, but cannot bridge them.
+#[derive(Default)]
+pub(crate) struct ComparisonDomain {
+    float: bool,
+    decimal: bool,
+}
+
+impl ComparisonDomain {
+    pub(crate) fn accept(&mut self, value: &Value) -> bool {
+        self.float |= matches!(value, Value::Float(_));
+        self.decimal |= matches!(value, Value::Decimal(_));
+        !(self.float && self.decimal)
+    }
+}
+
 pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Decimal(_), _) | (_, Value::Decimal(_)) => Some(decimal(a)?.cmp(&decimal(b)?)),
@@ -67,7 +86,7 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Option<Ordering> {
 pub fn equal(a: &Value, b: &Value) -> bool {
     compare(a, b) == Some(Ordering::Equal) || a == b
 }
-pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
+pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, Fault> {
     let bad = || {
         format!(
             "operation {op:?} is not supported for {} and {}",
@@ -98,17 +117,17 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
             Op::Add => x.checked_add(y),
             Op::Sub => x.checked_sub(y),
             Op::Mul => x.checked_mul(y),
-            Op::Div if y.is_zero() => return Err("division by zero".into()),
+            Op::Div if y.is_zero() => return Err(Fault::division()),
             Op::Div => x.checked_div(y),
-            _ => return Err(bad()),
+            _ => return Err(bad().into()),
         }
         .map(Value::Decimal)
-        .ok_or_else(|| "decimal overflow".into());
+        .ok_or_else(|| Fault::raised(Exception::Overflow, "decimal overflow"));
     }
     if let (Value::Str(a), Value::Str(b)) = (&a, &b) {
         if op == Op::Add {
             if a.len().saturating_add(b.len()) > 8 * 1024 * 1024 {
-                return Err("string exceeds 8 MiB".into());
+                return Err("string exceeds 8 MiB".to_owned().into());
             }
             return Ok(Value::Str(format!("{a}{b}")));
         }
@@ -125,14 +144,14 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
                 -1 => Some(if y % 2 == 0 { 1 } else { -1 }),
                 _ => u32::try_from(y).ok().and_then(|n| x.checked_pow(n)),
             },
-            Op::Pow if x == 0 => return Err("division by zero".into()),
+            Op::Pow if x == 0 => return Err(Fault::division()),
             Op::Pow => {
                 let v = (x.unsigned_abs() as f64).powf(y as f64);
                 return finite(if x < 0 && y % 2 != 0 { -v } else { v });
             }
             Op::FloorDiv | Op::Mod => {
                 if y == 0 {
-                    return Err("division by zero".to_owned());
+                    return Err(Fault::division());
                 }
                 if x == i64::MIN && y == -1 {
                     if op == Op::Mod {
@@ -151,26 +170,26 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
             }
             Op::Div => {
                 if y == 0 {
-                    return Err("division by zero".to_owned());
+                    return Err(Fault::division());
                 }
                 return finite(x as f64 / y as f64);
             }
-            _ => return Err(bad()),
+            _ => return Err(bad().into()),
         };
         return checked.map(Value::Int).ok_or_else(overflow);
     }
     let (x, y) = match (number(&a), number(&b)) {
         (Some(x), Some(y)) => (x, y),
-        _ => return Err(bad()),
+        _ => return Err(bad().into()),
     };
     if matches!(op, Op::Div | Op::FloorDiv | Op::Mod) && y == 0.0 {
-        return Err("division by zero".to_owned());
+        return Err(Fault::division());
     }
     finite(match op {
         Op::Add => x + y,
         Op::Sub => x - y,
         Op::Mul => x * y,
-        Op::Pow if x == 0.0 && y < 0.0 => return Err("division by zero".into()),
+        Op::Pow if x == 0.0 && y < 0.0 => return Err(Fault::division()),
         Op::Pow => x.powf(y),
         Op::Div => x / y,
         Op::FloorDiv => (x / y).floor(),
@@ -182,6 +201,6 @@ pub fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
                 r
             }
         }
-        _ => return Err(bad()),
+        _ => return Err(bad().into()),
     })
 }

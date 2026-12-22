@@ -100,7 +100,7 @@ impl Heap {
         a: &V,
         b: &V,
         workers: usize,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<V> {
         let (x, y) = (self.view(a)?, self.view(b)?);
         if !x.shape.matrix || !y.shape.matrix || x.shape.cols != y.shape.rows {

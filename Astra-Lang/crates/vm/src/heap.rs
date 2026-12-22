@@ -1,5 +1,7 @@
 //! VM-owned collection heap with stable handles and iterative mark/sweep.
+use super::errors::{Exception, Fault};
 use super::operations;
+use crate::limits::Budget;
 use astra_bytecode::{Builtin, IteratorValue, RangeIterator, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -190,7 +192,7 @@ impl Default for Heap {
     fn default() -> Self {
         Self {
             nursery: None,
-            array_limit: 64 * 1024 * 1024,
+            array_limit: crate::limits::ARRAY_BYTES,
             spare_array: Default::default(),
             field_offsets: [0; 32],
             objects: Vec::new(),
@@ -226,7 +228,7 @@ fn handle(value: &Value) -> Option<usize> {
     }
 }
 
-fn index(value: &Value, len: usize) -> Result<usize, String> {
+fn index(value: &Value, len: usize) -> Result<usize, Fault> {
     if let Value::Int(i) = value {
         if *i >= 0 && (*i as u64) < len as u64 {
             return Ok(*i as usize);
@@ -234,12 +236,13 @@ fn index(value: &Value, len: usize) -> Result<usize, String> {
     }
     let i = match value {
         Value::Int(i) => i128::from(*i),
-        _ => return Err("sequence index must be an integer".to_owned()),
+        _ => return Err("sequence index must be an integer".to_owned().into()),
     };
     let len = len as i128;
     let i = if i < 0 { i + len } else { i };
     if i < 0 || i >= len {
-        return Err("sequence index out of bounds".into());
+        let message = "sequence index out of bounds";
+        return Err(Fault::raised(Exception::Index, message));
     }
     Ok(i as usize)
 }
@@ -589,7 +592,7 @@ impl Heap {
         &mut self,
         kind: Builtin,
         args: &[Value],
-        remaining: &mut Option<u64>,
+        remaining: &mut Budget,
     ) -> Result<Value, String> {
         let mut items = Vec::new();
         let mut seen = HashSet::new();
@@ -605,9 +608,7 @@ impl Heap {
                     if count > astra_stdlib::MAX_SEQUENCE_ITEMS {
                         return Err("sequence item limit exceeded".into());
                     }
-                    if let Some(left) = remaining {
-                        *left = left.checked_sub(1).ok_or("VM step limit exceeded")?;
-                    }
+                    remaining.tick()?;
                     match kind {
                         Builtin::Bytes if !matches!(v, Value::Int(0..=255)) => {
                             return Err("bytes expects integers in 0..255".into())
@@ -661,7 +662,7 @@ impl Heap {
             v => Ok(v.truthy()),
         }
     }
-    pub fn get_index(&self, value: Value, key: Value) -> Result<Value, String> {
+    pub fn get_index(&self, value: Value, key: Value) -> Result<Value, Fault> {
         match value {
             Value::Tuple(id) | Value::Bytes(id) | Value::List(id) => {
                 let items = self.list(id)?;
@@ -671,7 +672,7 @@ impl Heap {
                 .dict(id)?
                 .get(&Key::new(key)?)
                 .cloned()
-                .ok_or_else(|| "dictionary key not found".into()),
+                .ok_or_else(|| Fault::raised(Exception::Key, "dictionary key not found")),
             Value::Str(s) => {
                 let n = index(&key, s.chars().count())?;
                 Ok(Value::Str(
@@ -681,7 +682,7 @@ impl Heap {
                         .to_string(),
                 ))
             }
-            v => Err(format!("{} is not indexable", v.type_name())),
+            v => Err(format!("{} is not indexable", v.type_name()).into()),
         }
     }
     pub fn set_index(&mut self, collection: Value, key: Value, value: Value) -> Result<(), String> {
@@ -933,7 +934,7 @@ impl Heap {
         &self,
         value: &Value,
         expected: &str,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
     ) -> Result<(), String> {
         if let Some(msg) = self.mismatch(value, expected, budget, 0)? {
             return Err(msg);
@@ -944,7 +945,7 @@ impl Heap {
         &self,
         v: &Value,
         t: &str,
-        budget: &mut Option<u64>,
+        budget: &mut Budget,
         depth: u8,
     ) -> Result<Option<String>, String> {
         if depth > 8 {

@@ -98,7 +98,7 @@ impl Vm<'_> {
             .min(4);
         let width = count.div_ceil(workers);
         let chunks = (0..count).step_by(width);
-        let budget = self.remaining.map(|n| n / chunks.len() as u64);
+        let budget = self.remaining.left.map(|n| n / chunks.len() as u64);
         let results = thread::scope(|scope| {
             let mut jobs = vec![];
             for offset in chunks {
@@ -126,7 +126,7 @@ impl Vm<'_> {
                     .array_limit
                     .saturating_sub(self.heap.stats().array_bytes)
                     / workers;
-                vm.remaining = budget;
+                vm.remaining = crate::limits::Budget::new(budget);
                 vm.specialize = self.specialize;
                 vm.call_limit = self.call_limit;
                 vm.object_limit = self.object_limit;
@@ -137,7 +137,7 @@ impl Vm<'_> {
                             let stats = vm
                                 .execute(&mut out, |_, _, _, _| Ok(()))
                                 .map_err(|e| e.to_string())?;
-                            Ok::<_, String>((out.0, stats.instructions, vm.remaining))
+                            Ok::<_, String>((out.0, stats.instructions, vm.remaining.left))
                         })
                         .map_err(|e| e.to_string())?,
                 );
@@ -148,7 +148,9 @@ impl Vm<'_> {
         })?;
         let mut executed = 0;
         for (bytes, n, remaining) in results {
-            if let (Some(left), Some(start), Some(end)) = (&mut self.remaining, budget, remaining) {
+            if let (Some(left), Some(start), Some(end)) =
+                (&mut self.remaining.left, budget, remaining)
+            {
                 *left -= start - end;
             }
             executed += n;

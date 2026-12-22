@@ -1,6 +1,7 @@
 //! Immutable rank-one and rank-two numeric buffers. Only the heap owns storage.
 mod kernel;
 use super::{index, operations, Heap, Object};
+use crate::limits::Budget;
 use crate::native::charge;
 use astra_bytecode::{NativeFunction as F, Op, Value as V};
 use astra_stdlib::MAX_SEQUENCE_ITEMS as LIMIT;
@@ -222,14 +223,14 @@ impl Heap {
         let s = self.view(v)?.shape;
         Ok(if s.matrix { s.rows } else { s.cols })
     }
-    fn check_array_size(&self, s: Shape) -> Result<()> {
+    fn check_array_size(&self, s: Shape, budget: &mut Budget) -> Result<()> {
         if s.validate()? > self.array_limit.saturating_sub(self.stats.array_bytes) {
-            return Err(MEMORY.into());
+            return Err(budget.fail(crate::limits::Trap::ArrayMemory, MEMORY));
         }
         Ok(())
     }
-    fn reserve_array(&self, s: Shape, float: bool, budget: &mut Option<u64>) -> Result<Array> {
-        self.check_array_size(s)?;
+    fn reserve_array(&self, s: Shape, float: bool, budget: &mut Budget) -> Result<Array> {
+        self.check_array_size(s, budget)?;
         charge(budget, s.len())?;
         // Reuse only a matching, fully cleared allocation. The reservation
         // and step checks above also apply on a cache hit.
@@ -264,7 +265,7 @@ impl Heap {
         self.stats.peak_array_bytes = self.stats.peak_array_bytes.max(self.stats.array_bytes);
         V::Array(self.allocate(Object::Array(a)), false)
     }
-    fn copy_values(&self, id: usize, budget: &mut Option<u64>) -> Result<Array> {
+    fn copy_values(&self, id: usize, budget: &mut Budget) -> Result<Array> {
         let items = self.list(id)?;
         let matrix = matches!(items.first(), Some(V::List(_)));
         let shape = if let Some(V::List(first)) = items.first() {
@@ -280,7 +281,7 @@ impl Heap {
                 matrix,
             }
         };
-        self.check_array_size(shape)?;
+        self.check_array_size(shape, budget)?;
         charge(budget, shape.rows + shape.len())?;
         let row = |i: usize| -> Result<&[V]> {
             if !matrix {
@@ -337,7 +338,7 @@ impl Heap {
         }
         Ok(out)
     }
-    fn array_list(&mut self, v: &V, budget: &mut Option<u64>) -> Result<V> {
+    fn array_list(&mut self, v: &V, budget: &mut Budget) -> Result<V> {
         let s = self.view(v)?.shape;
         if s.len() > LIMIT {
             return Err("tolist sequence limit exceeded".into());
@@ -354,13 +355,7 @@ impl Heap {
         }
         Ok(self.new_list(rows))
     }
-    pub(super) fn array_binary(
-        &mut self,
-        op: Op,
-        a: &V,
-        b: &V,
-        budget: &mut Option<u64>,
-    ) -> Result<V> {
+    pub(super) fn array_binary(&mut self, op: Op, a: &V, b: &V, budget: &mut Budget) -> Result<V> {
         let operand = |v: &V| -> Result<_> {
             if matches!(v, V::Array(..)) {
                 let x = self.view(v)?;
@@ -449,7 +444,7 @@ impl Heap {
         }
         Ok(self.store_array(out))
     }
-    fn dot(&self, a: &V, b: &V, budget: &mut Option<u64>) -> Result<V> {
+    fn dot(&self, a: &V, b: &V, budget: &mut Budget) -> Result<V> {
         // List operands are borrowed, without building a product list or converting buffers.
         let n = |v: &V| -> Result<usize> {
             match v {
@@ -506,7 +501,7 @@ impl Heap {
         }
         Ok(sum)
     }
-    pub(crate) fn astranum(&mut self, f: F, args: &[V], budget: &mut Option<u64>) -> Result<V> {
+    pub(crate) fn astranum(&mut self, f: F, args: &[V], budget: &mut Budget) -> Result<V> {
         use F::*;
         match (f, args) {
             (NumArray, [V::List(id)]) => {
@@ -611,7 +606,9 @@ mod dense_tests {
             cols: 4,
             matrix: true,
         };
-        let mut a = heap.reserve_array(shape, true, &mut None).unwrap();
+        let mut a = heap
+            .reserve_array(shape, true, &mut Budget::default())
+            .unwrap();
         a.put(2, V::Float(42.0)).unwrap();
         let Data::Float(old) = &a.data else {
             unreachable!()
@@ -620,10 +617,12 @@ mod dense_tests {
         heap.store_array(a);
         heap.collect(std::iter::empty());
         assert_eq!(heap.stats().array_bytes, 0);
-        assert!(heap.reserve_array(shape, true, &mut Some(3)).is_err());
-        let mut budget = Some(4);
+        assert!(heap
+            .reserve_array(shape, true, &mut Budget::new(Some(3)))
+            .is_err());
+        let mut budget = Budget::new(Some(4));
         let b = heap.reserve_array(shape, true, &mut budget).unwrap();
-        assert_eq!(budget, Some(0));
+        assert_eq!(budget.left, Some(0));
         let Data::Float(data) = &b.data else {
             unreachable!()
         };
@@ -632,7 +631,9 @@ mod dense_tests {
         heap.store_array(b);
         heap.collect(std::iter::empty());
         let smaller = Shape { cols: 2, ..shape };
-        let mut c = heap.reserve_array(smaller, true, &mut None).unwrap();
+        let mut c = heap
+            .reserve_array(smaller, true, &mut Budget::default())
+            .unwrap();
         c.put(1, V::Float(7.0)).unwrap();
         let Data::Float(short) = &c.data else {
             unreachable!()
@@ -641,7 +642,9 @@ mod dense_tests {
         assert_eq!(short.len(), 2);
         heap.store_array(c);
         heap.collect(std::iter::empty());
-        let d = heap.reserve_array(shape, true, &mut None).unwrap();
+        let d = heap
+            .reserve_array(shape, true, &mut Budget::default())
+            .unwrap();
         let Data::Float(full) = &d.data else {
             unreachable!()
         };

@@ -18,6 +18,7 @@ struct Parser<'a> {
     text: &'a str,
     at: usize,
     nodes: usize,
+    limited: bool,
 }
 impl<'a> Parser<'a> {
     fn peek(&self) -> Option<u8> {
@@ -176,10 +177,12 @@ impl<'a> Parser<'a> {
     }
     fn value(&mut self, depth: usize) -> Result<Json, String> {
         if depth > MAX_DEPTH {
+            self.limited = true;
             return Err(self.err("JSON nesting limit exceeded"));
         }
         self.nodes += 1;
         if self.nodes > MAX_NODES {
+            self.limited = true;
             return Err(self.err("JSON node limit exceeded"));
         }
         self.ws();
@@ -231,20 +234,39 @@ impl<'a> Parser<'a> {
     }
 }
 pub fn loads(text: &str) -> Result<Json, String> {
+    decode(text).map_err(|error| match error {
+        DecodeError::Limit(message) | DecodeError::Syntax(message) => message,
+    })
+}
+
+#[derive(Debug)]
+pub enum DecodeError {
+    Limit(String),
+    Syntax(String),
+}
+
+pub fn decode(text: &str) -> Result<Json, DecodeError> {
     if text.len() > MAX_BYTES {
-        return Err("JSON byte limit exceeded".into());
+        return Err(DecodeError::Limit("JSON byte limit exceeded".into()));
     }
     let mut parser = Parser {
         text,
         at: 0,
         nodes: 0,
+        limited: false,
     };
-    let value = parser.value(0)?;
+    let value = parser.value(0).map_err(|message| {
+        if parser.limited {
+            DecodeError::Limit(message)
+        } else {
+            DecodeError::Syntax(message)
+        }
+    })?;
     parser.ws();
     if parser.at == text.len() {
         Ok(value)
     } else {
-        Err(parser.err("trailing data"))
+        Err(DecodeError::Syntax(parser.err("trailing data")))
     }
 }
 struct Encoder {

@@ -1,10 +1,14 @@
 pub mod aot;
 mod automation;
+mod dispatch;
+mod errors;
+pub use errors::RuntimeError;
 mod session;
 pub use session::Session;
 mod heap;
 #[cfg(feature = "jit")]
 mod jit;
+mod limits;
 mod native;
 mod operations;
 mod parallel;
@@ -14,7 +18,8 @@ use heap::Heap;
 pub use heap::HeapStats;
 
 use astra_bytecode::{verify, Builtin, Location, Op, Program, RangeValue, Value};
-use std::{fmt, io::Write};
+use limits::{Budget, DEFAULT_CALL_LIMIT, LOCAL_POOL_LIMIT, LOCAL_POOL_MAX_SLOTS};
+use std::io::Write;
 
 // Cache function indices only. A class index into a Vec cannot be usize::MAX.
 #[derive(Clone, Copy)]
@@ -47,27 +52,6 @@ impl MethodCache {
         self.entries[slot] = (class, function);
     }
 }
-
-const DEFAULT_CALL_LIMIT: usize = 256;
-// Bound retained memory; larger/deeper frames are freed normally.
-const LOCAL_POOL_LIMIT: usize = 32;
-const LOCAL_POOL_MAX_SLOTS: usize = 1024;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RuntimeError {
-    pub location: Location,
-    pub message: String,
-}
-impl fmt::Display for RuntimeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{}: {}",
-            self.location.line, self.location.column, self.message
-        )
-    }
-}
-impl std::error::Error for RuntimeError {}
 
 enum FrameExit {
     Generator {
@@ -122,7 +106,7 @@ pub struct Vm<'a> {
     module_states: Vec<u8>,
     object_limit: Option<usize>,
     call_limit: usize,
-    remaining: Option<u64>,
+    remaining: Budget,
     specialize: bool,
     #[cfg(feature = "jit")]
     jit: bool,
@@ -167,7 +151,7 @@ impl<'a> Vm<'a> {
             native_state: astra_stdlib::State::default(),
             object_limit: None,
             call_limit: DEFAULT_CALL_LIMIT,
-            remaining: None,
+            remaining: Budget::default(),
             specialize: true,
             #[cfg(feature = "jit")]
             jit: false,
@@ -239,7 +223,7 @@ impl<'a> Vm<'a> {
         self
     }
     pub fn with_step_limit(mut self, limit: u64) -> Self {
-        self.remaining = Some(limit);
+        self.remaining = Budget::new(Some(limit));
         self
     }
     pub fn with_array_limit(mut self, n: usize) -> Self {
@@ -257,65 +241,6 @@ impl<'a> Vm<'a> {
     pub fn with_gc_threshold(mut self, threshold: usize) -> Self {
         self.heap.set_threshold(threshold);
         self
-    }
-    // Keep attempt/fallback restricted to its documented failures.
-    #[cold]
-    fn recover(&mut self, handlers: &mut Vec<Handler>, message: &str) -> bool {
-        let name = match message {
-            "integer overflow (i64)" | "decimal overflow" | "non-finite floating-point result" => {
-                "OverflowError"
-            }
-            "division by zero" => "ZeroDivisionError",
-            "dictionary key not found" => "KeyError",
-            "sequence index out of bounds" => "IndexError",
-            _ => return false,
-        };
-        self.catch_error(handlers, name, message)
-    }
-    fn catch_error(&mut self, handlers: &mut Vec<Handler>, name: &str, message: &str) -> bool {
-        while let Some(h) = handlers.pop() {
-            let code = self.frames[h.frame]
-                .function
-                .map_or(&self.program.code, |id| &self.program.functions[id].code);
-            if code[h.target].op != Op::Recover {
-                self.unwind(
-                    h,
-                    Value::Exception(astra_bytecode::exception_tag(name).unwrap(), message.into()),
-                );
-                return true;
-            }
-        }
-        false
-    }
-    fn unwind(&mut self, handler: Handler, value: Value) {
-        // No allocation or GC between popping the payload and rooting it again.
-        for frame in self.frames.drain(handler.frame + 1..) {
-            if let FrameExit::Generator { id, .. } = frame.exit {
-                self.heap.suspend(id, None);
-            }
-            if let FrameExit::Module(id) = frame.exit {
-                self.module_states[id] = 0;
-                for (_, slot) in &self.program.modules[id].exports {
-                    self.globals[*slot] = None;
-                }
-            }
-        }
-        self.stack.truncate(handler.stack_len);
-        self.stack.push(value);
-        self.frames[handler.frame].ip = handler.target;
-    }
-    fn trace(&self, mut error: RuntimeError) -> RuntimeError {
-        for frame in self.frames.iter().rev().take(16) {
-            if let Some(f) = frame.function.and_then(|id| self.program.functions.get(id)) {
-                if let Some(ins) = f.code.get(frame.ip.saturating_sub(1)) {
-                    error.message.push_str(&format!(
-                        "\n  at {} ({}:{})",
-                        f.name, ins.location.line, ins.location.column
-                    ));
-                }
-            }
-        }
-        error
     }
     pub fn run(self, output: &mut impl Write) -> Result<(), RuntimeError> {
         self.run_with_stats(output).map(|_| ())
@@ -477,7 +402,7 @@ impl<'a> Vm<'a> {
         let mut location = Location { line: 1, column: 1 };
         let mut instructions = 0u64;
         let mut fast = None;
-        let mut warmup = if self.specialize && self.remaining.is_none() {
+        let mut warmup = if self.specialize && self.remaining.left.is_none() {
             64u64
         } else {
             u64::MAX
@@ -530,12 +455,7 @@ impl<'a> Vm<'a> {
             };
             observer(location, instruction.op, frame_index, &self.stack[base..])
                 .map_err(|e| fail(&e))?;
-            if let Some(remaining) = &mut self.remaining {
-                if *remaining == 0 {
-                    return Err(fail("VM step limit exceeded"));
-                }
-                *remaining -= 1;
-            }
+            self.remaining.tick().map_err(fail)?;
             self.frames[frame_index].ip += 1;
             instructions = instructions.saturating_add(1);
             match instruction.op {
@@ -925,117 +845,13 @@ impl<'a> Vm<'a> {
                             if !keys.is_empty() {
                                 return Err(fail("native functions require positional arguments"));
                             }
-                            let original = self.remaining;
-                            let mut retried = false;
-                            let result = loop {
-                                let args = &self.stack[first + 1..];
-                                let result = match builtin {
-                                    Builtin::Utility(op) => self.heap.utility(
-                                        op,
-                                        args,
-                                        &mut self.remaining,
-                                        self.program,
-                                    ),
-                                    Builtin::Tuple | Builtin::Bytes | Builtin::Set => {
-                                        self.heap.convert(builtin, args, &mut self.remaining)
-                                    }
-                                    Builtin::Exception(tag) => match args {
-                                        [] => Ok(Value::Exception(tag, String::new())),
-                                        [Value::Str(s)] => Ok(Value::Exception(tag, s.clone())),
-                                        _ => {
-                                            Err("exception expects optional message string".into())
-                                        }
-                                    },
-                                    Builtin::Range => build_range(args),
-                                    Builtin::Len => self.heap.len(args),
-                                    Builtin::Append => self.heap.append(args),
-                                    Builtin::Keys => self.heap.keys(args),
-                                    Builtin::Native(function) if automation::handles(function) => {
-                                        self.host.call(
-                                            function,
-                                            args,
-                                            &mut self.heap,
-                                            &mut self.remaining,
-                                        )
-                                    }
-                                    Builtin::Native(function) => native::call(
-                                        function,
-                                        args,
-                                        &mut self.heap,
-                                        &mut self.native_state,
-                                        &mut self.remaining,
-                                    ),
-                                };
-                                // A byte-budget miss occurs before publishing a buffer. Keep arguments
-                                // on the stack and retry once after tracing every live view.
-                                if !retried && matches!(&result,Err(e) if e==heap::astranum::MEMORY)
-                                {
-                                    self.collect_roots(true);
-                                    self.remaining = original;
-                                    retried = true;
-                                    continue;
-                                }
-                                break result;
-                            };
-                            let value = match result {
-                                Ok(v) => v,
-                                Err(e) => {
-                                    use astra_bytecode::NativeFunction as F;
-                                    let recoverable = matches!(
-                                        builtin,
-                                        Builtin::Native(F::JsonLoads | F::CsvLoads)
-                                    ) || (self.host.io
-                                        && matches!(builtin, Builtin::Native(F::IoReadText)));
-                                    if recoverable
-                                        && !e.contains("limit")
-                                        && !e.contains("exceeds")
-                                        && !e.contains("budget")
-                                    {
-                                        if let Some(h) = handlers.last() {
-                                            if h.frame == frame_index
-                                                && code[h.target].op == Op::Recover
-                                            {
-                                                let h = handlers.pop().unwrap();
-                                                self.stack.truncate(h.stack_len);
-                                                self.stack.push(Value::None);
-                                                self.frames[frame_index].ip = h.target;
-                                                continue;
-                                            }
-                                        }
-                                    }
-                                    if matches!(
-                                        builtin,
-                                        Builtin::Utility(
-                                            astra_bytecode::Utility::Query
-                                                | astra_bytecode::Utility::Sorted
-                                        )
-                                    ) && !e.contains("VM step limit")
-                                        && self.catch_error(&mut handlers, "ValueError", &e)
-                                    {
+                            let value = match self.invoke_builtin(builtin, first) {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    if self.handle_builtin(&mut handlers, frame_index, &error) {
                                         continue;
                                     }
-                                    if let Builtin::Native(fun) = builtin {
-                                        use astra_bytecode::NativeModule as M;
-                                        let kind = match fun.module() {
-                                            M::Sqlite3 if self.host.db => "DatabaseError",
-                                            M::Http if self.host.net => "NetworkError",
-                                            M::Io | M::Csv | M::Pathlib if self.host.io => {
-                                                "OSError"
-                                            }
-                                            M::Decimal
-                                            | M::Base64
-                                            | M::Ipaddress
-                                            | M::AstraData => "ValueError",
-                                            _ => return Err(fail(&e)),
-                                        };
-                                        if !e.contains("VM step limit")
-                                            && !e.contains("requires --allow-")
-                                            && self.catch_error(&mut handlers, kind, &e)
-                                        {
-                                            continue;
-                                        }
-                                    }
-                                    return Err(fail(&e));
+                                    return Err(fail(&error.message));
                                 }
                             };
                             self.stack.truncate(first);
@@ -1489,7 +1305,7 @@ impl<'a> Vm<'a> {
                     match self.heap.get_index(object.clone(), key.clone()) {
                         Ok(v) => self.stack.push(v),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
                 Op::GetIndex => {
@@ -1498,7 +1314,7 @@ impl<'a> Vm<'a> {
                     match self.heap.get_index(collection, index) {
                         Ok(v) => self.stack.push(v),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
                 Op::StoreIndex => {
@@ -1589,7 +1405,7 @@ impl<'a> Vm<'a> {
                     match operations::unary(instruction.op, value) {
                         Ok(value) => self.stack.push(value),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
                 _ => {
@@ -1627,7 +1443,7 @@ impl<'a> Vm<'a> {
                     match operations::binary(instruction.op, left, right) {
                         Ok(value) => self.stack.push(value),
                         Err(e) if self.recover(&mut handlers, &e) => {}
-                        Err(e) => return Err(fail(&e)),
+                        Err(e) => return Err(fail(&e.message)),
                     }
                 }
             }
@@ -1655,23 +1471,6 @@ fn check_jump(target: usize, code_len: usize, location: Location) -> Result<usiz
             message: "invalid jump target".to_owned(),
         })
     }
-}
-
-fn build_range(args: &[Value]) -> Result<Value, String> {
-    let int = |v: &Value| match v {
-        Value::Int(i) => Ok(*i),
-        _ => Err("range arguments must be integers".to_owned()),
-    };
-    let (start, stop, step) = match args {
-        [stop] => (0, int(stop)?, 1),
-        [start, stop] => (int(start)?, int(stop)?, 1),
-        [start, stop, step] => (int(start)?, int(stop)?, int(step)?),
-        _ => return Err("range expects 1, 2 or 3 arguments".to_owned()),
-    };
-    if step == 0 {
-        return Err("range step must not be zero".to_owned());
-    }
-    Ok(Value::Range(RangeValue { start, stop, step }))
 }
 
 #[cfg(test)]

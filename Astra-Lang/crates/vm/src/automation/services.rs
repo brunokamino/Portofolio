@@ -38,14 +38,14 @@ impl Host {
         f: F,
         args: &[Value],
         heap: &mut Heap,
-        left: &mut Option<u64>,
+        left: &mut Budget,
     ) -> Result<Value, String> {
         if matches!(f.module(), M::Io | M::Pathlib | M::Csv | M::Sqlite3) {
             return self.storage(f, args, heap, left);
         }
         if f.module() == M::Http {
             if !self.net {
-                return Err("requires --allow-net".into());
+                return Err(left.fail(Trap::Permission, "requires --allow-net"));
             }
             return request(f, args, heap, left);
         }
@@ -63,7 +63,7 @@ impl Host {
             (HashlibSha512, [Str(s)]) => Str(hex(&Sha512::digest(s.as_bytes()))),
             (HashlibSha256File, [Str(path)]) => {
                 if !self.io {
-                    return Err("requires --allow-io".into());
+                    return Err(left.fail(Trap::Permission, "requires --allow-io"));
                 }
                 let mut file = File::open(path).map_err(err)?;
                 let mut hash = Sha256::new();
@@ -137,7 +137,7 @@ impl Host {
         })
     }
 }
-fn request(f: F, args: &[Value], heap: &mut Heap, left: &mut Option<u64>) -> Result<Value, String> {
+fn request(f: F, args: &[Value], heap: &mut Heap, left: &mut Budget) -> Result<Value, String> {
     let (url, data) = match (f, args) {
         (HttpGet, [Str(s)]) => (s, None),
         (HttpPostJson, [Str(s), Str(data)]) => (s, Some(data)),

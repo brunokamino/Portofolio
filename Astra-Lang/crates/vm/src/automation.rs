@@ -1,4 +1,5 @@
 use super::{heap::Heap, native::charge};
+use crate::limits::{Budget, Trap, CAP, FILE_BYTES};
 use astra_bytecode::{NativeFunction as F, Value};
 use F::*;
 mod desktop;
@@ -70,7 +71,6 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-const CAP: usize = 1024 * 1024;
 #[derive(Default)]
 pub struct Host {
     pub(super) net: bool,
@@ -99,24 +99,28 @@ impl Host {
         f: F,
         args: &[Value],
         heap: &mut Heap,
-        left: &mut Option<u64>,
+        left: &mut Budget,
     ) -> Result<Value, String> {
         use Value::{Bool, Int, List, Str};
         if matches!(f, IoReadText | IoWriteText | PathlibExists | OsGetcwd) && !self.io {
-            return Err("host filesystem disabled (requires --allow-io)".into());
+            return Err(left.fail(
+                Trap::Permission,
+                "host filesystem disabled (requires --allow-io)",
+            ));
         }
         let limit = if matches!(
             f,
             IoReadText | IoWriteText | IoAppendText | CsvLoads | CsvDumps
         ) {
-            self.max_file.unwrap_or(32 * 1024 * 1024)
+            self.max_file.unwrap_or(FILE_BYTES)
         } else {
             CAP
         };
         for (index, arg) in args.iter().enumerate() {
             if let Str(s) = arg {
                 let path = index == 0 && matches!(f, IoReadText | IoWriteText | IoAppendText);
-                check(s.len(), if path { CAP } else { limit })?;
+                check(s.len(), if path { CAP } else { limit })
+                    .map_err(|e| left.fail(Trap::Payload, e))?;
                 charge(left, s.len())?;
             }
         }
@@ -153,7 +157,7 @@ impl Host {
                     .take(limit as u64 + 1)
                     .read_to_string(&mut s)
                     .map_err(err)?;
-                check(s.len(), limit)?;
+                check(s.len(), limit).map_err(|e| left.fail(Trap::Payload, e))?;
                 charge(left, s.len())?;
                 Str(s)
             }
@@ -214,7 +218,7 @@ impl Host {
                 while reader.read_record(&mut row).map_err(err)? {
                     fields += row.len();
                     if fields > 1_000_000 {
-                        return Err("CSV field limit".into());
+                        return Err(left.fail(Trap::Payload, "CSV field limit"));
                     }
                     let values = row.iter().map(|s| Str(s.into())).collect();
                     rows.push(heap.new_list(values));

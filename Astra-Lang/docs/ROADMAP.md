@@ -2,6 +2,8 @@
 
 ## Current status — 0.12.0 development
 
+The [Base F37–F40 runtime track](BASE_F37_F40.md) is separate from the product milestones below. It covers numeric consistency, typed faults, resource limits and VM modularization.
+
 F5.3b and F5.3c have working subsets documented in LANGUAGE.md and STDLIB.md.
 F5.3d has one modal Tcl/Tk button. Visual checks and a general widget API remain open.
 F6 adds ASTC v1 and live object limits. F7 covers local tooling and locked single-file modules.
