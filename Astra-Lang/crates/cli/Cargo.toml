@@ -15,3 +15,6 @@ ureq = {version="3", default-features=false, features=["rustls"]}
 
 [features]
 jit = ["astra-vm/jit"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

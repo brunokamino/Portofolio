@@ -1,3 +1,4 @@
+mod packed;
 use crate::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +103,28 @@ pub fn needs_more_input(source: &str, blank: bool) -> bool {
                 .any(|pair| pair[0].kind == Kind::Colon && pair[1].kind == Kind::Newline))
 }
 fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
+    scan_inner(source, false, |_| Ok(()))
+}
+
+pub(super) fn scan_pages(
+    source: &str,
+    mut emit: impl FnMut(&mut Vec<Token>) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    let (mut tail, incomplete) = scan_inner(source, true, &mut emit)?;
+    if let Some(error) = incomplete {
+        return Err(error);
+    }
+    emit(&mut tail)
+}
+
+fn scan_inner(
+    source: &str,
+    streaming: bool,
+    mut emit: impl FnMut(&mut Vec<Token>) -> Result<(), Diagnostic>,
+) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
+    let mut packed = packed::Packed::default();
+    let mut top = 0;
+    let mut decorator = false;
     let mut delimiters: Vec<(char, Span)> = Vec::new();
     let mut continuation = None;
     let mut query = false;
@@ -175,6 +198,7 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
         {
             continuation = tokens.pop().map(|t| t.span);
         }
+        let boundary = streaming && delimiters.is_empty() && continuation.is_none();
         if !delimiters.is_empty() {
             // A physical line inside delimiters never changes the enclosing suite.
         } else if continuation.take().is_some() {
@@ -203,6 +227,26 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
             }
             if i != *levels.last().unwrap() {
                 return Err(Diagnostic::new(make(i + 1), "inconsistent indentation"));
+            }
+        }
+        if boundary {
+            packed.append(&mut tokens)?;
+            if i == 0 {
+                let word = line
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next();
+                let attached = matches!(word, Some("elif" | "else" | "except" | "finally"));
+                if !attached && !decorator && (top >= 256 || packed.len() >= 4096) {
+                    packed.expand(&mut tokens);
+                    tokens.push(Token {
+                        kind: Kind::Eof,
+                        span: make(1),
+                    });
+                    emit(&mut tokens)?;
+                    top = 0;
+                }
+                decorator = line.starts_with('@');
+                top += 1;
             }
         }
         while i < len {
@@ -522,6 +566,10 @@ fn scan(source: &str) -> Result<(Vec<Token>, Option<Diagnostic>), Diagnostic> {
         kind: Kind::Eof,
         span: end,
     });
+    if streaming {
+        packed.append(&mut tokens)?;
+        packed.expand(&mut tokens);
+    }
     let incomplete = if let Some((expected, open)) = delimiters.pop() {
         Some(Diagnostic::new(
             open,

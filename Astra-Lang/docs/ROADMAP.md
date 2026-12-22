@@ -214,3 +214,7 @@ Outras bibliotecas candidatas por prioridade incluem shutil, tempfile, glob, zip
 ## Base F41–F50 · Memory and native execution
 
 [Registro de propostas, experimento de processos, hierarquia de memória e refatoração de lexer e parser](BASE_MEMORIA_PROCESSOS.md). Trilha de pesquisa separada dos marcos de produto. O laboratório Rust exercita VMs em processos distintos sem mudar a CLI.
+
+## Base F51–F62 · Execução e compilação
+
+[Escopo implementado, limites por plataforma e validação](BASE_F51_F62.md). Os passos seguintes incluem medir o RSS agregado, comparar o pool com tarefas de tamanhos distintos e avaliar armazenamento de nós internos da AST por índice.

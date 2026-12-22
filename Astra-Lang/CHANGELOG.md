@@ -6,6 +6,11 @@
 
 - O teste de distribuição isolada passa a remover explicitamente o executável temporário com tentativas limitadas para erros Windows de compartilhamento/bloqueio (32/33). Erros funcionais, outras permissões e bloqueios persistentes continuam falhando. Correção motivada por uma falha de limpeza observada na CI, sem alteração da VM ou dos instaladores.
 
+### Base F51–F62 · 21/12/2026 · 22h41 de Brasília
+
+- Novo comando `batch`, compilação optativa por páginas, resolução concorrente de módulos, buffers por processo, transporte Linux via memfd e multiplicação em painéis.
+- [Guia técnico, limites e comandos de teste](docs/BASE_F51_F62.md). Bytecode e instaladores preservados.
+
 ### Pesquisa da Base · 21/12/2026 · 22h17 de Brasília
 
 - Teste Rust de execução sequencial, threads e processos nativos com imagens ASTC e PIDs verificados. [Propostas de memória e compilação](docs/BASE_MEMORIA_PROCESSOS.md). Sem mudança de runtime ou instaladores.

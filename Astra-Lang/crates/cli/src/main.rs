@@ -1,3 +1,4 @@
+mod batch;
 mod developer;
 mod lsp;
 mod packages;
@@ -10,7 +11,7 @@ use std::{
 };
 use std::{env, fs, io, process::ExitCode};
 
-const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
+const HELP: &str = "Astra 0.12.0 — bytecode language prototype\n\nUsage:\n  astra run FILE.astra [--types] [--max-steps N] [--max-objects N] [--max-array-bytes N] [--stats] [--no-specialize] [--generational] [--jit (feature jit)] [--allow-io] [--allow-db] [--allow-net] [--max-file-bytes N] [--gui] [-- ARGS]\n  astra run|build|check FILE.astra --stream\n  astra batch [--workers 1..4] [--stats] FILE...\n  astra emit-kernel FILE.astra\n  astra build FILE.astra [--types]\n  astra check FILE.astra [--types]\n  astra disassemble FILE.astra\n  astra repl | lsp | fmt FILE | debug FILE | profile FILE\n  astra new NAME [--gui]\n  astra add vendor/NAME.astra | update NAME | remove NAME | list | verify\n  astra install [NAME | NAME==X.Y.Z | vendor/NAME.astra]\n  astra run | check | build | test | package FOLDER\n  astra --version\n  astra --help";
 
 fn main() -> ExitCode {
     match launch() {
@@ -33,6 +34,8 @@ fn report(path: &str, source: &str, d: astra_syntax::Diagnostic) -> String {
 fn launch() -> Result<(), String> {
     let mut args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "__astra_worker_v1" => return batch::worker().map_err(|e| e.to_string()),
+        [cmd, jobs @ ..] if cmd == "batch" => return batch::run(jobs),
         [cmd, name] if cmd == "new" => return project::new(name, false),
         [cmd, name, flag] if cmd == "new" && flag == "--gui" => return project::new(name, true),
         [cmd, path] if cmd == "add" => return packages::add(path),
@@ -86,6 +89,7 @@ fn launch() -> Result<(), String> {
     let command = &args[0];
     let path = &args[1];
     let mut typed = false;
+    let mut stream = false;
     let mut budget = None;
     let mut heap_limit = None;
     let mut array_limit = None;
@@ -100,6 +104,15 @@ fn launch() -> Result<(), String> {
     let mut argv = Vec::new();
     let mut i = 2;
     while i < args.len() {
+        if args[i] == "--stream" && !stream && matches!(command.as_str(), "check" | "build" | "run")
+        {
+            if path.ends_with(".astc") {
+                return Err("--stream requires .astra source".into());
+            }
+            stream = true;
+            i += 1;
+            continue;
+        }
         if args[i] == "--types" && !typed && matches!(command.as_str(), "check" | "build" | "run") {
             if path.ends_with(".astc") {
                 return Err("--types requires .astra source".into());
@@ -178,6 +191,8 @@ fn launch() -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
         astra_bytecode::decode(&bytes)?
+    } else if stream {
+        stream_source(path, typed, true)?
     } else {
         let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let pages = astra_syntax::parse_pages(&source).map_err(|e| report(path, &source, e))?;
@@ -281,48 +296,114 @@ fn collect_imports(body: &[Stmt], names: &mut BTreeSet<String>) {
     }
 }
 fn load_modules(entry: &Path, pages: &[Vec<Stmt>]) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
-    let base = entry.parent().unwrap_or_else(|| Path::new("."));
     let mut pending = BTreeSet::new();
-    let mut loaded = BTreeMap::new();
     for page in pages {
         collect_imports(page, &mut pending);
     }
-    while let Some(name) = pending.iter().next().cloned() {
-        pending.remove(&name);
+    resolve_modules(entry, pending, 1)
+}
+
+fn stream_source(
+    path: &str,
+    typed: bool,
+    parallel: bool,
+) -> Result<astra_bytecode::Program, String> {
+    let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    // Both forms of module import require the literal keyword. False
+    // positives in strings or comments only trigger the discovery pass.
+    if !source.contains("import") {
+        return astra_compiler::compile_stream(&source, &BTreeMap::new(), typed)
+            .map_err(|e| report(path, &source, e));
+    }
+    let mut names = BTreeSet::new();
+    astra_syntax::visit_pages(&source, |page| {
+        collect_imports(page, &mut names);
+        Ok(())
+    })
+    .map_err(|e| report(path, &source, e))?;
+    let width = if parallel {
+        std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4)
+    } else {
+        1
+    };
+    let modules = resolve_modules(Path::new(path), names, width)?;
+    astra_compiler::compile_stream(&source, &modules, typed).map_err(|e| format!("{path}:{e}"))
+}
+
+fn resolve_modules(
+    entry: &Path,
+    mut pending: BTreeSet<String>,
+    width: usize,
+) -> Result<BTreeMap<String, Vec<Stmt>>, String> {
+    let base = entry.parent().unwrap_or_else(|| Path::new("."));
+    let mut loaded = BTreeMap::new();
+    // Parse independent inputs concurrently but commit them in the same
+    // sorted order as the serial resolver, including transitive imports.
+    let mut ready = BTreeMap::new();
+    while let Some(name) = pending.pop_first() {
         if loaded.contains_key(&name) || astra_bytecode::NativeModule::from_name(&name).is_some() {
             continue;
         }
         if loaded.len() >= 128 {
             return Err("module count limit exceeded".into());
         }
-        let stem = base.join(name.split('.').collect::<std::path::PathBuf>());
-        let path = if stem.is_dir() {
-            stem.join("__init__.astra")
-        } else {
-            stem.with_extension("astra")
-        };
-        let source = if name == "astraui" {
-            include_str!("../stdlib/astra_ui.astra").to_owned()
-        } else if name == "astra.mvc" {
-            include_str!("../stdlib/mvc.astra").to_owned()
-        } else if name == "astra.dao" {
-            include_str!("../stdlib/dao.astra").to_owned()
-        } else if name == "astra.orm" {
-            include_str!("../stdlib/orm.astra").to_owned()
-        } else if name == "astra.data" {
-            include_str!("../stdlib/data.astra").to_owned()
-        } else if name == "astra.objects" {
-            include_str!("../stdlib/objects.astra").to_owned()
-        } else if path.exists() {
-            fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
-        } else {
-            packages::load(base, &name)?
-        };
-        let body = parse(&source).map_err(|e| report(&path.to_string_lossy(), &source, e))?;
+        if width > 1 && ready.is_empty() && !pending.is_empty() {
+            let inputs = std::iter::once(&name).chain(pending.iter()).filter(|key| {
+                !loaded.contains_key(*key) && astra_bytecode::NativeModule::from_name(key).is_none()
+            });
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for key in inputs.take(width.min(128 - loaded.len())) {
+                    let task = std::thread::Builder::new()
+                        .spawn_scoped(scope, move || read_module(base, key));
+                    if let Ok(job) = task {
+                        handles.push((key, job));
+                    }
+                }
+                for (key, job) in handles {
+                    let result = job
+                        .join()
+                        .unwrap_or_else(|_| Err("module parser failed".into()));
+                    ready.insert(key.clone(), result);
+                }
+            });
+        }
+        let body = ready
+            .remove(&name)
+            .unwrap_or_else(|| read_module(base, &name))?;
         collect_imports(&body, &mut pending);
         loaded.insert(name, body);
     }
     Ok(loaded)
+}
+
+fn read_module(base: &Path, name: &str) -> Result<Vec<Stmt>, String> {
+    let stem = base.join(name.split('.').collect::<std::path::PathBuf>());
+    let path = if stem.is_dir() {
+        stem.join("__init__.astra")
+    } else {
+        stem.with_extension("astra")
+    };
+    let source = if name == "astraui" {
+        include_str!("../stdlib/astra_ui.astra").to_owned()
+    } else if name == "astra.mvc" {
+        include_str!("../stdlib/mvc.astra").to_owned()
+    } else if name == "astra.dao" {
+        include_str!("../stdlib/dao.astra").to_owned()
+    } else if name == "astra.orm" {
+        include_str!("../stdlib/orm.astra").to_owned()
+    } else if name == "astra.data" {
+        include_str!("../stdlib/data.astra").to_owned()
+    } else if name == "astra.objects" {
+        include_str!("../stdlib/objects.astra").to_owned()
+    } else if path.exists() {
+        fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
+    } else {
+        packages::load(base, name)?
+    };
+    parse(&source).map_err(|e| report(&path.to_string_lossy(), &source, e))
 }
 
 #[cfg(test)]
@@ -339,5 +420,26 @@ mod tests {
         .unwrap();
         assert!(modules.is_empty());
         assert!(astra_compiler::compile_with_modules(&ast, &modules).is_ok());
+    }
+
+    #[test]
+    fn module_frontends_keep_serial_order_and_errors() {
+        let root = std::env::temp_dir().join(format!("astra-imports-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let main = root.join("main.astra");
+        let load = |width| {
+            let names = BTreeSet::from(["alpha".into(), "zulu".into()]);
+            resolve_modules(&main, names, width)
+        };
+        fs::write(root.join("alpha.astra"), "import middle\nx = 1").unwrap();
+        fs::write(root.join("middle.astra"), "m = 2").unwrap();
+        fs::write(root.join("zulu.astra"), "z = 3").unwrap();
+        let serial = load(1).unwrap();
+        assert_eq!(serial.len(), 3);
+        assert_eq!(serial, load(4).unwrap());
+        fs::write(root.join("middle.astra"), "m = (").unwrap();
+        fs::write(root.join("zulu.astra"), "z = (").unwrap();
+        assert_eq!(load(1).unwrap_err(), load(4).unwrap_err());
+        fs::remove_dir_all(root).unwrap();
     }
 }
