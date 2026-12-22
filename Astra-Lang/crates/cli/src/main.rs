@@ -309,6 +309,12 @@ fn stream_source(
     parallel: bool,
 ) -> Result<astra_bytecode::Program, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    // Both forms of module import require the literal keyword. False
+    // positives in strings or comments only trigger the discovery pass.
+    if !source.contains("import") {
+        return astra_compiler::compile_stream(&source, &BTreeMap::new(), typed)
+            .map_err(|e| report(path, &source, e));
+    }
     let mut names = BTreeSet::new();
     astra_syntax::visit_pages(&source, |page| {
         collect_imports(page, &mut names);

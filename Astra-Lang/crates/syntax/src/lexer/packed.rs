@@ -21,7 +21,13 @@ impl Packed {
             let narrow = |n| u32::try_from(n).map_err(|_| Diagnostic::new(span, "page too large"));
             let next = narrow(self.kinds.len())?;
             let id = match &kind {
-                Kind::Name(name) => *self.names.entry(name.clone()).or_insert(next),
+                Kind::Name(name) => match self.names.get(name) {
+                    Some(&id) => id,
+                    None => {
+                        self.names.insert(name.clone(), next);
+                        next
+                    }
+                },
                 Kind::Int(_) | Kind::Float(_) | Kind::Str(_) | Kind::FString(_) => next,
                 _ => *self.symbols.entry(discriminant(&kind)).or_insert(next),
             };
@@ -36,7 +42,11 @@ impl Packed {
 
     pub(super) fn expand(&mut self, out: &mut Vec<Token>) {
         out.extend(self.entries.drain(..).map(|[id, line, column]| Token {
-            kind: self.kinds[id as usize].clone(),
+            kind: match &mut self.kinds[id as usize] {
+                Kind::Str(s) => Kind::Str(std::mem::take(s)),
+                Kind::FString(s) => Kind::FString(std::mem::take(s)),
+                other => other.clone(),
+            },
             span: Span {
                 line: line as usize,
                 column: column as usize,

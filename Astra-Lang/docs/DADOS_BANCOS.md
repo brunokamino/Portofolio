@@ -12,9 +12,18 @@ e o formato continua ASTC 9. Os instaladores anteriores não contêm estas APIs.
 Hoje, `parallel for` usa até quatro threads e uma VM por partição no mesmo
 processo. Para dividir uma soma de pagamentos, passe valores escalares em
 centavos. Deixe conexões, cursores e gravações na VM que abriu o banco.
-O teste Rust `native_process_lab` compara processos separados e threads
-usando bytecode em memória. Ele não acrescenta uma opção à CLI e não
-compartilha conexões SQLite entre processos.
+
+Para executar arquivos independentes, use
+`astra batch --workers 2 --stats a.astra b.astra c.astc`. O processo pode
+ser reutilizado, mas cada programa recebe uma VM nova. As respostas saem
+na ordem dos arquivos. Um erro interrompe o lote e descarta a saída da
+janela atual. Trabalhos com acesso a disco, rede ou banco devem continuar
+no comando individual com as permissões adequadas.
+
+Para fontes grandes, experimente `astra check arquivo.astra --stream`.
+O compilador descobre os imports e depois emite o programa em páginas.
+O texto-fonte ainda fica em memória. Para conferir o resultado, compare
+`astra run arquivo.astra` e `astra run arquivo.astra --stream`.
 
 ## Um exemplo completo
 

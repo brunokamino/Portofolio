@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::process::Command;
 
 #[test]
@@ -49,5 +50,11 @@ fn ordered_reuse_and_failure() {
     let wide = run(&["batch", "--stats", "wide.astra"]);
     assert!(wide.status.success(), "{:?}", wide.stderr);
     assert_eq!(wide.stdout, b"70000\n");
+    std::io::stdout().write_all(&wide.stderr).unwrap();
+    let built = run(&["build", "a.astra", "--stream"]);
+    assert!(built.status.success());
+    let mixed = run(&["batch", "--workers", "1", "a.astc", "b.astra"]);
+    assert!(mixed.status.success());
+    assert_eq!(mixed.stdout, b"11\n22\n");
     fs::remove_dir_all(dir).unwrap();
 }

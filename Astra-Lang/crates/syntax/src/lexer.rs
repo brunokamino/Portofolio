@@ -232,9 +232,8 @@ fn scan_inner(
         if boundary {
             packed.append(&mut tokens)?;
             if i == 0 {
-                let attached = ["elif", "else", "except", "finally"]
-                    .iter()
-                    .any(|prefix| line.starts_with(prefix));
+                let word = line.split(|c: char| !c.is_alphanumeric() && c != '_').next();
+                let attached = matches!(word, Some("elif" | "else" | "except" | "finally"));
                 if !attached && !decorator && (top >= 256 || packed.len() >= 4096) {
                     packed.expand(&mut tokens);
                     tokens.push(Token {

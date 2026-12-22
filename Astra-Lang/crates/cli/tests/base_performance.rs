@@ -16,13 +16,18 @@ fn streaming_profile() {
     let start = Instant::now();
     let stats = visit_pages(&source, |_| Ok(())).unwrap();
     let streamed = compile_stream(&source, &modules, false).unwrap();
+    let discovery_us = start.elapsed().as_micros();
+    let start = Instant::now();
+    let single = compile_stream(&source, &modules, false).unwrap();
     let stream_us = start.elapsed().as_micros();
+    assert_eq!(encode(&single).unwrap(), encode(&streamed).unwrap());
     assert_eq!(encode(&direct).unwrap(), encode(&streamed).unwrap());
     assert_eq!(stats.pages, 16);
     assert_eq!(stats.peak_statements, 256);
     writeln!(
         std::io::stdout(),
-        "BASE_FRONTEND direct_us={direct_us} stream_us={stream_us} pages={} peak_tokens={}",
+        "BASE_FRONTEND direct_us={direct_us} stream_us={stream_us} discovery_us={discovery_us} \
+         pages={} peak_tokens={}",
         stats.pages,
         stats.peak_tokens
     )
