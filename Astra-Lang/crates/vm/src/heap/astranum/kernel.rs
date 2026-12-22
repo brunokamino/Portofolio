@@ -147,13 +147,21 @@ mod panel_tests {
         let a = Data::Int(vec![2, 3, 4, 5]);
         let b = Data::Int((0..514).collect());
         let x = View {
-            shape: Shape { rows: 2, cols: 2, matrix: true },
+            shape: Shape {
+                rows: 2,
+                cols: 2,
+                matrix: true,
+            },
             data: &a,
             rs: 2,
             cs: 1,
         };
         let y = View {
-            shape: Shape { rows: 2, cols: 257, matrix: true },
+            shape: Shape {
+                rows: 2,
+                cols: 257,
+                matrix: true,
+            },
             data: &b,
             rs: 1,
             cs: 2,
@@ -166,7 +174,12 @@ mod panel_tests {
         }
         let floats = Data::Float((0..514).map(f64::from).collect());
         let mut result = vec![0.0; 514];
-        let y = View { rs: 257, cs: 1, data: &floats, ..y };
+        let y = View {
+            rs: 257,
+            cs: 1,
+            data: &floats,
+            ..y
+        };
         multiply(&mut result, x, y, 1).unwrap();
         assert_eq!(result[256], 2.0 * 256.0 + 3.0 * 513.0);
         assert_eq!(result[513], 4.0 * 256.0 + 5.0 * 513.0);

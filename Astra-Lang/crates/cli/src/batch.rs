@@ -167,7 +167,8 @@ impl Slot {
         #[cfg(not(target_os = "linux"))]
         let fd = u32::MAX;
         self.input.write_all(MAGIC)?;
-        self.input.write_all(&(self.image.len() as u32).to_le_bytes())?;
+        self.input
+            .write_all(&(self.image.len() as u32).to_le_bytes())?;
         self.input.write_all(&fd.to_le_bytes())?;
         self.input.flush()?;
         let mut flag = [0];
@@ -189,7 +190,9 @@ impl Slot {
         self.response.resize(len, 0);
         self.output.read_exact(&mut self.response)?;
         if flag[0] != 0 {
-            return Err(io::Error::other(String::from_utf8_lossy(&self.response).into_owned()));
+            return Err(io::Error::other(
+                String::from_utf8_lossy(&self.response).into_owned(),
+            ));
         }
         self.jobs += 1;
         self.bytes += (len + self.image.len()) as u64;
@@ -213,7 +216,9 @@ impl Slot {
         let (stop, wait) = mpsc::channel::<()>();
         let timer = thread::Builder::new()
             .spawn(move || {
-                if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(60)) {
+                if let Err(mpsc::RecvTimeoutError::Timeout) =
+                    wait.recv_timeout(Duration::from_secs(60))
+                {
                     let _ = child.lock().unwrap().kill();
                     return true;
                 }
@@ -238,28 +243,44 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
             "--stats" if !stats => stats = true,
             "--workers" if workers.is_none() => {
                 let n = jobs.get(1).and_then(|s| s.parse::<usize>().ok());
-                workers = Some(n.filter(|n| (1..=MAX_WORKERS).contains(n)).ok_or("workers must be 1..4")?);
+                workers = Some(
+                    n.filter(|n| (1..=MAX_WORKERS).contains(n))
+                        .ok_or("workers must be 1..4")?,
+                );
                 jobs = &jobs[1..];
             }
             _ => break,
         }
         jobs = &jobs[1..];
     }
-    if jobs.is_empty() || jobs.iter().any(|p| !p.ends_with(".astra") && !p.ends_with(".astc")) {
+    if jobs.is_empty()
+        || jobs
+            .iter()
+            .any(|p| !p.ends_with(".astra") && !p.ends_with(".astc"))
+    {
         return Err("expected batch [--workers 1..4] [--stats] FILE.astra|FILE.astc ...".into());
     }
     let available = thread::available_parallelism().map_or(1, usize::from);
-    let width = workers.unwrap_or(available.min(MAX_WORKERS)).min(jobs.len());
+    let width = workers
+        .unwrap_or(available.min(MAX_WORKERS))
+        .min(jobs.len());
     let start = Instant::now();
-    let mut pool = (0..width).map(|_| Slot::start()).collect::<io::Result<Vec<_>>>().map_err(err)?;
+    let mut pool = (0..width)
+        .map(|_| Slot::start())
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(err)?;
     let mut out = io::stdout().lock();
     for chunk in jobs.chunks(width) {
         thread::scope(|scope| {
             let mut pending = Vec::new();
             for (slot, path) in pool.iter_mut().zip(chunk) {
-                pending.push(thread::Builder::new().spawn_scoped(scope, move || {
-                    slot.submit(path).map_err(|e| format!("{path}: {e}"))
-                }).map_err(err)?);
+                pending.push(
+                    thread::Builder::new()
+                        .spawn_scoped(scope, move || {
+                            slot.submit(path).map_err(|e| format!("{path}: {e}"))
+                        })
+                        .map_err(err)?,
+                );
             }
             for job in pending {
                 job.join().map_err(|_| "batch host failed")??;
