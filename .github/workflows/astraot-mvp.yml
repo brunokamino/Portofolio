@@ -1,0 +1,25 @@
+name: AstraOT MVP
+on:
+  pull_request:
+    paths:
+      - 'AstraOT/**'
+      - 'Astra-Lang/**'
+      - '.github/workflows/astraot-mvp.yml'
+  push:
+    branches: ['astra/otserver-mvp']
+    paths:
+      - 'AstraOT/**'
+      - '.github/workflows/astraot-mvp.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      - run: cargo build --manifest-path Astra-Lang/Cargo.toml --locked --release -p astra
+      - run: |
+          export ASTRA_BIN="$GITHUB_WORKSPACE/Astra-Lang/target/release/astra"
+          python3 -m unittest discover -s AstraOT/tests -v
