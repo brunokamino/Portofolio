@@ -1,0 +1,3 @@
+[submodule "OTServer-Referencia"]
+	path = OTServer-Referencia
+	url = https://github.com/otland/forgottenserver.git

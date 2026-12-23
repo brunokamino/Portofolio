@@ -1,0 +1,102 @@
+# AstraOT: regras e persistencia do mundo, sem protocolo Tibia.
+import json
+import io
+import astradb as db
+
+def fail(message):
+    return {"ok": False, "error": message}
+
+def player_state(c, name):
+    rows = db.query(c, "SELECT x,y,hp,xp,level,gold FROM players WHERE name = ?", [name])
+    if len(rows) == 0:
+        return None
+    p = rows[0]
+    return {"name": name, "x": p[0], "y": p[1], "hp": p[2], "xp": p[3], "level": p[4], "gold": p[5]}
+
+def monster_state(c):
+    m = db.query(c, "SELECT hp FROM monsters WHERE id = 1")[0]
+    return {"id": 1, "name": "Cave Rat", "x": 3, "y": 1, "hp": m[0]}
+
+def world_state(c, name):
+    return {"ok": True, "player": player_state(c, name), "monster": monster_state(c)}
+
+def distance(x1, y1, x2, y2):
+    dx = x1 - x2
+    dy = y1 - y2
+    if dx < 0:
+        dx = -dx
+    if dy < 0:
+        dy = -dy
+    return dx + dy
+
+def walkable(x, y):
+    if x < 0 or x >= 8 or y < 0 or y >= 8:
+        return False
+    if x == 2 and y == 2:
+        return False
+    return True
+
+def initialize(c):
+    db.execute(c, "CREATE TABLE IF NOT EXISTS players (name TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL, hp INTEGER NOT NULL, xp INTEGER NOT NULL, level INTEGER NOT NULL, gold INTEGER NOT NULL)")
+    db.execute(c, "CREATE TABLE IF NOT EXISTS monsters (id INTEGER PRIMARY KEY, hp INTEGER NOT NULL)")
+    db.execute(c, "INSERT OR IGNORE INTO monsters VALUES (1, 30)")
+
+def dispatch(c, request):
+    action = request["action"]
+    name = request["name"]
+    p = player_state(c, name)
+    if action == "create":
+        if p != None:
+            return fail("player_exists")
+        db.execute(c, "INSERT INTO players VALUES (?,1,1,100,0,1,0)", [name])
+        return world_state(c, name)
+    if p == None:
+        return fail("unknown_player")
+    if action == "status":
+        return world_state(c, name)
+    if action == "move":
+        dx = request["dx"]
+        dy = request["dy"]
+        if distance(dx, dy, 0, 0) != 1:
+            return fail("invalid_step")
+        x = p["x"] + dx
+        y = p["y"] + dy
+        if not walkable(x, y):
+            return fail("blocked_tile")
+        m = monster_state(c)
+        if m["hp"] > 0 and x == m["x"] and y == m["y"]:
+            return fail("occupied_tile")
+        db.execute(c, "UPDATE players SET x = ?, y = ? WHERE name = ?", [x, y, name])
+        return world_state(c, name)
+    if action == "attack":
+        m = monster_state(c)
+        if m["hp"] == 0:
+            return fail("monster_dead")
+        if distance(p["x"], p["y"], m["x"], m["y"]) != 1:
+            return fail("out_of_range")
+        hp = m["hp"] - 10
+        if hp < 0:
+            hp = 0
+        db.execute(c, "UPDATE monsters SET hp = ? WHERE id = 1", [hp])
+        if hp == 0:
+            xp = p["xp"] + 25
+            level = p["level"]
+            while xp >= level * 20:
+                level += 1
+            db.execute(c, "UPDATE players SET xp = ?, level = ?, gold = gold + 5 WHERE name = ?", [xp, level, name])
+        return world_state(c, name)
+    return fail("unknown_action")
+
+request = json.loads(io.read_text("request.json"))
+c = db.connect("world.sqlite3")
+try:
+    initialize(c)
+    db.begin(c)
+    result = dispatch(c, request)
+    if result["ok"]:
+        db.commit(c)
+    else:
+        db.rollback(c)
+    print(json.dumps(result))
+finally:
+    db.close(c)
