@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "budgets": {"symbol": 300, "history": 500, "bug": 800, "impact": 1200, "art": 2000, "refactor": 3000},
+  "note_chars": {"symbol": 1200, "history": 2700, "bug": 1500, "impact": 3200, "art": 3600, "refactor": 4800},
+  "second_ratio": 0.85,
+  "max_notes": 3,
+  "queue": "RAG/Queue.csv",
+  "queue_limit": 10,
+  "context_bytes": 12000,
+  "max_output_tokens": 2200,
+  "timeout": 60,
+  "model": "gemini-3.5-flash-lite",
+  "aliases": {}
+}
