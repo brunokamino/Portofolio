@@ -1,0 +1,50 @@
+name: Contexto sob demanda
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Pergunta sobre a documentação da branch padrão
+        required: true
+        type: string
+      send_to_gemini:
+        description: Enviar pergunta, trechos de documentação e fila ao Gemini
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/graphify-out
+          key: context-v1-${{ github.repository_id }}-${{ github.sha }}
+      - name: Preparar contexto ou consultar Gemini
+        env:
+          CONTEXT_TASK: ${{ inputs.task }}
+          SEND: ${{ inputs.send_to_gemini }}
+          GEMINI_API_KEY: ${{ inputs.send_to_gemini && secrets.GEMINI_API_KEY || '' }}
+        run: |
+          args=()
+          if [[ "$SEND" == true ]]; then
+            test -n "$GEMINI_API_KEY" || { echo "Falta GEMINI_API_KEY"; exit 1; }
+            args+=(--send)
+          fi
+          python .github/context/gemini.py "$RUNNER_TEMP/graphify-out" "$RUNNER_TEMP/usage" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/usage/
+          retention-days: 7

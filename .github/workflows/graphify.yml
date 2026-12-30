@@ -1,6 +1,7 @@
 name: Graphify
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -11,30 +12,54 @@ on:
         type: string
 permissions:
   contents: read
-concurrency:
-  group: graphify-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   graph:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    concurrency:
+      group: graphify-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: |
+          cache: pip
+          cache-dependency-path: .github/workflows/graphify.yml
+      - name: Preparar análise
+        id: prepare
+        run: |
           cp .github/graphify_index.py "$RUNNER_TEMP/index.py"
+          cp -r .github/context "$RUNNER_TEMP/context"
+          echo "parent=$(git rev-parse --verify HEAD^1 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
           python -I -m pip install --disable-pip-version-check graphifyy==0.9.138
+      - uses: actions/cache/restore@v4
+        if: inputs.source == '' && steps.prepare.outputs.parent != '' && github.event_name != 'workflow_dispatch'
+        with:
+          key: context-v1-${{ github.repository_id }}-${{ steps.prepare.outputs.parent }}
+          path: ${{ runner.temp }}/graphify-out
       - uses: actions/checkout@v4
         if: inputs.source != ''
         with:
           ref: ${{ inputs.source }}
+          fetch-depth: 1
           persist-credentials: false
-      - name: Gerar e validar o grafo
-        run: python -I "$RUNNER_TEMP/index.py" "$RUNNER_TEMP/graphify-out"
+      - name: Extrair código e validar documentação
+        run: |
+          out="$RUNNER_TEMP/graphify-out"
+          if [[ -d "$out" ]]; then mv "$out" "$RUNNER_TEMP/parent"; fi
+          python -I "$RUNNER_TEMP/index.py" "$out"
+          python "$RUNNER_TEMP/context/router.py" index "$out" --previous "$RUNNER_TEMP/parent/rag.json"
+          python "$RUNNER_TEMP/context/test_pipeline.py" "$out"
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        with:
+          key: context-v1-${{ github.repository_id }}-${{ github.sha }}
+          path: ${{ runner.temp }}/graphify-out
       - uses: actions/upload-artifact@v4
         with:
           name: graphify-${{ github.run_id }}-${{ github.run_attempt }}
