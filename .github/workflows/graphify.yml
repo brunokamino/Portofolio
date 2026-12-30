@@ -1,0 +1,43 @@
+name: Graphify
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Branch ou SHA opcional para análise estática
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: graphify-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          cp .github/graphify_index.py "$RUNNER_TEMP/index.py"
+          python -I -m pip install --disable-pip-version-check graphifyy==0.9.138
+      - uses: actions/checkout@v4
+        if: inputs.source != ''
+        with:
+          ref: ${{ inputs.source }}
+          persist-credentials: false
+      - name: Gerar e validar o grafo
+        run: python -I "$RUNNER_TEMP/index.py" "$RUNNER_TEMP/graphify-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graphify-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/graphify-out/
+          if-no-files-found: error
+          retention-days: 7
